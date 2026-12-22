@@ -502,26 +502,40 @@ function stripeIdOf(value: string | { id: string } | null | undefined): string |
 async function invoiceIdForCharge(client: Stripe, charge: Stripe.Charge): Promise<string | null> {
   const paymentIntentId = stripeIdOf(charge.payment_intent);
   if (!paymentIntentId) return null;
-  try {
-    const payments = await client.invoicePayments.list({
-      payment: { type: 'payment_intent', payment_intent: paymentIntentId },
-      limit: 1,
-    });
-    return stripeIdOf(payments.data[0]?.invoice ?? null);
-  } catch {
-    return null;
+  // An empty list is a confirmed "no invoice". A thrown error is NOT — it is
+  // re-raised so the caller can retry instead of recording an unlinked refund.
+  const payments = await client.invoicePayments.list({
+    payment: { type: 'payment_intent', payment_intent: paymentIntentId },
+    limit: 1,
+  });
+  return stripeIdOf(payments.data[0]?.invoice ?? null);
+}
+
+/** A Stripe "this object does not exist" answer: a fact, not an outage. */
+function isStripeMissing(error: unknown): boolean {
+  const candidate = error as { statusCode?: unknown; code?: unknown } | null;
+  return candidate?.statusCode === 404 || candidate?.code === 'resource_missing';
+}
+
+/** A refund/dispute linkage lookup the provider could not answer right now. */
+export class RefundLinkageUnavailableError extends Error {
+  constructor() {
+    super('BILLING_REFUND_LINKAGE_UNAVAILABLE');
+    this.name = 'RefundLinkageUnavailableError';
   }
 }
 
 /**
  * Charge → invoice → subscription, for a refund or a dispute.
  *
- * Every hop is optional and every failure is absorbed. A refund on a charge that
- * has no invoice (a one-off, or a payment from another product on the same
- * account) resolves to a linkage with nulls, which the routine downstream
- * records as a refund event with no entitlement consequence — the honest answer,
- * and the safe one. Nothing here throws, because a lookup that fails must not
- * turn a delivery we could have recorded into a retry loop.
+ * Three outcomes, kept apart on purpose:
+ *   * linked — charge, invoice and subscription resolved;
+ *   * confirmed unlinked — Stripe answered that there is no invoice (or the
+ *     object does not exist): recorded with nulls, no entitlement consequence;
+ *   * lookup failed — Stripe did not answer. This throws
+ *     `RefundLinkageUnavailableError`, and the delivery is retried BEFORE the
+ *     event id is claimed. Absorbing it used to record a full refund as an
+ *     unlinked event that the deduplicating ledger then refused to repair.
  */
 async function resolveRefundLinkage(
   client: Stripe,
@@ -544,7 +558,8 @@ async function resolveRefundLinkage(
     if (chargeId) {
       try {
         charge = await client.charges.retrieve(chargeId);
-      } catch {
+      } catch (error) {
+        if (!isStripeMissing(error)) throw new RefundLinkageUnavailableError();
         charge = null;
       }
     }
@@ -553,7 +568,12 @@ async function resolveRefundLinkage(
   if (charge) {
     linkage.chargeId = charge.id ?? linkage.chargeId;
     linkage.chargeAmountMinor = typeof charge.amount === 'number' ? charge.amount : null;
-    linkage.invoiceId = await invoiceIdForCharge(client, charge);
+    try {
+      linkage.invoiceId = await invoiceIdForCharge(client, charge);
+    } catch (error) {
+      if (!isStripeMissing(error)) throw new RefundLinkageUnavailableError();
+      linkage.invoiceId = null;
+    }
   }
 
   if (linkage.invoiceId) {
@@ -562,7 +582,8 @@ async function resolveRefundLinkage(
       // `invoice.subscription` was removed in this API version; the link lives
       // under `parent`, the same place the subscription-event path reads it.
       linkage.subscriptionId = stripeIdOf(invoice.parent?.subscription_details?.subscription ?? null);
-    } catch {
+    } catch (error) {
+      if (!isStripeMissing(error)) throw new RefundLinkageUnavailableError();
       linkage.subscriptionId = null;
     }
   }
@@ -628,9 +649,16 @@ export async function verifyStripeWebhook(
    * it is done here because it is I/O — the classifier that decides what to do
    * about it stays pure.
    */
-  const refundLinkage = classifyStripeRefundEvent(event.type)
-    ? await resolveRefundLinkage(client, event)
-    : null;
+  let refundLinkage: StripeRefundLinkage | null = null;
+  let refundLookupFailed = false;
+  if (classifyStripeRefundEvent(event.type)) {
+    try {
+      refundLinkage = await resolveRefundLinkage(client, event);
+    } catch (error) {
+      if (!(error instanceof RefundLinkageUnavailableError)) throw error;
+      refundLookupFailed = true;
+    }
+  }
 
   let subscription: Stripe.Subscription | null = null;
   let lookupFailed = false;
@@ -657,7 +685,9 @@ export async function verifyStripeWebhook(
        * the subscription object to reach its own ledger.
        */
       subscription = null;
-      lookupFailed = kind !== 'ignored';
+      // A refund/dispute that links to a subscription we cannot load is also
+      // retried: its entitlement consequence depends on that subscription.
+      lookupFailed = kind !== 'ignored' || refundLinkage !== null;
     }
   }
 
@@ -666,7 +696,7 @@ export async function verifyStripeWebhook(
     : null;
 
   const normalized = normalizeStripeEvent(event, subscription, refund);
-  if (lookupFailed) return { ...normalized, providerLookupFailed: true };
+  if (lookupFailed || refundLookupFailed) return { ...normalized, providerLookupFailed: true };
   if (
     normalized.state
     && normalized.planKey

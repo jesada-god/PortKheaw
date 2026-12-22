@@ -5,6 +5,14 @@ const commitSha = process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GIT_COMMIT_SH
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Support/refund forms post one image (≤ 4 MB, see attachments.ts) plus text
+  // through a server action. The default 1 MB refused them before the action
+  // ran; this leaves room for multipart overhead under the platform ceiling.
+  experimental: {
+    serverActions: {
+      bodySizeLimit: '4.4mb',
+    },
+  },
   // Pin the public gateway URL at build time. This avoids a stale/empty client
   // constant when a cached production compilation is reused.
   env: {

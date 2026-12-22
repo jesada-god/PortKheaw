@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/src/lib/supabase/server';
+import { createAdminClient } from '@/src/lib/supabase/admin';
 import {
   classifyPushFailure,
   isPushConfigured,
   sendWebPush,
 } from '@/src/lib/push/service';
+import { isAllowedPushEndpoint } from '@/src/lib/push/endpoint-policy';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +16,7 @@ const TEST_BODY = 'PortKheaw พร้อมแจ้งเตือนแล้
 const TEST_URL = '/notifications';
 
 const testSchema = z.object({
-  endpoint: z.url().max(2048),
+  endpoint: z.url().max(2048).refine(isAllowedPushEndpoint, 'Unsupported push endpoint'),
 });
 
 export async function POST(request: NextRequest) {
@@ -49,6 +51,10 @@ export async function POST(request: NextRequest) {
   }
 
   const now = new Date().toISOString();
+  // `push_deliveries` has no policy for readers (service-role table), so the
+  // audit row's outcome is written with the service role; scoped by the id the
+  // caller's own claim produced, never one it chose.
+  const deliveries = createAdminClient() ?? client;
   const { data: claims, error: claimError } = await client.rpc(
     'claim_push_test',
     {
@@ -124,7 +130,7 @@ export async function POST(request: NextRequest) {
         last_seen_at: now,
         updated_at: now,
       }).eq('id', subscription.id).eq('user_id', user.id),
-      client.from('push_deliveries').update({
+      deliveries.from('push_deliveries').update({
         status: 'sent',
         attempt_count: 1,
         sent_at: now,
@@ -148,7 +154,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (cause) {
     const failure = classifyPushFailure(cause);
-    await client.from('push_deliveries').update({
+    await deliveries.from('push_deliveries').update({
       status: 'failed',
       attempt_count: 1,
       provider_status: failure.statusCode

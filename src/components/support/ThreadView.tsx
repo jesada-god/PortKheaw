@@ -35,14 +35,24 @@ export function ThreadView({
   attachments,
   /** How the reader's own messages are labelled. The console says "ผู้ใช้". */
   ownLabel = 'คุณ',
+  hasOlderMessages = false,
+  hasMoreAttachments = false,
 }: {
   opening: { body: string; createdAt: string };
   messages: readonly SupportThreadMessage[];
   attachments: readonly SupportAttachmentRef[];
   ownLabel?: string;
+  /** The newest window is shown; older messages exist and are not loaded. */
+  hasOlderMessages?: boolean;
+  hasMoreAttachments?: boolean;
 }) {
   return (
     <div className="min-w-0 space-y-3">
+      {(hasOlderMessages || hasMoreAttachments) && (
+        <p role="note" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-xs text-[var(--text-muted)]">
+          {hasOlderMessages ? 'แสดงเฉพาะข้อความล่าสุด ข้อความเก่ากว่านี้ถูกซ่อนไว้' : 'แสดงเฉพาะไฟล์แนบล่าสุด'}
+        </p>
+      )}
       <article className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)]">
         <header className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="text-sm font-medium text-[var(--text)]">{ownLabel}</span>

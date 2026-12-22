@@ -101,6 +101,8 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
           opening={{ body: request.details, createdAt: request.createdAt }}
           messages={request.messages}
           attachments={request.attachments}
+          hasOlderMessages={request.hasOlderMessages}
+          hasMoreAttachments={request.hasMoreAttachments}
           ownLabel="ผู้ใช้"
         />
 

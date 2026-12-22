@@ -52,6 +52,69 @@ export interface AssuranceState extends AssuranceInput {
   requirement: AssuranceRequirement;
   /** True only for an operator who has actually presented a second factor. */
   satisfied: boolean;
+  /**
+   * True when the factor was presented recently enough for a destructive
+   * action (step-up). Always false when `satisfied` is false.
+   */
+  fresh?: boolean;
+}
+
+/**
+ * How long one presentation of the second factor keeps the console open, and
+ * how recent it must be for a destructive action.
+ *
+ * `aal2` alone lasted as long as the refresh token — days — so a laptop left
+ * signed in kept full operator power indefinitely. The console now asks again
+ * after `ADMIN_FACTOR_MAX_AGE_SECONDS`, and the incident switches, maintenance
+ * and "money moved" transitions ask again if the factor is older than
+ * `ADMIN_STEP_UP_MAX_AGE_SECONDS`.
+ */
+export const ADMIN_FACTOR_MAX_AGE_SECONDS = 12 * 60 * 60;
+export const ADMIN_STEP_UP_MAX_AGE_SECONDS = 30 * 60;
+
+/**
+ * When the second factor was last presented in this session, from the
+ * token's `amr` claim (`[{ method: 'totp', timestamp }]`). Same trust rule as
+ * `assuranceLevelFromToken`: only for a token already verified by the caller.
+ */
+export function factorPresentedAtFromToken(accessToken: string | null | undefined): number | null {
+  if (!accessToken) return null;
+  const segments = accessToken.split('.');
+  if (segments.length < 2) return null;
+  try {
+    const payload = JSON.parse(base64UrlDecode(segments[1])) as { amr?: unknown };
+    if (!Array.isArray(payload.amr)) return null;
+    let latest: number | null = null;
+    for (const entry of payload.amr) {
+      const method = (entry as { method?: unknown })?.method;
+      const timestamp = (entry as { timestamp?: unknown })?.timestamp;
+      if ((method === 'totp' || method === 'phone' || method === 'webauthn') && typeof timestamp === 'number') {
+        latest = latest === null ? timestamp : Math.max(latest, timestamp);
+      }
+    }
+    return latest;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Apply the age rules to a decided state. A factor whose time cannot be read
+ * is treated as not fresh, and — for the console cap — as still valid, so a
+ * token shape change can never lock every operator out.
+ */
+export function applyFactorAge(
+  state: AssuranceState,
+  presentedAtSeconds: number | null,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): AssuranceState {
+  if (!state.satisfied) return { ...state, fresh: false };
+  if (presentedAtSeconds === null) return { ...state, fresh: false };
+  const age = nowSeconds - presentedAtSeconds;
+  if (age > ADMIN_FACTOR_MAX_AGE_SECONDS) {
+    return { ...state, satisfied: false, requirement: 'verify', fresh: false };
+  }
+  return { ...state, fresh: age <= ADMIN_STEP_UP_MAX_AGE_SECONDS };
 }
 
 /**

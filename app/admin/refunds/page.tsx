@@ -5,7 +5,8 @@ import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
 import { Select } from '@/src/components/ui/Select';
 import { createClient } from '@/src/lib/supabase/server';
-import { listRefundRequestsForAdmin } from '@/src/lib/support/refund-repository';
+import { listRefundRequestsForAdminPage } from '@/src/lib/support/refund-repository';
+import { OlderPageLink } from '@/src/components/support/OlderPageLink';
 import { REFUND_STATUS_LABEL } from '@/src/lib/support/presentation';
 import type { RefundRequestStatus } from '@/src/types/database';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
@@ -28,11 +29,16 @@ export default async function AdminRefundsPage({
     ? params.status as RefundRequestStatus
     : null;
 
+  const before = typeof params.before === 'string' ? params.before : null;
+
   const supabase = await createClient();
-  let requests: Awaited<ReturnType<typeof listRefundRequestsForAdmin>> = [];
+  let requests: Awaited<ReturnType<typeof listRefundRequestsForAdminPage>>['items'] = [];
+  let nextCursor: string | null = null;
   if (supabase) {
     try {
-      requests = await listRefundRequestsForAdmin(supabase, { query, status });
+      const page = await listRefundRequestsForAdminPage(supabase, { query, status, before });
+      requests = page.items;
+      nextCursor = page.nextCursor;
     } catch {
       requests = [];
     }
@@ -68,6 +74,12 @@ export default async function AdminRefundsPage({
           requests={requests}
           hrefBase="/admin/refunds"
           emptyMessage="ไม่มีคำขอที่ตรงกับเงื่อนไขนี้"
+        />
+        <OlderPageLink
+          basePath="/admin/refunds"
+          nextCursor={nextCursor}
+          params={{ q: query, status }}
+          paged={Boolean(before)}
         />
       </main>
     </div>

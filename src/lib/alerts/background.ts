@@ -25,6 +25,9 @@ const ALERT_BATCH_SIZE = 20;
 /** Matches the concurrency the rest of the earnings loading uses. */
 const EARNINGS_CONCURRENCY = 3;
 const SUMMARY_BATCH_SIZE = 50;
+/** Rows read per page while looking for due summaries, and the page cap per tick. */
+const SUMMARY_SCAN_PAGE_SIZE = 500;
+const SUMMARY_SCAN_PAGES = 20;
 const MIN_EVALUATION_INTERVAL_MS = 15 * 60_000;
 const SCHEDULE_WINDOW_MS = 15 * 60_000;
 
@@ -277,31 +280,52 @@ export async function runDailySummaries(
   now = new Date(),
 ): Promise<DailySummaryResult> {
   const result: DailySummaryResult = { generated: 0, unavailable: 0 };
-  const { data: settings, error } = await client.from('user_settings').select('*')
-    .eq('daily_summary_enabled', true)
-    .order('daily_summary_last_local_date', { ascending: true, nullsFirst: true })
-    .limit(SUMMARY_BATCH_SIZE);
-  if (error) throw error;
+  /*
+   * Scan by a stable key (user_id) and decide "due" per row, rather than taking
+   * the first N rows and filtering afterwards. The old shape let N accounts that
+   * were not due yet — or whose timezone was unusable — occupy the whole batch
+   * every tick, so accounts behind them never received a summary.
+   *
+   * The work budget counts attempts on DUE rows only, so not-due rows cost a
+   * read and nothing else, and a poison row cannot crowd out the rest.
+   */
+  const attemptBudget = SUMMARY_BATCH_SIZE * 2;
+  let attempts = 0;
+  let cursor: string | null = null;
+  for (let page = 0; page < SUMMARY_SCAN_PAGES && attempts < attemptBudget; page += 1) {
+    let query = client.from('user_settings').select('*')
+      .eq('daily_summary_enabled', true)
+      .order('user_id', { ascending: true })
+      .limit(SUMMARY_SCAN_PAGE_SIZE);
+    if (cursor) query = query.gt('user_id', cursor);
+    const { data: settings, error } = await query;
+    if (error) throw error;
+    if (!settings || settings.length === 0) break;
+    cursor = settings[settings.length - 1].user_id;
 
-  for (const setting of settings ?? []) {
-    let due = false;
-    try {
-      due = isDailySummaryDue({
-        now,
-        timeZone: setting.timezone,
-        summaryTime: setting.daily_summary_time,
-        lastLocalDate: setting.daily_summary_last_local_date,
-      });
-    } catch {
-      result.unavailable += 1;
-      continue;
+    for (const setting of settings) {
+      if (attempts >= attemptBudget || result.generated >= SUMMARY_BATCH_SIZE) break;
+      let due = false;
+      try {
+        due = isDailySummaryDue({
+          now,
+          timeZone: setting.timezone,
+          summaryTime: setting.daily_summary_time,
+          lastLocalDate: setting.daily_summary_last_local_date,
+        });
+      } catch {
+        result.unavailable += 1;
+        continue;
+      }
+      if (!due) continue;
+      attempts += 1;
+      try {
+        if (await createDailySummary(client, setting, now)) result.generated += 1;
+      } catch {
+        result.unavailable += 1;
+      }
     }
-    if (!due) continue;
-    try {
-      if (await createDailySummary(client, setting, now)) result.generated += 1;
-    } catch {
-      result.unavailable += 1;
-    }
+    if (settings.length < SUMMARY_SCAN_PAGE_SIZE) break;
   }
   return result;
 }
@@ -488,7 +512,11 @@ export async function runBackgroundAlerts(
       || empty.reconciliationUnavailable
       ? 'partial'
       : 'completed';
-    await client.from('alert_evaluation_runs').update({
+    // A run whose completion did not persist is not complete: the health check
+    // reads this row, so an unchecked failure here reported a healthy scheduler
+    // that was in fact stuck in `running`. Throwing lands in the catch below,
+    // which records the run as failed so the next tick resumes it.
+    const { error: finalizeError } = await client.from('alert_evaluation_runs').update({
       status,
       evaluated_count: empty.evaluated,
       triggered_count: empty.triggered,
@@ -499,6 +527,7 @@ export async function runBackgroundAlerts(
         + empty.reconciliationUnavailable,
       completed_at: new Date().toISOString(),
     }).eq('id', run.id);
+    if (finalizeError) throw finalizeError;
     console.info('background-notifications', {
       status,
       evaluated: empty.evaluated,

@@ -5,7 +5,8 @@ import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
 import { Select } from '@/src/components/ui/Select';
 import { createClient } from '@/src/lib/supabase/server';
-import { listTicketsForAdmin } from '@/src/lib/support/ticket-repository';
+import { listTicketsForAdminPage } from '@/src/lib/support/ticket-repository';
+import { OlderPageLink } from '@/src/components/support/OlderPageLink';
 import { TICKET_STATUS_LABEL } from '@/src/lib/support/presentation';
 import type { SupportTicketStatus } from '@/src/types/database';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
@@ -36,11 +37,16 @@ export default async function AdminSupportPage({
     ? params.status as SupportTicketStatus
     : null;
 
+  const before = typeof params.before === 'string' ? params.before : null;
+
   const supabase = await createClient();
-  let tickets: Awaited<ReturnType<typeof listTicketsForAdmin>> = [];
+  let tickets: Awaited<ReturnType<typeof listTicketsForAdminPage>>['items'] = [];
+  let nextCursor: string | null = null;
   if (supabase) {
     try {
-      tickets = await listTicketsForAdmin(supabase, { query, status });
+      const page = await listTicketsForAdminPage(supabase, { query, status, before });
+      tickets = page.items;
+      nextCursor = page.nextCursor;
     } catch {
       tickets = [];
     }
@@ -76,6 +82,12 @@ export default async function AdminSupportPage({
           tickets={tickets}
           hrefBase="/admin/support"
           emptyMessage="ไม่มีเรื่องที่ตรงกับเงื่อนไขนี้"
+        />
+        <OlderPageLink
+          basePath="/admin/support"
+          nextCursor={nextCursor}
+          params={{ q: query, status }}
+          paged={Boolean(before)}
         />
       </main>
     </div>

@@ -5,12 +5,19 @@ import { ConfigurationRequired } from '@/src/components/auth/ConfigurationRequir
 import { RefundRequestForm } from '@/src/components/refunds/RefundRequestForm';
 import { RefundRequestList } from '@/src/components/refunds/RefundRequestList';
 import { createClient } from '@/src/lib/supabase/server';
-import { listMyBillingInvoices, listMyRefundRequests } from '@/src/lib/support/refund-repository';
+import { listMyBillingInvoices, listMyRefundRequestsPage } from '@/src/lib/support/refund-repository';
+import { OlderPageLink } from '@/src/components/support/OlderPageLink';
 
 /** Per-reader billing state; never prerendered into shared HTML. */
 export const dynamic = 'force-dynamic';
 
-export default async function RefundsPage() {
+export default async function RefundsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const before = typeof params.before === 'string' ? params.before : null;
   const supabase = await createClient();
   if (!supabase) {
     return (
@@ -24,10 +31,11 @@ export default async function RefundsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/auth/sign-in?next=/settings/refunds');
 
-  const [invoices, requests] = await Promise.all([
+  const [invoices, requestPage] = await Promise.all([
     listMyBillingInvoices(supabase),
-    listMyRefundRequests(supabase),
+    listMyRefundRequestsPage(supabase, { before }),
   ]);
+  const requests = requestPage.items;
 
   return (
     <div className="min-w-0">
@@ -61,6 +69,12 @@ export default async function RefundsPage() {
             requests={requests}
             hrefBase="/settings/refunds"
             emptyMessage="ยังไม่มีคำขอคืนเงิน เมื่อส่งคำขอแล้วจะแสดงที่นี่พร้อมสถานะล่าสุด"
+          />
+          <OlderPageLink
+            basePath="/settings/refunds"
+            nextCursor={requestPage.nextCursor}
+            params={{}}
+            paged={Boolean(before)}
           />
         </section>
       </main>

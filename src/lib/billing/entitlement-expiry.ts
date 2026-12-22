@@ -29,6 +29,7 @@ import { planNameFor } from './billing-notifications';
 const LOOKBACK_MS = 3 * 86_400_000;
 
 const BATCH = 200;
+const MAX_PAGES = 50;
 
 /** Statuses that mean the period ended by itself rather than being taken away. */
 const LAPSED_STATUSES = ['active', 'past_due', 'canceled', 'expired'] as const;
@@ -45,19 +46,39 @@ export async function runEntitlementExpiryNotices(
   const result: EntitlementExpiryRun = { notified: 0, unavailable: 0 };
   const windowStart = new Date(now.getTime() - LOOKBACK_MS).toISOString();
 
-  const { data, error } = await client
-    .from('user_subscriptions')
-    .select('user_id, billing_subscription_id, billing_plan_key, current_period_end, status, trial_ends_at')
-    .in('status', [...LAPSED_STATUSES])
-    .not('billing_subscription_id', 'is', null)
-    .not('current_period_end', 'is', null)
-    .gte('current_period_end', windowStart)
-    .lte('current_period_end', now.toISOString())
-    .order('current_period_end', { ascending: false })
-    .limit(BATCH);
-  if (error) throw error;
+  /*
+   * Every page of the lookback window, in a stable order. Reading only the 200
+   * most recent rows meant that on a busy day the older lapses in the same
+   * window were never reached; the per-notice idempotency key stopped
+   * duplicates but did nothing for the rows that were never read.
+   */
+  type ExpiryRow = {
+    user_id: string;
+    billing_subscription_id: string | null;
+    billing_plan_key: string | null;
+    current_period_end: string | null;
+    status: string;
+    trial_ends_at: string | null;
+  };
+  const rows: ExpiryRow[] = [];
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const { data, error } = await client
+      .from('user_subscriptions')
+      .select('user_id, billing_subscription_id, billing_plan_key, current_period_end, status, trial_ends_at')
+      .in('status', [...LAPSED_STATUSES])
+      .not('billing_subscription_id', 'is', null)
+      .not('current_period_end', 'is', null)
+      .gte('current_period_end', windowStart)
+      .lte('current_period_end', now.toISOString())
+      .order('current_period_end', { ascending: false })
+      .order('user_id', { ascending: true })
+      .range(page * BATCH, (page + 1) * BATCH - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as ExpiryRow[]));
+    if (!data || data.length < BATCH) break;
+  }
 
-  for (const row of data ?? []) {
+  for (const row of rows) {
     if (!row.billing_subscription_id || !row.current_period_end) continue;
     /*
      * An account inside a running Elite trial is not lapsed, whatever its paid

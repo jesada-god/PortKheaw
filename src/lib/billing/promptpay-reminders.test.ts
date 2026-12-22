@@ -16,8 +16,10 @@ function clientWith(rows: Array<Record<string, unknown>>) {
     eq: () => chain,
     in: () => chain,
     not: () => chain,
+    gt: () => chain,
+    lte: () => chain,
     order: () => chain,
-    limit: async () => ({ data: rows, error: null }),
+    range: async (from: number) => ({ data: from === 0 ? rows : [], error: null }),
   };
   return {
     client: { from: vi.fn(() => chain), rpc },

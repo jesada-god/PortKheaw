@@ -7,7 +7,8 @@ import { SupportFaq } from '@/src/components/support/SupportFaq';
 import { TicketForm } from '@/src/components/support/TicketForm';
 import { TicketList } from '@/src/components/support/TicketList';
 import { createClient } from '@/src/lib/supabase/server';
-import { listMyTickets } from '@/src/lib/support/ticket-repository';
+import { listMyTicketsPage } from '@/src/lib/support/ticket-repository';
+import { OlderPageLink } from '@/src/components/support/OlderPageLink';
 
 /**
  * The help desk.
@@ -26,7 +27,13 @@ export const metadata: Metadata = {
   description: 'คำถามที่พบบ่อย ติดต่อทีมงาน และรายงานปัญหา',
 };
 
-export default async function SupportPage() {
+export default async function SupportPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const params = await searchParams;
+  const before = typeof params.before === 'string' ? params.before : null;
   const supabase = await createClient();
   const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
   const user = data?.user ?? null;
@@ -37,10 +44,13 @@ export default async function SupportPage() {
    * on *because* something is broken, and it has to keep working — the FAQ, the
    * contacts and the form are all still useful without the history.
    */
-  let tickets: Awaited<ReturnType<typeof listMyTickets>> = [];
+  let tickets: Awaited<ReturnType<typeof listMyTicketsPage>>['items'] = [];
+  let nextCursor: string | null = null;
   if (supabase && user) {
     try {
-      tickets = await listMyTickets(supabase);
+      const page = await listMyTicketsPage(supabase, { before });
+      tickets = page.items;
+      nextCursor = page.nextCursor;
     } catch {
       tickets = [];
     }
@@ -89,6 +99,7 @@ export default async function SupportPage() {
               hrefBase="/support/tickets"
               emptyMessage="ยังไม่มีเรื่องที่แจ้งไว้ เมื่อส่งเรื่องแล้วจะแสดงที่นี่พร้อมสถานะล่าสุด"
             />
+            <OlderPageLink basePath="/support" nextCursor={nextCursor} params={{}} paged={Boolean(before)} />
           </section>
         )}
 

@@ -6,6 +6,7 @@ import { isAdminRequiredError } from '@/src/lib/subscription/account-access';
 import {
   ASSURANCE_DENIAL_MESSAGE, isAssuranceRequiredError, requireAdminMutation,
 } from '@/src/lib/security/admin-assurance-server';
+import { isSecurityLockdownError, LOCKDOWN_DENIAL_MESSAGE } from '@/src/lib/security/lockdown-server';
 import { resolveRequestId } from '@/src/lib/monitoring/request-id';
 import { captureServerError } from '@/src/lib/monitoring/report';
 import {
@@ -60,6 +61,7 @@ async function authorizeAndBound(scope: 'admin.mutation'): Promise<
     await requireAdminMutation();
   } catch (cause) {
     if (isAssuranceRequiredError(cause)) return { ok: false, message: ASSURANCE_DENIAL_MESSAGE };
+    if (isSecurityLockdownError(cause)) return { ok: false, message: LOCKDOWN_DENIAL_MESSAGE };
     return { ok: false, message: isAdminRequiredError(cause) ? FORBIDDEN : UNAVAILABLE };
   }
 

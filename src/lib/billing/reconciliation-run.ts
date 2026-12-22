@@ -30,6 +30,10 @@ import {
 const ACCOUNT_BATCH = 500;
 const INVOICE_BATCH = 2_000;
 const DEAD_LETTER_BATCH = 100;
+/** Page caps. Reaching one fails the run (retried) instead of completing it. */
+const MAX_ACCOUNT_PAGES = 40;
+const MAX_INVOICE_PAGES = 20;
+const MAX_DEAD_LETTER_PAGES = 50;
 
 export interface ReconciliationRunSummary {
   ran: boolean;
@@ -89,14 +93,28 @@ export async function runBillingReconciliation(
   const issues: ReconciliationIssue[] = [];
 
   try {
-    const { data: subscriptions, error: subscriptionError } = await client
-      .from('user_subscriptions')
-      .select('*')
-      .eq('billing_provider_mode', providerMode)
-      .limit(ACCOUNT_BATCH);
-    if (subscriptionError) throw subscriptionError;
+    /*
+     * Every account, page by page on a stable key. The run is only marked
+     * `completed` after the last page: a run that read the first 500 accounts
+     * and called the day reconciled was reporting coverage it did not have.
+     * Hitting the page cap is a failure (retried next tick), never a pass.
+     */
+    let cursor: string | null = null;
+    let exhausted = false;
+    for (let page = 0; page < MAX_ACCOUNT_PAGES; page += 1) {
+      let query = client
+        .from('user_subscriptions')
+        .select('*')
+        .eq('billing_provider_mode', providerMode)
+        .order('user_id', { ascending: true })
+        .limit(ACCOUNT_BATCH);
+      if (cursor) query = query.gt('user_id', cursor);
+      const { data: subscriptions, error: subscriptionError } = await query;
+      if (subscriptionError) throw subscriptionError;
+      const pageRows = subscriptions ?? [];
+      if (pageRows.length > 0) cursor = pageRows[pageRows.length - 1].user_id;
 
-    const relevant = (subscriptions ?? []).filter(billingRelevant);
+    const relevant = pageRows.filter(billingRelevant);
     const invoicesByUser = await loadInvoices(
       client,
       providerMode,
@@ -127,6 +145,10 @@ export async function runBillingReconciliation(
       // account in one pass is judged against the same instant.
       issues.push(...reconcileAccount(account, now));
     }
+
+      if (pageRows.length < ACCOUNT_BATCH) { exhausted = true; break; }
+    }
+    if (!exhausted) throw new Error('RECONCILIATION_INCOMPLETE:account-page-cap');
 
     issues.push(...await loadDeadLetters(client, providerMode));
 
@@ -199,16 +221,25 @@ async function loadInvoices(
   const byUser = new Map<string, ReconciliationInvoice[]>();
   if (userIds.length === 0) return byUser;
 
-  const { data, error } = await client
-    .from('billing_invoices')
-    .select('user_id, id, status, amount_paid_minor, amount_refunded_minor, paid_at, period_start, period_end')
-    .eq('provider_mode', providerMode)
-    .in('user_id', [...userIds])
-    .order('issued_at', { ascending: false })
-    .limit(INVOICE_BATCH);
-  if (error) throw error;
+  // All invoices for this page of accounts, not a global top-N: a truncated
+  // set made an account look like it had no paid invoice when it did.
+  const rows = [];
+  for (let page = 0; ; page += 1) {
+    if (page >= MAX_INVOICE_PAGES) throw new Error('RECONCILIATION_INCOMPLETE:invoice-page-cap');
+    const { data, error } = await client
+      .from('billing_invoices')
+      .select('user_id, id, status, amount_paid_minor, amount_refunded_minor, paid_at, period_start, period_end')
+      .eq('provider_mode', providerMode)
+      .in('user_id', [...userIds])
+      .order('issued_at', { ascending: false })
+      .order('id', { ascending: true })
+      .range(page * INVOICE_BATCH, (page + 1) * INVOICE_BATCH - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < INVOICE_BATCH) break;
+  }
 
-  for (const row of data ?? []) {
+  for (const row of rows) {
     const list = byUser.get(row.user_id) ?? [];
     list.push({
       invoiceRef: row.id,
@@ -228,16 +259,25 @@ async function loadDeadLetters(
   client: SupabaseClient<Database>,
   providerMode: TrustedBillingProviderMode,
 ): Promise<ReconciliationIssue[]> {
-  const { data, error } = await client
-    .from('billing_webhook_retries')
-    .select('provider_mode, provider_event_id, event_type, user_id, attempt_count, last_error_code')
-    .eq('provider_mode', providerMode)
-    .eq('status', 'dead_letter')
-    .order('last_failed_at', { ascending: false })
-    .limit(DEAD_LETTER_BATCH);
-  if (error) throw error;
+  // Every open dead letter; an old one must not disappear from the report just
+  // because newer ones arrived.
+  const rows = [];
+  for (let page = 0; ; page += 1) {
+    if (page >= MAX_DEAD_LETTER_PAGES) throw new Error('RECONCILIATION_INCOMPLETE:dead-letter-page-cap');
+    const { data, error } = await client
+      .from('billing_webhook_retries')
+      .select('provider_mode, provider_event_id, event_type, user_id, attempt_count, last_error_code')
+      .eq('provider_mode', providerMode)
+      .eq('status', 'dead_letter')
+      .order('last_failed_at', { ascending: false })
+      .order('provider_event_id', { ascending: true })
+      .range(page * DEAD_LETTER_BATCH, (page + 1) * DEAD_LETTER_BATCH - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if (!data || data.length < DEAD_LETTER_BATCH) break;
+  }
 
-  return (data ?? []).map((row) => deadLetterIssue({
+  return rows.map((row) => deadLetterIssue({
     providerMode: row.provider_mode,
     providerEventId: row.provider_event_id,
     eventType: row.event_type,

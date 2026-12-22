@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { createClient } from '@/src/lib/supabase/server';
 import { isPushConfigured } from '@/src/lib/push/service';
 import { deviceLabelFromUserAgent } from '@/src/lib/push/device';
+import { isAllowedPushEndpoint } from '@/src/lib/push/endpoint-policy';
 
 const subscriptionSchema = z.object({
-  endpoint: z.url().max(2048),
+  // Only real browser push services. See `endpoint-policy.ts` (SSRF).
+  endpoint: z.url().max(2048).refine(isAllowedPushEndpoint, 'Unsupported push endpoint'),
   expirationTime: z.number().int().nonnegative().nullable(),
   keys: z.object({ p256dh: z.string().min(1).max(512), auth: z.string().min(1).max(512) }),
 });

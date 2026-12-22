@@ -248,6 +248,17 @@ export async function adminReplyToTicketAction(formData: FormData): Promise<Repl
     return refusal(isAdminRequiredError(cause) ? 'FORBIDDEN' : 'UNAVAILABLE');
   }
 
+  // Same operator bound as the status change: a reply is also a write in an
+  // operator's name, and a scripted console should not be able to flood it.
+  const replyBound = await consumeRateLimit(client, {
+    scope: 'admin.mutation',
+    userId: user.id,
+    clientAddress: await resolveClientAddress(),
+  });
+  if (!replyBound.allowed) {
+    return { ok: false, code: 'RATE_LIMITED', message: rateLimitMessage(replyBound.retryAfterSeconds) };
+  }
+
   const ticketId = String(formData.get('ticketId') ?? '');
   const body = String(formData.get('body') ?? '');
   const internal = formData.get('internal') === 'on' || formData.get('internal') === 'true';

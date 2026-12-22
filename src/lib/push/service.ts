@@ -5,6 +5,7 @@ import webpush from 'web-push';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { serverEnv } from '@/src/config/env/server';
 import type { Database } from '@/src/types/database';
+import { isAllowedPushEndpoint } from './endpoint-policy';
 import { isQuietHour, nextQuietHoursEnd } from './quiet-hours';
 
 const MAX_ATTEMPTS = 3;
@@ -27,7 +28,20 @@ export interface PushDeliverySummary {
   deferred: number;
   skipped: number;
   cleaned: number;
+  /** State transitions that did not persist (outcome uncertain; lease reclaim retries). */
+  persistFailed?: number;
+  /** Claimed but not started before the run budget ran out; handed back as due. */
+  released?: number;
 }
+
+export interface PushDeliveryOptions {
+  /** Wall-clock budget for the send loop, in ms. */
+  budgetMs: number;
+  /** Maximum sends in flight at once. */
+  concurrency: number;
+}
+
+const DEFAULT_DELIVERY_OPTIONS: PushDeliveryOptions = { budgetMs: 30_000, concurrency: 5 };
 
 export interface ClassifiedPushFailure {
   code: string;
@@ -91,6 +105,10 @@ export async function sendWebPush(
   >,
   payload: PushPayload,
 ) {
+  if (!isAllowedPushEndpoint(subscription.endpoint)) {
+    // Shaped like a provider 410 so callers retire the subscription.
+    throw Object.assign(new Error('PUSH_ENDPOINT_NOT_ALLOWED'), { statusCode: 410 });
+  }
   configureWebPush();
   return webpush.sendNotification({
     endpoint: subscription.endpoint,
@@ -102,6 +120,10 @@ export async function sendWebPush(
   }, JSON.stringify(payload), {
     TTL: 60 * 60,
     urgency: 'normal',
+    // One slow endpoint must not consume the whole 60 s cron budget. A timeout
+    // surfaces as a status-less error, which `classifyPushFailure` treats as
+    // transient, so the delivery is retried rather than lost.
+    timeout: 8_000,
   });
 }
 
@@ -127,6 +149,7 @@ export async function deliverPendingPushes(
   client: SupabaseClient<Database>,
   limit = 50,
   now = new Date(),
+  options: PushDeliveryOptions = DEFAULT_DELIVERY_OPTIONS,
 ): Promise<PushDeliverySummary> {
   const summary: PushDeliverySummary = {
     sent: 0,
@@ -179,7 +202,37 @@ export async function deliverPendingPushes(
     .order('created_at');
   if (error) throw error;
 
-  for (const delivery of data ?? []) {
+  type ClaimedDelivery = NonNullable<typeof data>[number];
+
+  /*
+   * Every state transition is checked. A transition that did not persist is
+   * counted in `persistFailed` instead of being reported as done: the claim then
+   * expires and the lease reclaim retries it, and the run summary shows that the
+   * outcome is uncertain rather than claiming success.
+   */
+  const transition = async (
+    deliveryId: string,
+    patch: Database['public']['Tables']['push_deliveries']['Update'],
+  ): Promise<boolean> => {
+    const result = await client.from('push_deliveries')
+      .update(patch)
+      .eq('id', deliveryId)
+      .eq('claim_token', claimToken);
+    if (result?.error) {
+      summary.persistFailed = (summary.persistFailed ?? 0) + 1;
+      return false;
+    }
+    return true;
+  };
+
+  const settle = async (
+    query: PromiseLike<{ error: unknown } | null | undefined>,
+  ): Promise<void> => {
+    const result = await query;
+    if (result?.error) summary.persistFailed = (summary.persistFailed ?? 0) + 1;
+  };
+
+  const processDelivery = async (delivery: ClaimedDelivery): Promise<void> => {
     const notification = delivery.notification as unknown as {
       title: string;
       message: string;
@@ -190,16 +243,15 @@ export async function deliverPendingPushes(
     const subscription = delivery.subscription as unknown as
       PushSubscriptionRow | null;
     if (!notification || !subscription || !subscription.enabled) {
-      await client.from('push_deliveries').update({
+      if (await transition(delivery.id, {
         status: 'skipped',
         provider_status: 'inactive-subscription',
         last_error_code: 'inactive-subscription',
         claim_token: null,
         claimed_at: null,
         updated_at: nowIso,
-      }).eq('id', delivery.id).eq('claim_token', claimToken);
-      summary.skipped += 1;
-      continue;
+      })) summary.skipped += 1;
+      return;
     }
 
     const { data: settings, error: settingsError } = await client
@@ -211,16 +263,15 @@ export async function deliverPendingPushes(
       .maybeSingle();
     if (settingsError) throw settingsError;
     if (!notificationPreferenceEnabled(notification.type, settings)) {
-      await client.from('push_deliveries').update({
+      if (await transition(delivery.id, {
         status: 'skipped',
         provider_status: 'preference-disabled',
         last_error_code: 'preference-disabled',
         claim_token: null,
         claimed_at: null,
         updated_at: nowIso,
-      }).eq('id', delivery.id).eq('claim_token', claimToken);
-      summary.skipped += 1;
-      continue;
+      })) summary.skipped += 1;
+      return;
     }
 
     if (
@@ -238,20 +289,20 @@ export async function deliverPendingPushes(
         settings.quiet_hours_start,
         settings.quiet_hours_end,
       );
-      await client.from('push_deliveries').update({
+      if (await transition(delivery.id, {
         status: 'retrying',
         next_attempt_at: releaseAt.toISOString(),
         provider_status: 'quiet-hours',
         claim_token: null,
         claimed_at: null,
         updated_at: nowIso,
-      }).eq('id', delivery.id).eq('claim_token', claimToken);
-      summary.deferred += 1;
-      continue;
+      })) summary.deferred += 1;
+      return;
     }
 
+    let result: Awaited<ReturnType<typeof sendWebPush>>;
     try {
-      const result = await sendWebPush(subscription, {
+      result = await sendWebPush(subscription, {
         title: notification.title,
         body: notification.message,
         url: (
@@ -263,23 +314,6 @@ export async function deliverPendingPushes(
         ) ? notification.metadata.href : '/notifications',
         tag: `notification-${delivery.notification_id}`,
       });
-      await client.from('push_deliveries').update({
-        status: 'sent',
-        attempt_count: delivery.attempt_count + 1,
-        sent_at: nowIso,
-        provider_status: `http-${result.statusCode}`,
-        last_error_code: null,
-        claim_token: null,
-        claimed_at: null,
-        updated_at: nowIso,
-      }).eq('id', delivery.id).eq('claim_token', claimToken);
-      await client.from('push_subscriptions').update({
-        failure_count: 0,
-        last_success_at: nowIso,
-        last_seen_at: nowIso,
-        updated_at: nowIso,
-      }).eq('id', subscription.id);
-      summary.sent += 1;
     } catch (cause) {
       const failure = classifyPushFailure(cause);
       const attempts = delivery.attempt_count + 1;
@@ -288,7 +322,7 @@ export async function deliverPendingPushes(
         || !failure.transient
         || attempts >= MAX_ATTEMPTS
       );
-      await client.from('push_deliveries').update({
+      await transition(delivery.id, {
         status: terminal ? 'failed' : 'retrying',
         attempt_count: attempts,
         next_attempt_at: new Date(
@@ -301,7 +335,7 @@ export async function deliverPendingPushes(
         claim_token: null,
         claimed_at: null,
         updated_at: nowIso,
-      }).eq('id', delivery.id).eq('claim_token', claimToken);
+      });
 
       if (failure.gone) {
         const { data: removed, error: cleanupError } = await client
@@ -309,17 +343,67 @@ export async function deliverPendingPushes(
           .delete()
           .eq('id', subscription.id)
           .select('id');
-        if (cleanupError) throw cleanupError;
-        summary.cleaned += removed?.length ?? 0;
+        if (cleanupError) summary.persistFailed = (summary.persistFailed ?? 0) + 1;
+        else summary.cleaned += removed?.length ?? 0;
       } else {
-        await client.from('push_subscriptions').update({
+        await settle(client.from('push_subscriptions').update({
           failure_count: subscription.failure_count + 1,
           updated_at: nowIso,
-        }).eq('id', subscription.id);
+        }).eq('id', subscription.id));
       }
       if (terminal) summary.failed += 1;
       else summary.retried += 1;
+      return;
     }
+
+    // The provider accepted it: that happened whatever the bookkeeping does.
+    summary.sent += 1;
+    await transition(delivery.id, {
+      status: 'sent',
+      attempt_count: delivery.attempt_count + 1,
+      sent_at: nowIso,
+      provider_status: `http-${result.statusCode}`,
+      last_error_code: null,
+      claim_token: null,
+      claimed_at: null,
+      updated_at: nowIso,
+    });
+    await settle(client.from('push_subscriptions').update({
+      failure_count: 0,
+      last_success_at: nowIso,
+      last_seen_at: nowIso,
+      updated_at: nowIso,
+    }).eq('id', subscription.id));
+  };
+
+  /*
+   * Bounded concurrency inside a time budget. The cron route has 60 s for the
+   * alert sweep AND this; one slow endpoint used to be able to spend all of it.
+   * Work not started before the deadline is handed back immediately (claim
+   * released, due now) instead of waiting out the lease.
+   */
+  const queue = [...(data ?? [])];
+  const deadline = Date.now() + options.budgetMs;
+  const worker = async () => {
+    for (;;) {
+      if (Date.now() >= deadline) return;
+      const next = queue.shift();
+      if (!next) return;
+      await processDelivery(next);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(options.concurrency, queue.length)) }, worker),
+  );
+
+  for (const leftover of queue) {
+    if (await transition(leftover.id, {
+      status: 'retrying',
+      next_attempt_at: nowIso,
+      claim_token: null,
+      claimed_at: null,
+      updated_at: nowIso,
+    })) summary.released = (summary.released ?? 0) + 1;
   }
   return summary;
 }

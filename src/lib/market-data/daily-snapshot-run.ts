@@ -82,8 +82,13 @@ async function heldSymbols(
     const { data, error } = await client
       .from('portfolio_transactions')
       .select('symbol, contract_symbol, underlying_symbol, option_kind, strike_price, expiration_date')
+      // A stable order, or offset pages can skip and repeat rows.
+      .order('id', { ascending: true })
       .range(page * SYMBOL_PAGE, (page + 1) * SYMBOL_PAGE - 1);
-    if (error || !data || data.length === 0) break;
+    // A failed read is not "no more holdings": capturing a partial universe and
+    // reporting success is the silent failure this job must not have.
+    if (error) throw new Error(`DAILY_SNAPSHOT_LEDGER_READ_FAILED:page-${page}`);
+    if (!data || data.length === 0) break;
     for (const row of data) {
       if (row.symbol) equities.add(row.symbol.toUpperCase());
       const strike = row.strike_price === null ? Number.NaN : Number(row.strike_price);

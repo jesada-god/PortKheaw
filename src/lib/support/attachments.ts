@@ -3,6 +3,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { SupportAttachmentMimeType } from '@/src/types/database';
+import { stripImageMetadata } from './image-metadata';
 
 /**
  * Screenshots, kept private.
@@ -22,8 +23,12 @@ import type { SupportAttachmentMimeType } from '@/src/types/database';
 
 export const SUPPORT_ATTACHMENT_BUCKET = 'support-attachments';
 
-/** Five megabytes. A screenshot of a bug, not a video of one. */
-export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+/**
+ * Four megabytes. A screenshot of a bug, not a video of one — and below the
+ * hosting platform's ~4.5 MB request-body ceiling, so a file the form accepts
+ * can actually reach the server action (`serverActions.bodySizeLimit`).
+ */
+export const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 
 /**
  * Images only, and only these four.
@@ -38,6 +43,27 @@ const ALLOWED: Readonly<Record<string, { mime: SupportAttachmentMimeType; extens
   'image/webp': { mime: 'image/webp', extension: 'webp' },
   'image/gif': { mime: 'image/gif', extension: 'gif' },
 };
+
+function startsWith(bytes: Uint8Array, signature: readonly number[], offset = 0): boolean {
+  if (bytes.length < offset + signature.length) return false;
+  return signature.every((value, index) => bytes[offset + index] === value);
+}
+
+/** The file's leading bytes agree with the declared image type. */
+export function matchesSignature(bytes: Uint8Array, mime: SupportAttachmentMimeType): boolean {
+  switch (mime) {
+    case 'image/png':
+      return startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    case 'image/jpeg':
+      return startsWith(bytes, [0xff, 0xd8, 0xff]);
+    case 'image/gif':
+      return startsWith(bytes, [0x47, 0x49, 0x46, 0x38]);
+    case 'image/webp':
+      return startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8);
+    default:
+      return false;
+  }
+}
 
 export type AttachmentRejection =
   | 'unsupported_type'
@@ -86,7 +112,14 @@ export async function storeSupportAttachment(
   }
 
   const storagePath = `${input.uploaderId}/${thread}/${randomUUID()}.${allowed.extension}`;
-  const bytes = new Uint8Array(await file.arrayBuffer());
+  const raw = new Uint8Array(await file.arrayBuffer());
+  // `file.type` is whatever the browser (or a script) declared. The bytes have
+  // to actually be the image format claimed before anything is stored.
+  if (!matchesSignature(raw, allowed.mime)) return { ok: false, reason: 'unsupported_type' };
+  // EXIF/GPS and other embedded metadata never reach storage. A file whose
+  // structure cannot be walked is refused rather than stored unstripped.
+  const bytes = stripImageMetadata(raw, allowed.mime);
+  if (!bytes) return { ok: false, reason: 'unsupported_type' };
 
   const upload = await admin.storage
     .from(SUPPORT_ATTACHMENT_BUCKET)
@@ -105,7 +138,8 @@ export async function storeSupportAttachment(
     input_storage_bucket: SUPPORT_ATTACHMENT_BUCKET,
     input_storage_path: storagePath,
     input_mime_type: allowed.mime,
-    input_size_bytes: file.size,
+    // What was stored, after metadata was removed.
+    input_size_bytes: bytes.length,
   });
 
   const row = data?.[0];

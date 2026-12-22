@@ -165,11 +165,22 @@ export async function captureDailyCloses(
   }
 
   let written = 0;
+  let failedRows = 0;
   for (const group of chunk(rows, SYMBOL_CHUNK)) {
     const { error } = await client
       .from('daily_snapshot')
       .upsert(group, { onConflict: 'symbol,date' });
-    if (!error) written += group.length;
+    if (error) failedRows += group.length;
+    else written += group.length;
+  }
+  /*
+   * A database write failure is not a "skipped" row. It used to be counted as
+   * one and the run reported success, so a broken write looked identical to a
+   * quiet day. Throw after every chunk has been tried: the cron route turns this
+   * into a 503 the scheduler retries, and the upsert makes the retry harmless.
+   */
+  if (failedRows > 0) {
+    throw new Error(`DAILY_SNAPSHOT_WRITE_FAILED:${failedRows}/${rows.length}`);
   }
   return { date, written, skipped: closes.length - written, refused: null };
 }

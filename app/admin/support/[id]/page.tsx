@@ -73,6 +73,8 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
           opening={{ body: ticket.description, createdAt: ticket.createdAt }}
           messages={ticket.messages}
           attachments={ticket.attachments}
+          hasOlderMessages={ticket.hasOlderMessages}
+          hasMoreAttachments={ticket.hasMoreAttachments}
           ownLabel="ผู้ใช้"
         />
 

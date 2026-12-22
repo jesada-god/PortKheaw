@@ -4,6 +4,7 @@ import { symbolSchema } from '@/src/lib/market-data/validation';
 import { normalizeLogoUrl } from '@/src/lib/instruments/logo-policy';
 import { invalidateInstrumentLogo, rememberBrokenLogoUrl } from '@/src/lib/instruments/logo-store';
 import { guardApiRequest } from '@/src/lib/security/request-guard';
+import { createAdminClient } from '@/src/lib/supabase/admin';
 import { resolveRequestAccountAccess } from '@/src/lib/subscription/account-access';
 
 /**
@@ -68,7 +69,58 @@ export async function POST(request: NextRequest) {
   const url = normalizeLogoUrl(parsed.data.url);
   if (!url) return NextResponse.json({ error: 'invalid-request' }, { status: 400 });
 
+  /*
+   * A report is a claim, not proof. The URL is printed in public HTML, so a
+   * member could "report" a working logo and erase it for everybody. Shared
+   * state only changes after the server has seen the failure for itself — and
+   * only for the URL actually stored for this symbol, so the probe can never be
+   * aimed at an address the caller chose.
+   */
+  if (!(await storedLogoIs(parsed.data.symbol, url))) {
+    return NextResponse.json({ invalidated: false }, { status: 200 });
+  }
+  if (!(await confirmLogoBroken(url))) {
+    return NextResponse.json({ invalidated: false }, { status: 200 });
+  }
+
   rememberBrokenLogoUrl(url);
   const invalidated = await invalidateInstrumentLogo(parsed.data.symbol, url);
   return NextResponse.json({ invalidated }, { status: 200 });
+}
+
+async function storedLogoIs(symbol: string, url: string): Promise<boolean> {
+  const client = createAdminClient();
+  if (!client) return false;
+  const { data, error } = await client
+    .from('market_instruments')
+    .select('logo_url')
+    .eq('symbol', symbol)
+    .maybeSingle();
+  if (error || !data) return false;
+  return (data as { logo_url: string | null }).logo_url === url;
+}
+
+/**
+ * True only for a definite failure: an HTTP error or a body that is not an
+ * image. A timeout or network error is NOT proof — it may be ours — so the
+ * logo is kept and the next report can try again.
+ */
+async function confirmLogoBroken(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5_000),
+      headers: { accept: 'image/*' },
+      cache: 'no-store',
+    });
+    // Drop the body; only the status and type matter.
+    void response.body?.cancel().catch(() => undefined);
+    if (response.status >= 300 && response.status < 400) return false;
+    if (response.status >= 400) return true;
+    const type = response.headers.get('content-type') ?? '';
+    return !type.toLowerCase().startsWith('image/');
+  } catch {
+    return false;
+  }
 }

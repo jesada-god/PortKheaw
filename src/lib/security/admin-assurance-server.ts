@@ -8,8 +8,10 @@ import {
   type RequestAccountAccess,
 } from '@/src/lib/subscription/account-access';
 import {
+  applyFactorAge,
   assuranceLevelFromToken,
   decideAssurance,
+  factorPresentedAtFromToken,
   hasVerifiedFactor,
   type AssuranceState,
   type MfaFactorLike,
@@ -61,11 +63,14 @@ async function resolveUncached(): Promise<AssuranceState> {
     const { data: { session } } = await client.auth.getSession();
     const factors = (user as { factors?: MfaFactorLike[] | null }).factors ?? null;
 
-    return decideAssurance({
-      isAdmin: true,
-      currentLevel: assuranceLevelFromToken(session?.access_token),
-      hasVerifiedFactor: hasVerifiedFactor(factors),
-    });
+    return applyFactorAge(
+      decideAssurance({
+        isAdmin: true,
+        currentLevel: assuranceLevelFromToken(session?.access_token),
+        hasVerifiedFactor: hasVerifiedFactor(factors),
+      }),
+      factorPresentedAtFromToken(session?.access_token),
+    );
   } catch {
     // An operator whose assurance could not be read is an operator who has not
     // proved a second factor. `enroll` rather than `verify` because the safe
@@ -148,13 +153,21 @@ export interface AdminMutationOptions {
    * reader of that action can see, not a default it inherited.
    */
   lockdownClass?: LockdownClass;
+  /**
+   * Require the second factor to have been presented within
+   * `ADMIN_STEP_UP_MAX_AGE_SECONDS`. For actions whose damage is large and
+   * immediate: the incident and maintenance switches, and recording that a
+   * refund was paid out.
+   */
+  stepUp?: boolean;
 }
 
 export async function requireAdminMutation(
   options: AdminMutationOptions = {},
 ): Promise<RequestAccountAccess> {
   const access = await requireAdmin();
-  await requireAdminAssurance();
+  const state = await requireAdminAssurance();
+  if (options.stepUp && !state.fresh) throw new AssuranceRequiredError('verify');
   await assertMutationAllowed(options.lockdownClass ?? 'admin-mutation');
   return access;
 }

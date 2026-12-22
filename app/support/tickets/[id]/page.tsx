@@ -71,6 +71,8 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
           opening={{ body: ticket.description, createdAt: ticket.createdAt }}
           messages={ticket.messages}
           attachments={ticket.attachments}
+          hasOlderMessages={ticket.hasOlderMessages}
+          hasMoreAttachments={ticket.hasMoreAttachments}
         />
 
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">

@@ -281,6 +281,17 @@ export async function adminReplyToRefundRequestAction(formData: FormData): Promi
     return refusal(isAdminRequiredError(cause) ? 'FORBIDDEN' : 'UNAVAILABLE');
   }
 
+  // The operator bound every other operator write already takes.
+  const { data: { user: operator } } = await client.auth.getUser();
+  const replyBound = await consumeRateLimit(client, {
+    scope: 'admin.mutation',
+    userId: operator?.id ?? null,
+    clientAddress: await resolveClientAddress(),
+  });
+  if (!replyBound.allowed) {
+    return { ok: false, code: 'RATE_LIMITED', message: rateLimitMessage(replyBound.retryAfterSeconds) };
+  }
+
   const requestId = String(formData.get('requestId') ?? '');
   const body = String(formData.get('body') ?? '');
   const internal = formData.get('internal') === 'on' || formData.get('internal') === 'true';
@@ -339,9 +350,13 @@ export async function adminSetRefundStatusAction(formData: FormData): Promise<Re
    * burst is refused rather than being allowed to spend an operator bucket. This
    * is the action that claims money moved; it is the last one that should be
    * reachable by anybody the database has not already called an operator.
+   *
+   * Step-up for `refunded`: the claim that money moved asks for a recently
+   * presented second factor, not merely one from earlier in the day.
    */
+  const claimsRefunded = String(formData.get('status') ?? '') === 'refunded';
   try {
-    await requireAdminMutation();
+    await requireAdminMutation({ stepUp: claimsRefunded });
   } catch (cause) {
     if (isAssuranceRequiredError(cause)) return refusal('MFA_REQUIRED');
     return refusal(isAdminRequiredError(cause) ? 'FORBIDDEN' : 'UNAVAILABLE');

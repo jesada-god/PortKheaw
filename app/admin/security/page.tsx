@@ -56,7 +56,14 @@ export default async function AdminSecurityPage({
       <Header title="ความปลอดภัยผู้ดูแลระบบ" subtitle="ยืนยันตัวตนสองชั้น" backFallbackHref="/admin" />
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-6 pb-24">
         <AdminSecurityControl
-          requirement={assurance.satisfied ? 'satisfied' : assurance.requirement === 'verify' ? 'verify' : 'enroll'}
+          /*
+           * "Satisfied" only while the factor is fresh enough for the
+           * destructive controls (step-up). Otherwise the operator is offered
+           * the verify form again, which renews the factor time.
+           */
+          requirement={assurance.satisfied && assurance.fresh
+            ? 'satisfied'
+            : assurance.satisfied || assurance.requirement === 'verify' ? 'verify' : 'enroll'}
           returnTo={safeConsoleReturn(next)}
         />
         {/*
@@ -70,7 +77,7 @@ export default async function AdminSecurityPage({
           enabled={lockdown.enabled}
           reason={lockdown.reason}
           startedAt={lockdown.startedAt}
-          assured={assurance.satisfied}
+          assured={assurance.satisfied && assurance.fresh === true}
         />
       </main>
     </>

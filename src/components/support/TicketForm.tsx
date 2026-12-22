@@ -22,7 +22,7 @@ import { supportCategoryOptions } from '@/src/lib/support/presentation';
  * why there is no hidden field here to tamper with.
  */
 
-const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 const ACCEPTED = 'image/png,image/jpeg,image/webp,image/gif';
 
 export function TicketForm() {
@@ -41,7 +41,7 @@ export function TicketForm() {
 
         const file = formData.get('attachment');
         if (file instanceof File && file.size > MAX_ATTACHMENT_BYTES) {
-          setError('ไฟล์แนบต้องมีขนาดไม่เกิน 5 MB');
+          setError('ไฟล์แนบต้องมีขนาดไม่เกิน 4 MB');
           return;
         }
 
@@ -111,7 +111,7 @@ export function TicketForm() {
           แนบรูป (ไม่บังคับ)
         </label>
         <Input id="ticket-attachment" name="attachment" type="file" accept={ACCEPTED} className="h-auto py-2" />
-        <p className="text-xs text-[var(--text-muted)]">รองรับ PNG, JPG, WebP, GIF ขนาดไม่เกิน 5 MB</p>
+        <p className="text-xs text-[var(--text-muted)]">รองรับ PNG, JPG, WebP, GIF ขนาดไม่เกิน 4 MB</p>
       </div>
 
       {error && (

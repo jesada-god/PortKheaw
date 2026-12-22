@@ -86,12 +86,12 @@ const ALREADY_MESSAGE: Readonly<Record<'on' | 'off', string>> = {
  *     say anything to everybody. That is precisely what a lockdown should stop,
  *     and the announcement can wait until the incident is over.
  */
-async function authorizeAndBound(lockdownClass: LockdownClass): Promise<
+async function authorizeAndBound(lockdownClass: LockdownClass, stepUp = false): Promise<
   | { ok: true; client: NonNullable<Awaited<ReturnType<typeof createClient>>>; requestId: string }
   | { ok: false; message: string }
 > {
   try {
-    await requireAdminMutation({ lockdownClass });
+    await requireAdminMutation({ lockdownClass, stepUp });
   } catch (cause) {
     if (isAssuranceRequiredError(cause)) return { ok: false, message: ASSURANCE_DENIAL_MESSAGE };
     if (isSecurityLockdownError(cause)) return { ok: false, message: LOCKDOWN_DENIAL_MESSAGE };
@@ -128,7 +128,8 @@ function parseBangkokLocal(value: string): string | null {
 
 /** Switch the product off for ordinary readers, or back on. */
 export async function setMaintenanceAction(formData: FormData): Promise<MaintenanceActionResult> {
-  const gate = await authorizeAndBound('maintenance-toggle');
+  // Taking the product offline asks for a recently presented factor.
+  const gate = await authorizeAndBound('maintenance-toggle', true);
   if (!gate.ok) return gate;
 
   /*

@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createHash } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { Database } from '@/src/types/database';
 
 /**
@@ -206,12 +207,20 @@ export async function consumeRateLimit(
     subject?: string | null;
   },
 ): Promise<RateLimitResult> {
-  if (!client) return ALLOWED_UNAVAILABLE;
+  /*
+   * The counter routine is service-role only (202611260001). It used to be
+   * callable with the public key, and because bucket keys are derivable from a
+   * scope and an email, anybody could exhaust someone else's sign-in budget.
+   * The caller's session client is kept as a fallback only so a deployment
+   * that has not applied that migration keeps limiting.
+   */
+  const limiter = createAdminClient() ?? client;
+  if (!limiter) return ALLOWED_UNAVAILABLE;
   const policy = RATE_LIMITS[input.scope];
   if (!policy) return ALLOWED_UNAVAILABLE;
 
   try {
-    const { data, error } = await client.rpc('consume_rate_limit', {
+    const { data, error } = await limiter.rpc('consume_rate_limit', {
       input_bucket_key: rateLimitBucketKey(input),
       input_limit: policy.limit,
       input_window_seconds: policy.windowSeconds,
@@ -262,7 +271,7 @@ export async function consumeLayeredRateLimit(
     subject?: string | null;
   },
 ): Promise<RateLimitResult> {
-  if (!client) return ALLOWED_UNAVAILABLE;
+  if (!client && !createAdminClient()) return ALLOWED_UNAVAILABLE;
 
   const layers: Array<{ userId?: string | null; clientAddress?: string | null; subject?: string | null }> = [];
   if (input.userId) layers.push({ userId: input.userId });

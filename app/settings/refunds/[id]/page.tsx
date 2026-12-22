@@ -95,6 +95,8 @@ export default async function RefundDetailPage({ params }: { params: Promise<{ i
           opening={{ body: request.details, createdAt: request.createdAt }}
           messages={request.messages}
           attachments={request.attachments}
+          hasOlderMessages={request.hasOlderMessages}
+          hasMoreAttachments={request.hasMoreAttachments}
         />
 
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">

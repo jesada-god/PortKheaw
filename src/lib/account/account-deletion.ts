@@ -119,9 +119,11 @@ async function purgeStorageObjects(userId: string): Promise<void> {
 async function settleProvider(userId: string): Promise<void> {
   const admin = createAdminClient();
   if (!admin) throw new Error('ACCOUNT_DELETION_UNAVAILABLE');
-  const config = getBillingConfig();
-  if (!config) return;
 
+  // Read the obligation BEFORE deciding whether billing is configured. A
+  // deployment with billing switched off can still hold paying accounts, and
+  // deleting one of them would leave a subscription renewing at the provider
+  // for an account that no longer exists.
   const { data, error } = await admin
     .from('user_subscriptions')
     .select('billing_subscription_id')
@@ -131,7 +133,22 @@ async function settleProvider(userId: string): Promise<void> {
 
   const subscriptionId = data?.billing_subscription_id;
   if (typeof subscriptionId !== 'string' || subscriptionId.length === 0) return;
+
+  const config = getBillingConfig();
+  // An obligation exists but nothing can cancel it: stop before anything is
+  // destroyed, so the step can be retried once billing is configured.
+  if (!config) throw new Error('ACCOUNT_DELETION_BILLING_UNCONFIGURED');
   await cancelStripeSubscriptionForDeletion(config, subscriptionId);
+}
+
+/** A stage transition that did not persist must stop the pipeline. */
+async function advanceStage(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  userId: string,
+  stage: 'provider_settled' | 'data_purged',
+): Promise<void> {
+  const { error } = await admin.rpc('advance_account_deletion', { input_user_id: userId, input_stage: stage });
+  if (error) throw error;
 }
 
 /**
@@ -187,7 +204,7 @@ export async function deleteAccount(userId: string): Promise<AccountDeletionResu
   //    at which the account can be handed back intact.
   try {
     await settleProvider(userId);
-    await admin.rpc('advance_account_deletion', { input_user_id: userId, input_stage: 'provider_settled' });
+    await advanceStage(admin, userId, 'provider_settled');
     record('provider_settled', operationId);
   } catch {
     record('provider_failed', operationId);
@@ -200,7 +217,7 @@ export async function deleteAccount(userId: string): Promise<AccountDeletionResu
     await purgeStorageObjects(userId);
     const purged = await admin.rpc('purge_account_data', { input_user_id: userId });
     if (purged.error) throw purged.error;
-    await admin.rpc('advance_account_deletion', { input_user_id: userId, input_stage: 'data_purged' });
+    await advanceStage(admin, userId, 'data_purged');
     record('data_purged', operationId);
   } catch {
     record('purge_failed', operationId);

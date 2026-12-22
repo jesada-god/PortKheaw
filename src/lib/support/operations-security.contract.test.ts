@@ -203,7 +203,9 @@ describe('attachments are private', () => {
     const attachments = source('src/lib/support/attachments.ts');
     expect(attachments).toContain("'image/png'");
     expect(attachments).not.toContain('image/svg');
-    expect(MAX_ATTACHMENT_BYTES).toBe(5 * 1024 * 1024);
+    // 4 MB: below the platform request-body ceiling (DB constraint stays 5 MB).
+    expect(MAX_ATTACHMENT_BYTES).toBe(4 * 1024 * 1024);
+    expect(attachments).toContain('matchesSignature(bytes, allowed.mime)');
     expect(SUPPORT_ATTACHMENT_BUCKET).toBe('support-attachments');
     // The same allowlist again as a check constraint.
     expect(migration).toContain("'image/png', 'image/jpeg', 'image/webp', 'image/gif'");

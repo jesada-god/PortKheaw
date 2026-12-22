@@ -44,6 +44,11 @@ export const MAINTENANCE_PATH = '/maintenance';
  */
 const EXEMPT_PREFIXES = [
   '/maintenance/',
+  // The operator second-factor page. The database only recognises an operator
+  // at aal2 (202611260001), so an operator still at aal1 would otherwise be sent
+  // to the notice and could never present the factor during a window. The page
+  // keeps its own operator check in middleware and in `requireAdminPage`.
+  '/admin/security',
   '/auth/',
   '/api/auth/',
   '/api/billing/webhook',

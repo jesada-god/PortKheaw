@@ -61,7 +61,7 @@ export async function setSecurityLockdownAction(
   try {
     // The one mutation in the product that is exempt from the lockdown, named
     // explicitly. See the note above.
-    await requireAdminMutation({ lockdownClass: 'security-toggle' });
+    await requireAdminMutation({ lockdownClass: 'security-toggle', stepUp: true });
   } catch (cause) {
     if (isAssuranceRequiredError(cause)) return { ok: false, message: ASSURANCE_DENIAL_MESSAGE };
     if (isSecurityLockdownError(cause)) return { ok: false, message: LOCKDOWN_DENIAL_MESSAGE };

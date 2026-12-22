@@ -1,8 +1,10 @@
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import type { Database } from '@/src/types/database';
 import {
+  applyFactorAge,
   assuranceLevelFromToken,
   decideAssurance,
+  factorPresentedAtFromToken,
   hasVerifiedFactor,
   type AssuranceState,
   type MfaFactorLike,
@@ -35,11 +37,14 @@ export async function resolveAdminAssuranceForEdge(
   try {
     const { data: { session } } = await client.auth.getSession();
     const factors = (user as { factors?: MfaFactorLike[] | null }).factors ?? null;
-    return decideAssurance({
-      isAdmin: true,
-      currentLevel: assuranceLevelFromToken(session?.access_token),
-      hasVerifiedFactor: hasVerifiedFactor(factors),
-    });
+    return applyFactorAge(
+      decideAssurance({
+        isAdmin: true,
+        currentLevel: assuranceLevelFromToken(session?.access_token),
+        hasVerifiedFactor: hasVerifiedFactor(factors),
+      }),
+      factorPresentedAtFromToken(session?.access_token),
+    );
   } catch {
     return decideAssurance({ ...base, currentLevel: 'aal1' });
   }

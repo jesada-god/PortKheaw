@@ -9,7 +9,10 @@ import type {
   RefundRequestStatus,
 } from '@/src/types/database';
 import { refundDeadlineFrom } from '@/src/lib/billing/refund-window';
-import type { SupportAttachmentRef, SupportThreadMessage, ThreadAuditEntry } from './ticket-repository';
+import type { Page, SupportAttachmentRef, SupportThreadMessage, ThreadAuditEntry } from './ticket-repository';
+import {
+  LIST_PAGE_SIZE, parseListCursor, THREAD_ATTACHMENT_WINDOW, THREAD_MESSAGE_WINDOW,
+} from './ticket-repository';
 
 /**
  * Reading refund requests and the purchases they point at.
@@ -73,6 +76,8 @@ export interface RefundRequestDetail extends RefundRequestSummary {
   details: string;
   messages: SupportThreadMessage[];
   attachments: SupportAttachmentRef[];
+  hasOlderMessages: boolean;
+  hasMoreAttachments: boolean;
 }
 
 const REQUEST_COLUMNS =
@@ -153,35 +158,79 @@ function isMissingSchema(error: { code?: string } | null): boolean {
 
 export async function listMyRefundRequests(
   client: SupabaseClient<Database>,
-  limit = 50,
+  limit = LIST_PAGE_SIZE,
 ): Promise<RefundRequestSummary[]> {
-  const { data, error } = await client
+  return (await listMyRefundRequestsPage(client, { limit })).items;
+}
+
+/**
+ * Keyset pages ordered `created_at desc, id desc`. The cursor reuses the
+ * ticket list's `<iso>|<uuid>` shape; here the timestamp is `created_at`.
+ */
+function refundCursorFilter(before: string | null | undefined): string | null {
+  const cursor = parseListCursor(before);
+  return cursor
+    ? `created_at.lt.${cursor.at},and(created_at.eq.${cursor.at},id.lt.${cursor.id})`
+    : null;
+}
+
+function toRefundPage(rows: RefundRequestSummary[], limit: number): Page<RefundRequestSummary> {
+  const items = rows.slice(0, limit);
+  const last = items[items.length - 1];
+  return {
+    items,
+    nextCursor: rows.length > limit && last ? `${last.createdAt}|${last.id}` : null,
+  };
+}
+
+export async function listMyRefundRequestsPage(
+  client: SupabaseClient<Database>,
+  options: { before?: string | null; limit?: number } = {},
+): Promise<Page<RefundRequestSummary>> {
+  const limit = Math.min(Math.max(options.limit ?? LIST_PAGE_SIZE, 1), 100);
+  let request = client
     .from('refund_requests')
     .select(REQUEST_COLUMNS)
     .order('created_at', { ascending: false })
-    .limit(limit);
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+  const cursor = refundCursorFilter(options.before);
+  if (cursor) request = request.or(cursor);
+  const { data, error } = await request;
   if (error) {
-    if (isMissingSchema(error)) return [];
+    if (isMissingSchema(error)) return { items: [], nextCursor: null };
     throw error;
   }
-  return (data ?? []).map(toSummary);
+  return toRefundPage((data ?? []).map(toSummary), limit);
 }
 
 export interface AdminRefundFilter {
   query?: string | null;
   status?: RefundRequestStatus | null;
   limit?: number;
+  before?: string | null;
 }
 
 export async function listRefundRequestsForAdmin(
   client: SupabaseClient<Database>,
   filter: AdminRefundFilter = {},
 ): Promise<RefundRequestSummary[]> {
+  return (await listRefundRequestsForAdminPage(client, filter)).items;
+}
+
+export async function listRefundRequestsForAdminPage(
+  client: SupabaseClient<Database>,
+  filter: AdminRefundFilter = {},
+): Promise<Page<RefundRequestSummary>> {
+  const limit = Math.min(Math.max(filter.limit ?? LIST_PAGE_SIZE, 1), 100);
   let request = client
     .from('refund_requests')
     .select(REQUEST_COLUMNS)
     .order('created_at', { ascending: false })
-    .limit(Math.min(Math.max(filter.limit ?? 50, 1), 100));
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+  const cursor = refundCursorFilter(filter.before);
+  if (cursor) request = request.or(cursor);
 
   if (filter.status) request = request.eq('status', filter.status);
 
@@ -190,7 +239,7 @@ export async function listRefundRequestsForAdmin(
 
   const { data, error } = await request;
   if (error) throw error;
-  return (data ?? []).map(toSummary);
+  return toRefundPage((data ?? []).map(toSummary), limit);
 }
 
 export async function readRefundRequest(
@@ -210,8 +259,10 @@ export async function readRefundRequest(
     .from('support_thread_messages')
     .select('id, author_role, body, is_internal, created_at')
     .eq('refund_request_id', requestId)
-    .order('created_at', { ascending: true })
-    .limit(200);
+    // Newest window, reversed for display — see `readTicket`.
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(THREAD_MESSAGE_WINDOW + 1);
   if (!options.includeInternal) messageRequest = messageRequest.eq('is_internal', false);
 
   const [messages, attachments] = await Promise.all([
@@ -220,23 +271,29 @@ export async function readRefundRequest(
       .from('support_attachments')
       .select('id, storage_path, mime_type, size_bytes, created_at')
       .eq('refund_request_id', requestId)
-      .order('created_at', { ascending: true })
-      .limit(20),
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(THREAD_ATTACHMENT_WINDOW + 1),
   ]);
   if (messages.error) throw messages.error;
   if (attachments.error) throw attachments.error;
 
+  const messageRows = messages.data ?? [];
+  const attachmentRows = attachments.data ?? [];
+
   return {
     ...toSummary(request),
     details: request.details,
-    messages: (messages.data ?? []).map((row) => ({
+    hasOlderMessages: messageRows.length > THREAD_MESSAGE_WINDOW,
+    hasMoreAttachments: attachmentRows.length > THREAD_ATTACHMENT_WINDOW,
+    messages: messageRows.slice(0, THREAD_MESSAGE_WINDOW).reverse().map((row) => ({
       id: row.id,
       authorRole: row.author_role,
       body: row.body,
       isInternal: row.is_internal,
       createdAt: row.created_at,
     })),
-    attachments: (attachments.data ?? []).map((row) => ({
+    attachments: attachmentRows.slice(0, THREAD_ATTACHMENT_WINDOW).reverse().map((row) => ({
       id: row.id,
       storagePath: row.storage_path,
       mimeType: row.mime_type,

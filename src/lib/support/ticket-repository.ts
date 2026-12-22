@@ -56,6 +56,36 @@ export interface SupportTicketDetail extends SupportTicketSummary {
   description: string;
   messages: SupportThreadMessage[];
   attachments: SupportAttachmentRef[];
+  /** Older messages exist beyond the loaded window (the newest are always loaded). */
+  hasOlderMessages: boolean;
+  /** More attachments exist beyond the loaded window. */
+  hasMoreAttachments: boolean;
+}
+
+/** Thread window sizes. The NEWEST rows are loaded, so a reply just sent is always visible. */
+export const THREAD_MESSAGE_WINDOW = 200;
+export const THREAD_ATTACHMENT_WINDOW = 50;
+export const LIST_PAGE_SIZE = 50;
+
+/**
+ * Keyset cursor for lists ordered by `updated_at desc, id desc`. Encoded as
+ * `<iso>|<uuid>` and validated, so a hand-edited URL cannot inject a filter.
+ */
+export function parseListCursor(value: string | null | undefined): { at: string; id: string } | null {
+  if (!value) return null;
+  const [at, id] = value.split('|');
+  if (!at || !id || !Number.isFinite(Date.parse(at)) || !/^[0-9a-f-]{36}$/i.test(id)) return null;
+  return { at: new Date(at).toISOString(), id };
+}
+
+export function listCursorOf(row: { updatedAt: string; id: string }): string {
+  return `${row.updatedAt}|${row.id}`;
+}
+
+export interface Page<T> {
+  items: T[];
+  /** Pass back as `before` to read the next (older) page; null when there is none. */
+  nextCursor: string | null;
 }
 
 const TICKET_COLUMNS =
@@ -94,21 +124,46 @@ function toSummary(row: TicketRow): SupportTicketSummary {
 /** The signed-in reader's own tickets. RLS makes "own" true by construction. */
 export async function listMyTickets(
   client: SupabaseClient<Database>,
-  limit = 50,
+  limit = LIST_PAGE_SIZE,
 ): Promise<SupportTicketSummary[]> {
-  const { data, error } = await client
+  return (await listMyTicketsPage(client, { limit })).items;
+}
+
+/** One page of the reader's tickets, newest activity first, with a cursor to the next. */
+export async function listMyTicketsPage(
+  client: SupabaseClient<Database>,
+  options: { before?: string | null; limit?: number } = {},
+): Promise<Page<SupportTicketSummary>> {
+  const limit = Math.min(Math.max(options.limit ?? LIST_PAGE_SIZE, 1), 100);
+  let request = client
     .from('support_tickets')
     .select(TICKET_COLUMNS)
     .order('updated_at', { ascending: false })
-    .limit(limit);
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+  const cursor = parseListCursor(options.before);
+  if (cursor) {
+    request = request.or(`updated_at.lt.${cursor.at},and(updated_at.eq.${cursor.at},id.lt.${cursor.id})`);
+  }
+  const { data, error } = await request;
   if (error) throw error;
-  return (data ?? []).map(toSummary);
+  return toPage((data ?? []).map(toSummary), limit);
+}
+
+function toPage(rows: SupportTicketSummary[], limit: number): Page<SupportTicketSummary> {
+  const items = rows.slice(0, limit);
+  return {
+    items,
+    nextCursor: rows.length > limit && items.length > 0 ? listCursorOf(items[items.length - 1]) : null,
+  };
 }
 
 export interface AdminTicketFilter {
   query?: string | null;
   status?: SupportTicketStatus | null;
   limit?: number;
+  /** Cursor from a previous page's `nextCursor`. */
+  before?: string | null;
 }
 
 /**
@@ -122,11 +177,25 @@ export async function listTicketsForAdmin(
   client: SupabaseClient<Database>,
   filter: AdminTicketFilter = {},
 ): Promise<SupportTicketSummary[]> {
+  return (await listTicketsForAdminPage(client, filter)).items;
+}
+
+export async function listTicketsForAdminPage(
+  client: SupabaseClient<Database>,
+  filter: AdminTicketFilter = {},
+): Promise<Page<SupportTicketSummary>> {
+  const limit = Math.min(Math.max(filter.limit ?? LIST_PAGE_SIZE, 1), 100);
   let request = client
     .from('support_tickets')
     .select(TICKET_COLUMNS)
     .order('updated_at', { ascending: false })
-    .limit(Math.min(Math.max(filter.limit ?? 50, 1), 100));
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+
+  const cursor = parseListCursor(filter.before);
+  if (cursor) {
+    request = request.or(`updated_at.lt.${cursor.at},and(updated_at.eq.${cursor.at},id.lt.${cursor.id})`);
+  }
 
   if (filter.status) request = request.eq('status', filter.status);
 
@@ -140,7 +209,7 @@ export async function listTicketsForAdmin(
 
   const { data, error } = await request;
   if (error) throw error;
-  return (data ?? []).map(toSummary);
+  return toPage((data ?? []).map(toSummary), limit);
 }
 
 /**
@@ -167,8 +236,12 @@ export async function readTicket(
     .from('support_thread_messages')
     .select('id, author_role, body, is_internal, created_at')
     .eq('ticket_id', ticketId)
-    .order('created_at', { ascending: true })
-    .limit(200);
+    // Newest window first, reversed below for display. Oldest-first with a
+    // limit used to cut off exactly the messages just sent once a thread grew
+    // past the limit, so a fresh reply looked like it had not been saved.
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(THREAD_MESSAGE_WINDOW + 1);
   if (!options.includeInternal) messageRequest = messageRequest.eq('is_internal', false);
 
   const [messages, attachments] = await Promise.all([
@@ -177,23 +250,29 @@ export async function readTicket(
       .from('support_attachments')
       .select('id, storage_path, mime_type, size_bytes, created_at')
       .eq('ticket_id', ticketId)
-      .order('created_at', { ascending: true })
-      .limit(20),
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(THREAD_ATTACHMENT_WINDOW + 1),
   ]);
   if (messages.error) throw messages.error;
   if (attachments.error) throw attachments.error;
 
+  const messageRows = messages.data ?? [];
+  const attachmentRows = attachments.data ?? [];
+
   return {
     ...toSummary(ticket),
     description: ticket.description,
-    messages: (messages.data ?? []).map((row) => ({
+    hasOlderMessages: messageRows.length > THREAD_MESSAGE_WINDOW,
+    hasMoreAttachments: attachmentRows.length > THREAD_ATTACHMENT_WINDOW,
+    messages: messageRows.slice(0, THREAD_MESSAGE_WINDOW).reverse().map((row) => ({
       id: row.id,
       authorRole: row.author_role,
       body: row.body,
       isInternal: row.is_internal,
       createdAt: row.created_at,
     })),
-    attachments: (attachments.data ?? []).map((row) => ({
+    attachments: attachmentRows.slice(0, THREAD_ATTACHMENT_WINDOW).reverse().map((row) => ({
       id: row.id,
       storagePath: row.storage_path,
       mimeType: row.mime_type,
