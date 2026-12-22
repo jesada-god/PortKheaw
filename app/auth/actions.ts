@@ -3,6 +3,7 @@
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { serverEnv } from '@/src/config/env/server';
 import { createClient } from '@/src/lib/supabase/server';
 import { getSafeReturnPath } from '@/src/lib/auth/paths';
 import { describeAuthError } from '@/src/lib/auth/errors';
@@ -38,9 +39,10 @@ function invalid(message: string, state: Omit<AuthFormState, 'status' | 'message
 /**
  * The absolute URL Supabase is told to send the visitor back to.
  *
- * Built from the request's own origin — never from a query parameter — so a
- * crafted link cannot make the confirmation or recovery mail point at another
- * site. The value still has to appear in the project's Redirect URL allow-list;
+ * Built from the configured `APP_URL` when it is set, so request headers
+ * cannot choose where the confirmation or recovery mail points. Without it,
+ * it falls back to the request's own origin (never a query parameter). The
+ * value still has to appear in the project's Redirect URL allow-list;
  * Supabase falls back to the Site URL for anything that does not.
  */
 async function callbackUrl(next: string): Promise<string | undefined> {
@@ -48,7 +50,8 @@ async function callbackUrl(next: string): Promise<string | undefined> {
   const origin = headerStore.get('origin');
   const forwardedHost = headerStore.get('x-forwarded-host') ?? headerStore.get('host');
   const forwardedProto = headerStore.get('x-forwarded-proto') ?? 'https';
-  const base = origin ?? (forwardedHost ? `${forwardedProto}://${forwardedHost}` : null);
+  const base = serverEnv.APP_URL
+    ?? origin ?? (forwardedHost ? `${forwardedProto}://${forwardedHost}` : null);
   if (!base) return undefined;
   try {
     const url = new URL('/auth/callback', base);

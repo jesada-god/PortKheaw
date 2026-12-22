@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/src/lib/supabase/server';
+import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access';
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
 import {
   loadIndustryDashboard,
@@ -12,6 +13,9 @@ import { loadMarketBreadth } from '@/src/lib/overview/market-breadth';
 const sectionSchema = z.enum(['market', 'industries', 'watchlist', 'breadth']);
 
 export async function GET(request: NextRequest) {
+  const access = await guardAuthenticatedMarketRoute(request, 'overview-section');
+  if (access.refusal) return access.refusal;
+
   const parsed = sectionSchema.safeParse(request.nextUrl.searchParams.get('section'));
   if (!parsed.success) {
     return NextResponse.json(

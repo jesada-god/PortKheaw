@@ -47,8 +47,11 @@ export async function GET(request: NextRequest, context: { params: Promise<{ sym
     'X-Market-Data-Provenance',
     observed.diagnostics?.provider ?? 'market-data-gateway',
   );
-  response.headers.set('X-Market-Quote-Provider', observed.diagnostics?.provider ?? 'unavailable');
-  response.headers.set('X-Market-Provider-Status', String(observed.diagnostics?.providerStatus ?? response.status));
-  response.headers.set('X-Market-Failure-Kind', observed.diagnostics?.failureKind ?? `route-http-${response.status}`);
+  // Provider diagnostics are for debugging; a public route does not tell the internet how its upstreams fail.
+  if (process.env.NODE_ENV !== 'production') {
+    response.headers.set('X-Market-Quote-Provider', observed.diagnostics?.provider ?? 'unavailable');
+    response.headers.set('X-Market-Provider-Status', String(observed.diagnostics?.providerStatus ?? response.status));
+    response.headers.set('X-Market-Failure-Kind', observed.diagnostics?.failureKind ?? `route-http-${response.status}`);
+  }
   return response;
 }

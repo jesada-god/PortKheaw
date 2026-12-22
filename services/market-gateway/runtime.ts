@@ -261,12 +261,18 @@ export class SlidingWindowRateLimiter implements RateGate {
     this.hits.push(t);
     return true;
   }
+
+  /** True when no acquisition is left inside the trailing window. */
+  isIdle(): boolean {
+    const t = this.now();
+    return this.hits.length === 0 || t - this.hits[this.hits.length - 1] >= this.windowMs;
+  }
 }
 
 /**
  * Per-key (per-IP) connection-rate guard. Keeps one sliding window per source
  * so one abusive client cannot exhaust the budget for everyone. Idle windows
- * are pruned on access to bound memory.
+ * are pruned when a new key arrives at the cap, to bound memory.
  */
 export class ConnectionRateGuard {
   private readonly perKey = new Map<string, SlidingWindowRateLimiter>();
@@ -275,15 +281,27 @@ export class ConnectionRateGuard {
     private readonly limit: number,
     private readonly windowMs: number,
     private readonly now: () => number = Date.now,
+    private readonly maxKeys = 20_000,
   ) {}
 
   allow(key: string): boolean {
     let limiter = this.perKey.get(key);
     if (!limiter) {
+      if (this.perKey.size >= this.maxKeys) this.sweep();
       limiter = new SlidingWindowRateLimiter(this.limit, this.windowMs, this.now);
       this.perKey.set(key, limiter);
     }
     return limiter.tryAcquire();
+  }
+
+  /** Drop idle windows; if every window is live, a flood from many sources — drop them all rather than grow. */
+  private sweep(): void {
+    for (const [key, limiter] of this.perKey) if (limiter.isIdle()) this.perKey.delete(key);
+    if (this.perKey.size >= this.maxKeys) this.perKey.clear();
+  }
+
+  get size(): number {
+    return this.perKey.size;
   }
 }
 

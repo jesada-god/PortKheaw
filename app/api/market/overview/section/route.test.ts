@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 const services = vi.hoisted(() => ({
   loadMarketIndices: vi.fn(),
@@ -7,7 +7,11 @@ const services = vi.hoisted(() => ({
   loadWatchlistPrices: vi.fn(),
   loadMarketBreadth: vi.fn(),
 }));
+const access = vi.hoisted(() => ({
+  guardAuthenticatedMarketRoute: vi.fn(),
+}));
 
+vi.mock('@/src/lib/market-data/api-access', () => access);
 vi.mock('@/src/lib/overview/service', () => services);
 vi.mock('@/src/lib/overview/market-breadth', () => ({
   loadMarketBreadth: services.loadMarketBreadth,
@@ -28,6 +32,7 @@ function request(section: string) {
 describe('overview section retry route', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    access.guardAuthenticatedMarketRoute.mockResolvedValue({ refusal: null, userId: 'user-1' });
     services.loadMarketIndices.mockResolvedValue([{ symbol: 'SPY' }]);
     services.loadIndustryDashboard.mockResolvedValue({
       industries: [{ slug: 'semiconductors' }],
@@ -81,6 +86,17 @@ describe('overview section retry route', () => {
     expect(response.status).toBe(503);
     expect(body).toContain('ข้อมูลส่วนนี้ยังไม่พร้อม');
     expect(body).not.toContain('raw upstream');
+  });
+
+  it('refuses a signed-out caller before any forced provider refresh', async () => {
+    access.guardAuthenticatedMarketRoute.mockResolvedValue({
+      refusal: NextResponse.json({ data: null }, { status: 401 }),
+      userId: null,
+    });
+    const response = await GET(request('industries'));
+    expect(response.status).toBe(401);
+    expect(services.loadIndustryDashboard).not.toHaveBeenCalled();
+    expect(services.loadMarketIndices).not.toHaveBeenCalled();
   });
 
   it('rejects unknown sections without calling a provider', async () => {

@@ -31,14 +31,6 @@ export async function POST(request: NextRequest) {
   const parsed = subscriptionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid push subscription' }, { status: 400 });
   const now = new Date().toISOString();
-  const { error: settingsError } = await auth.client.from('user_settings').upsert({
-    user_id: auth.user.id,
-    push_enabled: true,
-    updated_at: now,
-  }, { onConflict: 'user_id' });
-  if (settingsError) {
-    return NextResponse.json({ error: 'Could not enable push notifications' }, { status: 503 });
-  }
   const userAgent = request.headers.get('user-agent')?.slice(0, 200) ?? null;
   const { error } = await auth.client.rpc('upsert_push_subscription', {
     input_endpoint: parsed.data.endpoint,
@@ -50,6 +42,15 @@ export async function POST(request: NextRequest) {
     input_now: now,
   });
   if (error) return NextResponse.json({ error: 'Could not save push subscription' }, { status: 503 });
+  // Only after a device is actually stored, so a failed save never leaves push "on" with no device.
+  const { error: settingsError } = await auth.client.from('user_settings').upsert({
+    user_id: auth.user.id,
+    push_enabled: true,
+    updated_at: now,
+  }, { onConflict: 'user_id' });
+  if (settingsError) {
+    return NextResponse.json({ error: 'Could not enable push notifications' }, { status: 503 });
+  }
   return NextResponse.json({ data: { subscribed: true } });
 }
 
@@ -60,8 +61,9 @@ export async function DELETE(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: 'Invalid push subscription' }, { status: 400 });
   const { error } = await auth.client.from('push_subscriptions').delete().eq('user_id', auth.user.id).eq('endpoint', parsed.data.endpoint);
   if (error) return NextResponse.json({ error: 'Could not remove push subscription' }, { status: 503 });
-  const { count } = await auth.client.from('push_subscriptions').select('id', { count: 'exact', head: true })
+  const { count, error: countError } = await auth.client.from('push_subscriptions').select('id', { count: 'exact', head: true })
     .eq('user_id', auth.user.id).eq('enabled', true);
-  if (!count) await auth.client.from('user_settings').update({ push_enabled: false, updated_at: new Date().toISOString() }).eq('user_id', auth.user.id);
+  // A failed count is "unknown", not "zero": never switch push off on an error.
+  if (!countError && !count) await auth.client.from('user_settings').update({ push_enabled: false, updated_at: new Date().toISOString() }).eq('user_id', auth.user.id);
   return NextResponse.json({ data: { subscribed: false } });
 }

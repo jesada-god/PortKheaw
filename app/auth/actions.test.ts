@@ -47,6 +47,15 @@ vi.mock('@/src/lib/supabase/server', () => ({
   createClient: async () => client,
 }));
 
+const envOverride = vi.hoisted(() => ({ APP_URL: undefined as string | undefined }));
+vi.mock('@/src/config/env/server', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/src/config/env/server')>();
+  return {
+    ...actual,
+    serverEnv: { ...actual.serverEnv, get APP_URL() { return envOverride.APP_URL; } },
+  };
+});
+
 interface AuthAnswer {
   data?: unknown;
   error?: { code?: string; status?: number; message?: string; name?: string } | null;
@@ -255,6 +264,24 @@ describe('signUpAction', () => {
     }).options;
     expect(options.emailRedirectTo.startsWith('https://portkheaw.app/auth/callback')).toBe(true);
     expect(options.emailRedirectTo).not.toContain('evil.com');
+  });
+
+  it('prefers the configured APP_URL over request headers for the confirmation link', async () => {
+    envOverride.APP_URL = 'https://configured.example';
+    try {
+      client!.answers.signUp = { data: { user: { id: 'u' }, session: null }, error: null };
+      await run(actions.signUpAction, form({
+        fullName: 'เจษฎา',
+        email: 'new@example.com',
+        password: 'PortKheaw#2026',
+      }));
+      const options = (client!.calls.find((call) => call.method === 'signUp')?.args[0] as {
+        options: { emailRedirectTo: string };
+      }).options;
+      expect(options.emailRedirectTo.startsWith('https://configured.example/auth/callback')).toBe(true);
+    } finally {
+      envOverride.APP_URL = undefined;
+    }
   });
 
   it('keeps the name and address on the form when the provider rejects the attempt', async () => {

@@ -105,6 +105,20 @@ describe('GET /api/market/quote/[symbol]', () => {
     expect(response.headers.get('X-Market-Failure-Kind')).toBe('upstream-entitlement');
   });
 
+  it('keeps provider diagnostics out of production responses', async () => {
+    mocks.loadResilientQuote.mockResolvedValue(result({ yahoo: true }));
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      const response = await request('RKLB');
+      expect(response.status).toBe(200);
+      expect(response.headers.get('X-Market-Quote-Provider')).toBeNull();
+      expect(response.headers.get('X-Market-Provider-Status')).toBeNull();
+      expect(response.headers.get('X-Market-Failure-Kind')).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('canonicalizes BTC-USD and routes it directly to the Yahoo crypto source', async () => {
     mocks.loadContinuousQuote.mockResolvedValue({
       data: {

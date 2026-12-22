@@ -126,6 +126,16 @@ describe('rate limiting', () => {
     expect(guard.allow('1.1.1.1')).toBe(false); // same IP exhausted
     expect(guard.allow('2.2.2.2')).toBe(true); // different IP unaffected
   });
+
+  it('prunes idle per-key windows instead of growing without bound', () => {
+    let clock = 0;
+    const guard = new ConnectionRateGuard(1, 1_000, () => clock, 2);
+    guard.allow('1.1.1.1');
+    guard.allow('2.2.2.2');
+    clock += 1_000; // both windows now idle
+    expect(guard.allow('3.3.3.3')).toBe(true);
+    expect(guard.size).toBe(1);
+  });
 });
 
 describe('secret scrubbing', () => {
