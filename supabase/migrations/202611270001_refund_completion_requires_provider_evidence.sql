@@ -2,9 +2,8 @@ begin;
 
 -- N7. "Refunded" must be backed by the provider's own record.
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-22, by reading this repository only; no hosted project was probed.
--- QUEUE: 202608310004, 202609200001, 202609200002, 202609200003, 202609200004, 202611260001, 202611270001
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-22, by SQL editor read-back on production of the seven triggers and the consume_rate_limit grants.
 --
 -- `admin_set_refund_request_status` accepted any non-empty completion
 -- reference, so a request could be marked as paid out — and the reader told

@@ -2,9 +2,8 @@ begin;
 
 -- Backend security hardening — findings of the 2026-11-17 / 2026-11-26 audits.
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-22, by reading this repository only; no hosted project was probed.
--- QUEUE: 202608310004, 202609200001, 202609200002, 202609200003, 202609200004, 202611260001, 202611270001
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-22, by SQL editor read-back on production of the seven triggers and the consume_rate_limit grants.
 --
 -- Forward-only. No earlier migration is edited. Covers:
 --
