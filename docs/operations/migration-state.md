@@ -4,8 +4,9 @@ What is known about which migrations production has run, and what is not
 knowable at all. This file records the state; it does not propose changes to it.
 
 Last confirmed **2026-09-20** — that is the date of the PostgREST probe every
-`VERIFIED:` header cites, and `supabase/migration-order.test.ts` requires this
-date and those to agree. The corrections below it dated 2026-09-03 are
+probe-backed `VERIFIED:` header cites, and `supabase/migration-order.test.ts`
+requires this date and those to agree. Headers verified only by reading the
+repository (`202611260001`, `202611270001`) say so and are not held to it. The corrections below it dated 2026-09-03 are
 reconciliations of stale prose against those headers, not new probes.
 
 The 2026-09-20 probe re-resolved every relation and column the applied headers
@@ -98,13 +99,20 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-Five files, and one of them is no longer pending on production:
+Seven files, and one of them is no longer pending on production:
 
 1. `202608310004_purge_account_data_overview_alerts.sql`
 2. `202609200001_unify_alert_rules.sql`
 3. `202609200002_instrument_identity_without_provider.sql`
 4. `202609200003_company_profile_snapshot.sql`
 5. `202609200004_company_profile_translation_cache.sql`
+6. `202611260001_backend_security_hardening.sql`
+7. `202611270001_refund_completion_requires_provider_evidence.sql`
+
+The last two are the November backend hardening. Apply them to staging first,
+then production, in this order. They replace existing routines with unchanged
+signatures and add triggers; the application calls no routine that only they
+create.
 
 ### `202609200002` is listed above but is no longer pending on production
 

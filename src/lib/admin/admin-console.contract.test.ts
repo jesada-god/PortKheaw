@@ -128,9 +128,11 @@ describe('every operator route is gated on the server', () => {
          * `requireAdminMutation()` rather than `requireAdmin()`: these actions
          * are posted from `/settings` and `/support` pages, so the middleware
          * assurance gate — which only sees `/admin` URLs — never runs for them.
-         * The gate has to be in the action or it is not there at all.
+         * The gate has to be in the action or it is not there at all. Options
+         * such as `{ stepUp }` only tighten the gate, so they are accepted.
          */
-        expect(`${action}: ${declaration.includes('await requireAdminMutation();')}`)
+        const gated = /await requireAdminMutation\((\{[^)]*\})?\);/.test(declaration);
+        expect(`${action}: ${gated}`)
           .toBe(`${action}: true`);
       }
     }

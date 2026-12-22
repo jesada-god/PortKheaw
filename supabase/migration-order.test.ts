@@ -435,10 +435,16 @@ describe('the documented migration state', () => {
    * old date, the document is summarising an observation older than the one it
    * describes, which is how "last confirmed" becomes decoration.
    */
+  /*
+   * Only headers that cite a probe of a hosted project are held to the
+   * document's date. A header verified locally or by reading the repository
+   * (e.g. 202611260001) makes no claim about production, so it neither
+   * refreshes nor contradicts "Last confirmed".
+   */
   it('is dated the day the headers were verified', () => {
     const dates = new Set(
       FILES.flatMap((file) => statusLines(file)
-        .map((line) => /^-- VERIFIED: (\d{4}-\d{2}-\d{2}),/.exec(line.trimEnd())?.[1])
+        .map((line) => /^-- VERIFIED: (\d{4}-\d{2}-\d{2}), by PostgREST probe/.exec(line.trimEnd())?.[1])
         .filter((value): value is string => value !== undefined)),
     );
     expect(dates.size, `headers cite ${dates.size} different verification dates`).toBe(1);

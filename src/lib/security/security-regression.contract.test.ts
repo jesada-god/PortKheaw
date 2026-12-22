@@ -362,7 +362,7 @@ describe('the lockdown holds at every layer', () => {
     expect(source('src/lib/security/lockdown.ts')).toContain("'/admin/security'");
     // The action names its exemption at the call site rather than inheriting it.
     expect(source('app/admin/security/actions.ts'))
-      .toContain("requireAdminMutation({ lockdownClass: 'security-toggle' })");
+      .toContain("requireAdminMutation({ lockdownClass: 'security-toggle', stepUp: true })");
     // And the switch is on the one page that stays reachable.
     expect(source('app/admin/security/page.tsx')).toContain('SecurityLockdownControl');
   });

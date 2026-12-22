@@ -121,10 +121,13 @@ describe('the role predicate itself', () => {
   /*
    * `exists(...)` is what makes this fail closed: a missing row, a null argument
    * and an unrecognised role all answer false. The failure mode is losing
-   * operator access, never granting it.
+   * operator access, never granting it. Since 202611260001 the predicate is a
+   * `case` on the caller: a user JWT must also be asking about itself at aal2,
+   * and every branch still ends in the same existence test.
    */
   it('answers from an existence test, so an unknown account is not an operator', () => {
-    expect(predicate?.body).toContain('select exists (');
+    expect(predicate?.body).toMatch(/select (case[\s\S]*else )?exists \(/);
+    expect(predicate?.body).not.toMatch(/then\s+true\b|else\s+true\b/);
   });
 
   it('is out of reach of an unauthenticated caller', () => {

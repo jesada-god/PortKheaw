@@ -22,7 +22,7 @@ import { POST } from './route';
 const row = {
   id: 'subscription-1',
   user_id: 'account-1',
-  endpoint: 'https://push.example/device-1',
+  endpoint: 'https://fcm.googleapis.com/fcm/send/device-1',
   expiration_time: null,
   p256dh: 'public-key',
   auth: 'auth-key',

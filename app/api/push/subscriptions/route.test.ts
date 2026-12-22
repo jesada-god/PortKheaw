@@ -72,7 +72,7 @@ describe('/api/push/subscriptions', () => {
           'content-type': 'application/json',
           'user-agent': 'Mozilla/5.0 (Windows NT 10.0)',
         },
-        body: JSON.stringify(subscription('https://push.example/device-1')),
+        body: JSON.stringify(subscription('https://fcm.googleapis.com/fcm/send/device-1')),
       },
     ));
 
@@ -87,7 +87,7 @@ describe('/api/push/subscriptions', () => {
     expect(client.rpc).toHaveBeenCalledWith(
       'upsert_push_subscription',
       expect.objectContaining({
-        input_endpoint: 'https://push.example/device-1',
+        input_endpoint: 'https://fcm.googleapis.com/fcm/send/device-1',
         input_device_label: 'Windows',
       }),
     );
@@ -104,8 +104,8 @@ describe('/api/push/subscriptions', () => {
     const { client } = clientFor('account-1');
     mocks.createClient.mockResolvedValue(client);
     for (const endpoint of [
-      'https://push.example/device-1',
-      'https://push.example/device-2',
+      'https://fcm.googleapis.com/fcm/send/device-1',
+      'https://fcm.googleapis.com/fcm/send/device-2',
     ]) {
       await POST(new NextRequest(
         'https://portkheaw.vercel.app/api/push/subscriptions',
@@ -120,14 +120,14 @@ describe('/api/push/subscriptions', () => {
       1,
       'upsert_push_subscription',
       expect.objectContaining({
-        input_endpoint: 'https://push.example/device-1',
+        input_endpoint: 'https://fcm.googleapis.com/fcm/send/device-1',
       }),
     );
     expect(client.rpc).toHaveBeenNthCalledWith(
       2,
       'upsert_push_subscription',
       expect.objectContaining({
-        input_endpoint: 'https://push.example/device-2',
+        input_endpoint: 'https://fcm.googleapis.com/fcm/send/device-2',
       }),
     );
   });
@@ -141,7 +141,7 @@ describe('/api/push/subscriptions', () => {
         method: 'DELETE',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          endpoint: 'https://push.example/device-1',
+          endpoint: 'https://fcm.googleapis.com/fcm/send/device-1',
         }),
       },
     ));
@@ -164,7 +164,7 @@ describe('/api/push/subscriptions', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(subscription('https://push.example/device-1')),
+        body: JSON.stringify(subscription('https://fcm.googleapis.com/fcm/send/device-1')),
       },
     ));
     expect(response.status).toBe(401);
