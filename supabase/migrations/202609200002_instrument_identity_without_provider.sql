@@ -2,8 +2,8 @@
 -- AN INSTRUMENT IS A SYMBOL, NOT A SYMBOL-AND-A-VENDOR.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-09-20, by PostgREST probe against both projects.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-22, by SQL editor read-back of its catalogue objects on production.
 --
 -- Evidence: the constraint this replaces is
 -- `market_instruments_provider_symbol_key unique (provider, provider_symbol)`,

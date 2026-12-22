@@ -288,18 +288,7 @@ describe('the migration status headers', () => {
     const first = FILES.findIndex((file) => statusOf(file) === 'NOT YET APPLIED');
     if (first === -1) return;
     const after = FILES.slice(first).filter((file) => statusOf(file) !== 'NOT YET APPLIED');
-    /*
-     * KNOWN, PINNED: the November hardening was applied to production by hand
-     * on 2026-12-22, ahead of the five older files still queued. It does not
-     * depend on any of them and none of them redefines what it defines, so the
-     * hand order is safe; a replay in filename order is too. A new out-of-order
-     * file fails here, and so does applying the queue — retire this list then.
-     */
-    const KNOWN_OUT_OF_ORDER = [
-      '202611260001_backend_security_hardening.sql',
-      '202611270001_refund_completion_requires_provider_evidence.sql',
-    ];
-    expect(after).toEqual(KNOWN_OUT_OF_ORDER);
+    expect(after).toEqual([]);
   });
 
   /*

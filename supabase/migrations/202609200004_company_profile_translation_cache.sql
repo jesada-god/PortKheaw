@@ -2,8 +2,8 @@
 -- A COMPANY PROFILE IS TRANSLATED ONCE, FOR EVERYBODY.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-09-20, by applying this file to a throwaway Postgres and reading back its columns, RLS, policies, grants and check constraints.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-22, by SQL editor read-back of its catalogue objects on production.
 --
 -- The verification above is a LOCAL one and says nothing about either hosted
 -- project: it proves the file applies, re-applies without error, and produces

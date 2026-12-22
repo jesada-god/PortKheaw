@@ -4,9 +4,8 @@ begin;
 -- The purge lists catch up with the schema, and drop a table that never existed
 -- ===========================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-09-20, by PostgREST probe against production.
--- QUEUE: 202608310004, 202609200001, 202609200002, 202609200003, 202609200004
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-22, by SQL editor read-back of its catalogue objects on production.
 --
 -- Evidence: this file replaces two functions, and PostgREST reports relations
 -- and columns, never function bodies — so nothing about its state is observable
