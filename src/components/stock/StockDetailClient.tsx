@@ -442,7 +442,12 @@ export function StockDetailClient({
    * is the one the header actually shows.
    */
   const marketSnapshot = nonEquityMarket
-    ? resolveContinuousMarketSnapshot({ symbol, quote: quoteResource, evaluatedAt: exchangeNow })
+    ? resolveContinuousMarketSnapshot({
+        symbol,
+        quote: quoteResource,
+        evaluatedAt: exchangeNow,
+        venueSession: commodityMarket ? resolvedSession : undefined,
+      })
     : resolveCanonicalMarketSnapshot({
         symbol,
         session: {

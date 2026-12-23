@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isContinuousAssetType,
   resolveContinuousMarketSession,
+  resolveCommodityMarketSession,
   resolveContinuousMarketSnapshot,
 } from './continuous-client';
 import { buildStockPriceHeaderModel } from '@/src/components/stock/price-header';
@@ -51,5 +52,20 @@ describe('continuous Stock Detail semantics', () => {
       label: 'ซื้อขาย 24/7',
       fullName: 'Continuous 24/7 Market',
     });
+  });
+
+  it('does not call a futures contract a 24/7 market', () => {
+    const quote = {
+      data: null, freshness: { status: 'unavailable', asOf: null, maxAgeSeconds: null },
+      provider: null, reason: null, error: null, fallbackLabel: null,
+    } as unknown as Parameters<typeof resolveContinuousMarketSnapshot>[0]['quote'];
+    const label = (evaluatedAt: string) => buildStockPriceHeaderModel({
+      snapshot: resolveContinuousMarketSnapshot({
+        symbol: 'SI-F', quote, evaluatedAt, venueSession: resolveCommodityMarketSession(evaluatedAt),
+      }),
+      evaluatedAt,
+    }).presentation.label;
+    expect(label('2026-12-23T19:00:00.000Z')).not.toContain('24/7');
+    expect(label('2026-12-26T19:00:00.000Z')).not.toBe(label('2026-12-23T19:00:00.000Z'));
   });
 });
