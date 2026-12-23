@@ -180,6 +180,7 @@ export default function FloatingDock({ authenticated }: {
               <Link
                 href={item.href}
                 aria-label={item.name}
+                title={item.name}
                 aria-current={active ? 'page' : undefined}
                 className="dock__item"
                 // A native link drag would swallow every pointermove after it.
@@ -187,7 +188,6 @@ export default function FloatingDock({ authenticated }: {
                 onClick={(event) => onClick(event, index)}
               >
                 <Icon aria-hidden="true" strokeWidth={active ? 2.4 : 2} />
-                <span className="dock__label" aria-hidden="true">{item.shortName ?? item.name}</span>
               </Link>
             </li>
           );

@@ -102,8 +102,6 @@ describe('FloatingDock navigation', () => {
     await render('/');
     expect(links().map((link) => link.getAttribute('href')))
       .toEqual(['/', '/watchlist', '/search', '/portfolio', '/tools']);
-    expect(links().map((link) => link.textContent))
-      .toEqual(['ภาพรวม', 'ติดตาม', 'ค้นหา', 'พอร์ต', 'เครื่องมือ']);
     expect(primaryNavItems).toHaveLength(5);
   });
 
@@ -151,13 +149,12 @@ describe('the active item is the same size as every other item', () => {
     expect(styles).toMatch(/\.dock__slot\s*\{[^}]*flex:\s*1 1 0;/);
   });
 
-  it('paints a name under every icon while the link keeps the full name', async () => {
+  it('shows icons only, while every link keeps its full name', async () => {
     await render('/tools/monte-carlo');
-    expect(styles).not.toContain('clip-path: inset(50%);');
-    const labels = [...container.querySelectorAll('.dock__label')].map((node) => node.textContent);
-    expect(labels).toEqual(primaryNavItems.map((item) => item.shortName ?? item.name));
-    expect(links().map((link) => link.getAttribute('aria-label')))
-      .toEqual(primaryNavItems.map((item) => item.name));
+    expect(dockEl().textContent).toBe('');
+    const names = primaryNavItems.map((item) => item.name);
+    expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(names);
+    expect(links().map((link) => link.title)).toEqual(names);
   });
 });
 
@@ -455,7 +452,7 @@ describe('dock placement and content clearance', () => {
     expect(styles.match(/--dock-inset:/g)).toHaveLength(1);
   });
 
-  it('darkens the selected label in light themes, where the tint costs contrast', () => {
+  it('darkens the selected icon in light themes, where the tint costs contrast', () => {
     expect(styles).toContain('html[data-appearance="light"] .dock__item { --dock-ink: var(--accent-active); }');
   });
 
