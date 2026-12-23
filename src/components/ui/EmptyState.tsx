@@ -1,4 +1,4 @@
-import Image from "next/image"
+import { KheawStage } from "@/src/components/brand/KheawStage"
 import { LucideIcon } from "lucide-react"
 import { cn } from "@/src/utils/cn"
 
@@ -43,15 +43,10 @@ export function EmptyState({ icon: Icon, title, description, action, className, 
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 py-10 text-center", className)}>
       {mascot
-        ? <Image
-          alt=""
-          aria-hidden="true"
-          className="h-20 w-auto object-contain"
-          height={512}
-          sizes="80px"
-          src="/brand/10_empty_laptop.png"
-          width={512}
-        />
+        // The same artwork at the same 80px, now breathing on its own shadow:
+        // a beginning should feel alive. Not interactive — an empty list is
+        // not a toy, and the tilt is reserved for the front door.
+        ? <KheawStage pose="laptop" size={80} interactive={false} />
         : <Icon size={26} aria-hidden="true" className="text-[var(--text-muted)]" />}
       <h3 className={cn("text-base font-bold text-[var(--text)]", mascot ? "mt-4" : "mt-3")}>{title}</h3>
       <p className="mt-1.5 max-w-sm text-sm leading-6 text-[var(--text-secondary)]">{description}</p>

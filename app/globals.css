@@ -1130,3 +1130,121 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
 @media (hover: hover) and (pointer: fine) {
   .brand-lockup:hover .brand-lockup__arrow { transform: translateY(-0.46em); }
 }
+
+/* ==========================================================================
+ * Kheaw stage — the brand's one dimensional moment (see KheawStage.tsx)
+ *
+ * Three layers, each with one job:
+ *   __float  breathes up and down (6s), independent of the pointer;
+ *   __body   tilts toward the pointer in perspective and squashes on press;
+ *   __shadow a contact shadow on the floor, keyed to the SAME 6s breath, so
+ *            it tightens and darkens as Kheaw sinks toward it.
+ * Transform and opacity only. The global reduced-motion rules cap the breath
+ * to a single ~0ms frame, which leaves Kheaw at rest on its shadow.
+ * ========================================================================== */
+.kheaw-stage {
+  /* Default only; the component sets the real size inline per placement. */
+  --kheaw-size: 112px;
+  --kheaw-px: 0;
+  --kheaw-py: 0;
+  position: relative;
+  display: inline-grid;
+  justify-items: center;
+  width: var(--kheaw-size);
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kheaw-stage__float {
+  /* `perspective` lives on the PARENT of the element that rotates — it only
+     projects its direct children — which is the body, one level down. */
+  perspective: 600px;
+  animation: kheaw-stage-breathe 6s var(--ease-standard, ease-in-out) infinite;
+  will-change: transform;
+}
+
+.kheaw-stage__body {
+  position: relative;
+  width: var(--kheaw-size);
+  height: var(--kheaw-size);
+  transform:
+    rotateX(calc(var(--kheaw-py) * -10deg))
+    rotateY(calc(var(--kheaw-px) * 12deg));
+  transform-style: preserve-3d;
+  transition: transform var(--duration-slow, 280ms) var(--ease-spring, ease-out);
+}
+
+/* While the cursor is on it the tilt tracks closely; on leave it springs home. */
+.kheaw-stage[data-tilting] .kheaw-stage__body {
+  transition-duration: var(--duration-fast, 140ms);
+  transition-timing-function: var(--ease-standard, ease-out);
+}
+
+/* A jelly answers a press by spreading, then springs back on release. */
+.kheaw-stage:active .kheaw-stage__body {
+  transform:
+    rotateX(calc(var(--kheaw-py) * -10deg))
+    rotateY(calc(var(--kheaw-px) * 12deg))
+    scale(1.05, 0.93);
+  transform-origin: 50% 90%;
+  transition-duration: var(--duration-instant, 90ms);
+}
+
+.kheaw-stage__art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  /* No filter, ever: the mascot is never recoloured or filtered (see
+     brand.contract.test.ts). Its weight comes from the contact shadow. */
+}
+
+/*
+ * The sheen: a soft highlight that sits where the light would catch a curved
+ * surface, sliding opposite the tilt. Masked by the artwork itself, so it
+ * never paints outside Kheaw's silhouette. Hidden until a pointer is on the
+ * stage — at rest the painted highlight in the artwork is the light.
+ */
+.kheaw-stage__sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    circle at calc(40% - var(--kheaw-px) * 22%) calc(42% - var(--kheaw-py) * 22%),
+    rgba(255, 255, 255, 0.4),
+    rgba(255, 255, 255, 0) 38%
+  );
+  mask-size: contain;
+  -webkit-mask-size: contain;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-position: center;
+  mix-blend-mode: soft-light;
+  opacity: 0;
+  transition: opacity var(--duration-base, 200ms) var(--ease-standard, ease-out);
+}
+
+.kheaw-stage[data-tilting] .kheaw-stage__sheen { opacity: 1; }
+
+.kheaw-stage__shadow {
+  display: block;
+  width: calc(var(--kheaw-size) * 0.62);
+  height: calc(var(--kheaw-size) * 0.09);
+  margin-top: calc(var(--kheaw-size) * -0.1);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0));
+  animation: kheaw-stage-shadow 6s var(--ease-standard, ease-in-out) infinite;
+}
+
+@keyframes kheaw-stage-breathe {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -7%, 0); }
+}
+
+/* Kheaw is highest at 50%, so the shadow is widest and darkest at 0/100%. */
+@keyframes kheaw-stage-shadow {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.78); opacity: 0.55; }
+}

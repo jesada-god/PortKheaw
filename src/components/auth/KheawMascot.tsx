@@ -1,5 +1,4 @@
-import Image from 'next/image';
-import { cn } from '@/src/utils/cn';
+import { KheawStage } from '@/src/components/brand/KheawStage';
 
 /**
  * Kheaw, from the one committed brand asset. The mascot is never redrawn,
@@ -7,11 +6,13 @@ import { cn } from '@/src/utils/cn';
  * straight from `public/brand/kheaw-mark.png`, which is also what the app
  * header and the installed icons use.
  *
- * `width`/`height` are always emitted so the browser reserves the box before
- * the image arrives; the mascot sits in normal flow on every auth page, so it
- * cannot end up covering a field, an error, or a submit button no matter how
- * the text above it wraps.
+ * It now stands on `KheawStage`: the same artwork, breathing on a contact
+ * shadow and tilting toward a mouse in perspective. The stage reserves the
+ * same square box the bare image did (plus its shadow), so the mascot still
+ * sits in normal flow and cannot cover a field, an error or a submit button.
  */
+export const KHEAW_MASCOT_SRC = '/brand/kheaw-mark.png';
+
 const SIZES = {
   sm: 72,
   md: 112,
@@ -27,18 +28,12 @@ export function KheawMascot({
   priority?: boolean;
   className?: string;
 }) {
-  const pixels = SIZES[size];
   return (
-    <Image
-      src="/brand/kheaw-mark.png"
-      alt=""
-      aria-hidden="true"
-      width={pixels}
-      height={pixels}
-      sizes={`${pixels}px`}
+    <KheawStage
+      pose="mark"
+      size={SIZES[size]}
       priority={priority}
-      className={cn('block shrink-0 select-none object-contain', className)}
-      style={{ width: pixels, height: pixels }}
+      className={className}
     />
   );
 }

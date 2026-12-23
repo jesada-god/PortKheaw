@@ -44,9 +44,15 @@ import type { WatchlistSummary } from '@/src/lib/watchlist/types';
  * other.
  */
 
-function formatPrice(value: number | null, currency: string) {
-  if (value === null) return 'ยังไม่มีราคา';
-  return `${value.toLocaleString('th-TH', { maximumFractionDigits: 4 })} ${currency}`;
+/** Same text as before ("230.1 USD"); the currency is only set quieter. */
+function Price({ value, currency }: { value: number | null; currency: string }) {
+  if (value === null) return <>ยังไม่มีราคา</>;
+  return (
+    <>
+      {value.toLocaleString('th-TH', { maximumFractionDigits: 4 })}{' '}
+      <span className="text-[11px] font-semibold tracking-normal text-[var(--text-muted)]">{currency}</span>
+    </>
+  );
 }
 
 function formatPercent(value: number | null) {
@@ -356,7 +362,7 @@ export function WatchlistV2Client({
                       <TrendMark row={row} />
                     </span>
                     <span className="shrink-0 text-right">
-                      <span className="figure-data block text-sm text-[var(--text)]">{formatPrice(row.price, row.currency)}</span>
+                      <span className="figure-data block text-sm text-[var(--text)]"><Price value={row.price} currency={row.currency} /></span>
                       <span className={`figure block text-xs font-bold ${percentTone(row.day.changePercent)}`}>
                         {formatPercent(row.day.changePercent)}
                       </span>
@@ -407,7 +413,7 @@ function Row({
             <ChevronDown size={14} aria-hidden="true" className={`shrink-0 text-[var(--text-muted)] ${isOpen ? 'rotate-180' : ''}`} />
           </button>
         </td>
-        <td className="figure-data px-4 py-2.5 text-right text-sm text-[var(--text)]">{formatPrice(row.price, row.currency)}</td>
+        <td className="figure-data px-4 py-2.5 text-right text-sm text-[var(--text)]"><Price value={row.price} currency={row.currency} /></td>
         <td className={`figure px-4 py-2.5 text-right text-sm font-bold ${percentTone(row.day.changePercent)}`}>
           {formatPercent(row.day.changePercent)}
         </td>
