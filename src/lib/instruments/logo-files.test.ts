@@ -84,7 +84,7 @@ describe('LogoFiles', () => {
 
   it('remembers an unavailable source for five minutes only, then recovers', async () => {
     source.mockResolvedValueOnce({ status: 'unavailable', reason: 'http-429' });
-    expect((await instance().resolve('NVDA')).status).toBe('none');
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'none', reason: 'http-429' });
     clock += LOGO_UNAVAILABLE_MS - 1;
     expect((await instance().resolve('NVDA')).status).toBe('none');
     expect(source).toHaveBeenCalledTimes(1);
@@ -265,7 +265,9 @@ describe('createLogoSource', () => {
         .toEqual({ status: 'unavailable', reason: `lookup-http-${status}` });
     }
     expect(await answering(new DOMException('slow', 'TimeoutError') as unknown as Error).source('X', null))
-      .toEqual({ status: 'unavailable', reason: 'timeout' });
+      .toEqual({ status: 'unavailable', reason: 'lookup-timeout' });
+    expect(await answering(found(), new TypeError('refused')).source('X', null))
+      .toEqual({ status: 'unavailable', reason: 'download-network' });
     expect(await answering(found(), new Response(null, { status: 503 })).source('X', null))
       .toEqual({ status: 'unavailable', reason: 'download-http-503' });
   });

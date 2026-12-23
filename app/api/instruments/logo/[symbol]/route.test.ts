@@ -50,10 +50,11 @@ describe('GET /api/instruments/logo/[symbol]', () => {
   });
 
   it('answers 404 briefly for no logo, and an uncached 503 for a storage outage', async () => {
-    mocks.resolve.mockResolvedValueOnce({ status: 'none', retryAfterMs: 86_400_000 });
+    mocks.resolve.mockResolvedValueOnce({ status: 'none', retryAfterMs: 86_400_000, reason: 'missing' });
     const missing = await get('NVDA');
     expect([missing.status, missing.headers.get('cache-control')])
       .toEqual([404, 'public, max-age=300, s-maxage=300']);
+    expect(missing.headers.get('x-logo-reason')).toBe('missing');
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     mocks.resolve.mockRejectedValueOnce(new Error('down'));
     const outage = await get('NVDA');

@@ -13,7 +13,8 @@ import { MAX_LOGO_BYTES } from './logo-image';
 
 const LOOKUP_URL = 'https://api.logo.dev/v2/brands/logo';
 const DOWNLOAD_ORIGIN = 'https://img.logo.dev';
-const REQUEST_TIMEOUT_MS = 6_000;
+/** Generous: a company the provider has not drawn before can take several seconds. */
+const REQUEST_TIMEOUT_MS = 11_000;
 
 export type LogoFetchResult =
   | { status: 'found'; bytes: Uint8Array; etag: string | null }
@@ -62,6 +63,7 @@ export function createLogoSource(
 ): LogoSource | null {
   if (!secretKey) return null;
   return async (symbol, heldEtag) => {
+    let step = 'lookup';
     try {
       const lookup = await request(`${LOOKUP_URL}?ticker=${encodeURIComponent(symbol)}`, {
         headers: { accept: 'application/json', authorization: `Bearer ${secretKey}` },
@@ -80,6 +82,7 @@ export function createLogoSource(
       const url = downloadUrl(data?.url);
       if (!url) return { status: 'unavailable', reason: 'lookup-invalid' };
 
+      step = 'download';
       // The signature in the URL is the credential; the key is not sent here.
       const file = await request(url, {
         headers: { accept: 'image/png' },
@@ -92,7 +95,7 @@ export function createLogoSource(
       return bytes ? { status: 'found', bytes, etag } : { status: 'missing' };
     } catch (cause) {
       const timedOut = cause instanceof Error && cause.name === 'TimeoutError';
-      return { status: 'unavailable', reason: timedOut ? 'timeout' : 'network' };
+      return { status: 'unavailable', reason: `${step}-${timedOut ? 'timeout' : 'network'}` };
     }
   };
 }

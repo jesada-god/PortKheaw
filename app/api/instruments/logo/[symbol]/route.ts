@@ -10,13 +10,17 @@ import { guardBurst } from '@/src/lib/security/request-guard';
  * The provider, its URL and its key stay behind this route.
  */
 
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
 const FIVE_MINUTES = 5 * 60;
 
-function noLogo(status: number, cacheControl: string): Response {
-  return new Response(null, { status, headers: { 'cache-control': cacheControl } });
+function noLogo(status: number, cacheControl: string, reason?: string | null): Response {
+  return new Response(null, {
+    status,
+    // A short code, so "why is there no logo" is answerable without the server log.
+    headers: { 'cache-control': cacheControl, ...(reason ? { 'x-logo-reason': reason } : {}) },
+  });
 }
 
 export async function GET(
@@ -37,7 +41,7 @@ export async function GET(
     if (logo.status === 'none') {
       // Never longer than five minutes, so a logo set by hand shows up promptly.
       const seconds = Math.max(1, Math.min(FIVE_MINUTES, Math.ceil(logo.retryAfterMs / 1_000)));
-      return noLogo(404, `public, max-age=${seconds}, s-maxage=${seconds}`);
+      return noLogo(404, `public, max-age=${seconds}, s-maxage=${seconds}`, logo.reason);
     }
     if (logo.refreshDue) {
       after(() => files.refresh(symbol).catch((cause) => {

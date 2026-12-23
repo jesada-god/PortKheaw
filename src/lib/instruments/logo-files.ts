@@ -21,10 +21,10 @@ export const LOGO_RECHECK_MS = 60 * DAY;
 export const LOGO_MISSING_MS = 3 * DAY;
 export const LOGO_UNAVAILABLE_MS = 5 * MINUTE;
 
-/** Longer than any fetch (two calls of 6s) plus the writes that follow it. */
+/** Longer than any fetch (two calls of 11s) plus the writes that follow it. */
 const LOCK_WINDOW_MS = 30_000;
 const WAIT_STEP_MS = 400;
-const WAIT_STEPS = 35;
+const WAIT_STEPS = 60;
 
 export interface LogoStorage {
   /** `null` means "no such object". Any other failure throws. */
@@ -41,11 +41,13 @@ interface LogoState {
   etag?: string | null;
   checkedAt: number;
   nextCheckAt: number;
+  /** Why the last check brought no picture. A short code, never a message or URL. */
+  reason?: string | null;
 }
 
 export type ResolvedLogo =
   | { status: 'found'; version: string; bytes: Uint8Array; refreshDue: boolean }
-  | { status: 'none'; retryAfterMs: number };
+  | { status: 'none'; retryAfterMs: number; reason?: string | null };
 
 export interface LogoFilesDependencies {
   storage: LogoStorage;
@@ -144,7 +146,9 @@ export class LogoFiles {
       }
       return null;
     }
-    return due ? null : { status: 'none', retryAfterMs: state.nextCheckAt - this.now() };
+    return due ? null : {
+      status: 'none', retryAfterMs: state.nextCheckAt - this.now(), reason: state.reason ?? null,
+    };
   }
 
   /** Whether `state.json` still describes a file we hold and needs no visit. */
@@ -209,13 +213,18 @@ export class LogoFiles {
     }
 
     const checkedAt = this.now();
-    const state: LogoState = { version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn };
+    const outcome = image ? (image.ok ? 'stored' : image.reason) : fetched.status;
+    const reason = fetched.status === 'unavailable' ? fetched.reason
+      : image?.ok || fetched.status === 'unchanged' ? null : outcome;
+    const state: LogoState = {
+      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason,
+    };
     await this.deps.storage.write(statePath(symbol), encodeJson(state), 'application/json');
     this.deps.log?.({
       event: 'instrument_logo_checked',
       symbol,
-      outcome: image ? (image.ok ? 'stored' : image.reason) : fetched.status,
-      reason: fetched.status === 'unavailable' ? fetched.reason : null,
+      outcome,
+      reason,
       keptPrevious: !image?.ok && fetched.status !== 'unchanged' && version !== null,
     });
     if (image?.ok && image.version !== previous?.version
