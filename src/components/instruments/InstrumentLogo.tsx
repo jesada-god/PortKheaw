@@ -114,9 +114,22 @@ export function InstrumentLogo({
         style={style}
         className={cn(
           responsiveSize,
-          'inline-flex shrink-0 items-center justify-center text-[11px] font-bold tracking-tight text-[var(--text-secondary)]',
+          'figure inline-flex shrink-0 items-center justify-center text-[11px] font-bold tracking-tight text-[var(--text-secondary)]',
+          /*
+           * The monogram ALWAYS gets a tile, plain or framed. `plain` exists so a
+           * real logo with its own transparent artwork is not boxed twice — but
+           * a monogram has no artwork, and bare letters at the logo position
+           * read as a broken image with its alt text showing ("AAP", "NVD").
+           * Plain gets a borderless tint: the tile says "this is a mark", the
+           * missing border keeps it quieter than a framed logo beside it.
+           *
+           * A translucent ink rather than `--surface-elevated`: the watchlist
+           * rows ARE `--surface-elevated`, and a tile the same colour as the row
+           * under it is no tile at all. 8% of the text colour reads on every
+           * surface in every theme, light or dark.
+           */
           plain
-            ? 'bg-transparent'
+            ? 'rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--text)_8%,transparent)]'
             : 'rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]',
           className,
         )}

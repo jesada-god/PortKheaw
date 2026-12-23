@@ -155,16 +155,29 @@ function MiniLine({ values, changePercent, className = 'h-10' }: {
     const y = 38 - (value - min) / span * 34;
     return `${x},${y}`;
   }).join(' ');
+  // The same line closed down to the baseline, for the wash under it.
+  const area = `0,40 ${points} 100,40`;
   const stroke = changePercent === null || !Number.isFinite(changePercent) || changePercent === 0
     ? 'var(--text-muted)'
     : changePercent > 0 ? 'var(--positive)' : 'var(--negative)';
   return (
+    /*
+     * `preserveAspectRatio="none"` is what lets the line fill its container.
+     * Without it the 100×40 viewBox kept its ratio, so a 40px-tall line was
+     * 100px wide and sat in the middle of a 300px card with the rest of the
+     * row empty — the `non-scaling-stroke` below was always written for a
+     * stretched line, and this is the half of it that was missing.
+     */
     <svg
       viewBox="0 0 100 40"
+      preserveAspectRatio="none"
       role="img"
       aria-label="กราฟราคาระหว่างวัน"
       className={`w-full overflow-visible ${className}`}
     >
+      {/* A flat 8% wash in the line's own colour, not a gradient: it gives
+          the trend a body to read at a glance without adding a new colour. */}
+      <polygon points={area} fill={stroke} fillOpacity={0.08} stroke="none" />
       <polyline
         points={points}
         fill="none"
@@ -810,7 +823,7 @@ function MarketCard({ item }: { item: MarketIndexCard }) {
         event.preventDefault();
         event.currentTarget.click();
       }}
-      className="group block min-w-[238px] snap-start rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] active:bg-[var(--surface-selected)] sm:min-w-0"
+      className="panel-interactive group block min-w-[238px] snap-start rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4 hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] active:bg-[var(--surface-selected)] sm:min-w-0"
     >
       {/*
         The name row owns the card's full width.
@@ -859,8 +872,18 @@ function MarketCard({ item }: { item: MarketIndexCard }) {
         text-xl weight at every width and is simply allowed to take a second line
         in the impossible case rather than run off the edge of a 320px screen.
       */}
-      <p className="mt-4 break-words text-xl font-bold tabular-nums text-[var(--text)]">
-        {item.price === null ? 'ข้อมูลยังไม่พร้อม' : `${formatNumber(item.price)} ${item.currency}`}
+      {/*
+        The currency is a unit, not part of the figure: it sits after the
+        number at caption weight so the eye lands on 600.12, not on "USD".
+        The text still reads "600.12 USD" for a screen reader and a copy.
+      */}
+      <p className="figure mt-4 break-words text-xl font-bold text-[var(--text)]">
+        {item.price === null ? 'ข้อมูลยังไม่พร้อม' : (
+          <>
+            {formatNumber(item.price)}{' '}
+            <span className="text-xs font-semibold tracking-normal text-[var(--text-muted)]">{item.currency}</span>
+          </>
+        )}
       </p>
       <div className={`mt-1 flex gap-2 text-xs font-semibold tabular-nums ${tone(item.changePercent)}`}>
         <span>{signed(item.change)}</span>
@@ -1251,7 +1274,7 @@ function WatchlistSection({
                 `min-h` rather than a fixed height: a card carrying an
                 after-hours line is taller than one without it.
               */
-              className="grid min-h-[88px] min-w-0 grid-cols-[minmax(0,1fr)_42%] items-start gap-x-3 gap-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3 transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] active:bg-[var(--surface-selected)] sm:grid-cols-[minmax(0,1fr)_minmax(5rem,12rem)_auto] sm:items-center sm:gap-4"
+              className="panel-interactive grid min-h-[88px] min-w-0 grid-cols-[minmax(0,1fr)_42%] items-start gap-x-3 gap-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3 hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] active:bg-[var(--surface-selected)] sm:grid-cols-[minmax(0,1fr)_minmax(6rem,16rem)_auto] sm:items-center sm:gap-6"
             >
               {/* WHAT IT IS — and, under it, how sure the page is of the number. */}
               <span className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
@@ -1321,8 +1344,13 @@ function WatchlistSection({
                 three-way, so the two cannot disagree.
               */}
               <span className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 self-center sm:col-start-auto sm:row-start-auto sm:flex-col sm:items-end sm:justify-self-end sm:text-right">
-                <span className="block whitespace-nowrap text-sm font-bold tabular-nums text-[var(--text)]">
-                  {item.price === null ? 'ข้อมูลยังไม่พร้อม' : `${formatNumber(item.price)} ${item.currency}`}
+                <span className="figure block whitespace-nowrap text-sm font-bold text-[var(--text)]">
+                  {item.price === null ? 'ข้อมูลยังไม่พร้อม' : (
+                    <>
+                      {formatNumber(item.price)}{' '}
+                      <span className="text-[10px] font-semibold tracking-normal text-[var(--text-muted)]">{item.currency}</span>
+                    </>
+                  )}
                 </span>
                 <span className={`whitespace-nowrap text-[10px] tabular-nums ${tone(item.change)}`}>
                   {signed(item.change)}
