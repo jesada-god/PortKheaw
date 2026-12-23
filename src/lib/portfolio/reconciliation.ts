@@ -28,12 +28,22 @@ export type PortfolioReconciliationFailureCode =
   | 'no-change'
   | 'insufficient-cash';
 
+/**
+ * How the owner said what they want: a new total ("ตั้งยอดใหม่"), or simply an
+ * amount to put in ("ฝากเงิน") or take out ("ถอนเงิน").
+ */
+export type PortfolioCashMode = 'target' | 'deposit' | 'withdrawal';
+
 export interface PortfolioReconciliationPlan {
   ok: true;
   /** The ledger transaction type this reconciliation will write. */
   type: 'deposit' | 'withdrawal';
-  currentTotalUsd: number;
-  targetTotalUsd: number;
+  /**
+   * Null only for a plain deposit or withdrawal on a portfolio whose total
+   * cannot be priced right now: moving cash does not need the total.
+   */
+  currentTotalUsd: number | null;
+  targetTotalUsd: number | null;
   /** Signed: positive adds cash, negative removes it. */
   deltaUsd: number;
   /** Unsigned amount written to the ledger row. */
@@ -123,3 +133,73 @@ export const RECONCILIATION_NOTE_PRESETS = [
   'นำเข้าพอร์ตเดิม',
   'กระทบยอด',
 ] as const;
+
+/**
+ * A plain deposit or withdrawal of a typed amount — the everyday way to change
+ * how much money is in a portfolio, without working out a new total first.
+ *
+ * Unlike a target total, it does not need every position priced: it moves cash
+ * and nothing else, so a missing quote only blanks the "total after" preview.
+ * A withdrawal is still held to the cash on hand, for the same reason as above.
+ */
+export function planPortfolioCashMove({
+  mode,
+  amountUsd,
+  currentTotalUsd,
+  cashBalanceUsd,
+}: {
+  mode: Exclude<PortfolioCashMode, 'target'>;
+  amountUsd: number;
+  currentTotalUsd: number | null;
+  cashBalanceUsd: number;
+}): PortfolioReconciliationResult {
+  if (!Number.isFinite(amountUsd) || amountUsd < 0 || amountUsd > MAXIMUM_RECONCILED_VALUE) {
+    return { ok: false, code: 'invalid', message: 'จำนวนเงินต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป' };
+  }
+  const amount = round(amountUsd);
+  if (amount < RECONCILIATION_EPSILON) {
+    return { ok: false, code: 'no-change', message: 'กรอกจำนวนเงินที่ต้องการก่อน' };
+  }
+  const cashBefore = round(cashBalanceUsd);
+  const maxWithdrawable = Math.max(0, cashBefore);
+  if (mode === 'withdrawal' && amount > maxWithdrawable + RECONCILIATION_EPSILON / 2) {
+    const current = currentTotalUsd === null || !Number.isFinite(currentTotalUsd) ? null : round(currentTotalUsd);
+    return {
+      ok: false,
+      code: 'insufficient-cash',
+      message: 'เงินสดในพอร์ตไม่พอสำหรับการถอนเท่านี้',
+      maxWithdrawableUsd: maxWithdrawable,
+      ...(current === null ? {} : { minimumTotalUsd: round(current - maxWithdrawable) }),
+    };
+  }
+  const delta = mode === 'deposit' ? amount : -amount;
+  const current = currentTotalUsd === null || !Number.isFinite(currentTotalUsd) ? null : round(currentTotalUsd);
+  return {
+    ok: true,
+    type: mode,
+    currentTotalUsd: current,
+    targetTotalUsd: current === null ? null : round(current + delta),
+    deltaUsd: delta,
+    amountUsd: amount,
+    cashBeforeUsd: cashBefore,
+    cashAfterUsd: round(cashBefore + delta),
+  };
+}
+
+/** One entry point for the sheet and the server, whichever way the owner asked. */
+export function planPortfolioCashChange({
+  mode,
+  value,
+  currentTotalUsd,
+  cashBalanceUsd,
+}: {
+  mode: PortfolioCashMode;
+  /** The new total for `target`; the amount to move otherwise. USD. */
+  value: number;
+  currentTotalUsd: number | null;
+  cashBalanceUsd: number;
+}): PortfolioReconciliationResult {
+  return mode === 'target'
+    ? planPortfolioReconciliation({ currentTotalUsd, cashBalanceUsd, targetTotalUsd: value })
+    : planPortfolioCashMove({ mode, amountUsd: value, currentTotalUsd, cashBalanceUsd });
+}

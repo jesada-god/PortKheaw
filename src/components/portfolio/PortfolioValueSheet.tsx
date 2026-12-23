@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState, type FormEvent } from 'react';
-import { Info } from 'lucide-react';
+import { ArrowRight, ChevronDown, Info } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Modal } from '@/src/components/ui/Modal';
 import { DecimalInput, Field } from './FormControls';
 import {
-  planPortfolioReconciliation,
+  planPortfolioCashChange,
   RECONCILIATION_NOTE_PRESETS,
+  type PortfolioCashMode,
   type PortfolioReconciliationResult,
 } from '@/src/lib/portfolio/reconciliation';
 import { formatPortfolioMoney } from '@/src/lib/portfolio/presentation';
@@ -16,13 +17,15 @@ import {
   maximumTransactionDateTimeLocal,
   validateTransactionDateTime,
 } from '@/src/lib/portfolio/transaction-datetime';
-import { fixed, fixedDivide, fixedToNumber } from '@/src/lib/money/fixed';
+import { fixed, fixedDivide, fixedMultiply, fixedToNumber } from '@/src/lib/money/fixed';
 import type { PortfolioRecord, PortfolioSummary } from '@/src/lib/portfolio/types';
 import type { SupportedCurrency } from '@/src/lib/market-data/fx/types';
 
 export interface PortfolioValueSubmission {
   portfolioId: string;
+  /** The new total for `target`; the amount to deposit or withdraw otherwise. In `currency`. */
   targetValue: number;
+  mode?: PortfolioCashMode;
   currency: SupportedCurrency;
   occurredAt: string;
   timezone: string;
@@ -30,12 +33,31 @@ export interface PortfolioValueSubmission {
   idempotencyKey: string;
 }
 
+const MODES: { key: PortfolioCashMode; label: string }[] = [
+  { key: 'deposit', label: 'ฝากเงิน' },
+  { key: 'withdrawal', label: 'ถอนเงิน' },
+  { key: 'target', label: 'ตั้งยอดใหม่' },
+];
+
+/** Quick amounts, in the currency on screen. Each tap adds to what is typed. */
+const QUICK_AMOUNTS: Record<SupportedCurrency, number[]> = {
+  USD: [100, 500, 1_000, 5_000],
+  THB: [1_000, 5_000, 10_000, 50_000],
+};
+
+/** Rounds toward zero at two places, so "ถอนทั้งหมด" can never ask for a cent more than there is. */
+function floor2(value: number) {
+  return (Math.floor(value * 100 + 1e-6) / 100).toFixed(2);
+}
+
 /**
- * "ปรับยอดพอร์ต" — reconcile a portfolio to a total the owner already knows.
+ * "ปรับยอดพอร์ต": change how much money is in a portfolio, any time.
  *
- * The sheet never edits a total directly. It previews the one external cash
- * flow that would land on the wanted total, using the same planner the server
- * re-runs before it writes; the server's answer is the one that counts.
+ * Three ways to say it, because people think about money three ways: put some
+ * in, take some out, or "my broker says the total is X". All three end as one
+ * ordinary deposit or withdrawal in the ledger, planned by the same function
+ * the server re-runs before it writes; the server's answer is the one that
+ * counts. Holdings, quantities and cost basis never change here.
  */
 export function PortfolioValueSheet({
   open,
@@ -72,45 +94,67 @@ export function PortfolioValueSheet({
   onSubmit: (submission: PortfolioValueSubmission) => void;
 }) {
   const [portfolioId, setPortfolioId] = useState(defaultPortfolioId);
-  const [targetValue, setTargetValue] = useState('');
+  const [mode, setMode] = useState<PortfolioCashMode>('target');
+  const [value, setValue] = useState('');
   const [occurredAt, setOccurredAt] = useState(() => currentDateTimeLocal(timezone));
   const [note, setNote] = useState('');
   const [dateError, setDateError] = useState('');
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const portfolio = portfolios.find((item) => item.id === portfolioId) ?? portfolios[0];
   const summary = portfolio ? summaries[portfolio.id] : undefined;
-  const money = (value: number | null) => value === null
+  const money = (amount: number | null) => amount === null
     ? '—'
-    : formatPortfolioMoney(value, currency, usdThbRate, true);
+    : formatPortfolioMoney(amount, currency, usdThbRate, true);
+  /** A USD figure in the currency on screen, as a plain number for the input. */
+  const displayAmount = (usd: number) => currency === 'USD' || !usdThbRate
+    ? usd
+    : fixedToNumber(fixedMultiply(fixed(usd), fixed(usdThbRate)));
 
-  const targetUsd = useMemo(() => {
-    const parsed = Number(targetValue);
-    if (targetValue.trim() === '' || !Number.isFinite(parsed)) return null;
+  const valueUsd = useMemo(() => {
+    const parsed = Number(value);
+    if (value.trim() === '' || !Number.isFinite(parsed)) return null;
     if (currency === 'USD') return parsed;
     if (!usdThbRate) return null;
     return fixedToNumber(fixedDivide(fixed(parsed), fixed(usdThbRate)));
-  }, [currency, targetValue, usdThbRate]);
+  }, [currency, value, usdThbRate]);
 
-  const preview: PortfolioReconciliationResult | null = summary && targetUsd !== null
-    ? planPortfolioReconciliation({
+  const preview: PortfolioReconciliationResult | null = summary && valueUsd !== null
+    ? planPortfolioCashChange({
+      mode,
+      value: valueUsd,
       currentTotalUsd: summary.totalValue,
       cashBalanceUsd: summary.cashBalance,
-      targetTotalUsd: targetUsd,
     })
     : null;
 
+  function addQuick(amount: number) {
+    // Functional, so two quick taps add twice rather than both reading the same value.
+    setValue((typed) => {
+      const current = Number(typed);
+      return String((Number.isFinite(current) ? current : 0) + amount);
+    });
+  }
+
+  function chooseMode(next: PortfolioCashMode) {
+    setMode(next);
+    setValue('');
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending || !isOnline || !portfolio || targetUsd === null) return;
+    if (pending || !isOnline || !portfolio || valueUsd === null || !preview?.ok) return;
     const dateTime = validateTransactionDateTime(occurredAt, timezone);
     if (!dateTime.ok) {
       setDateError(dateTime.message);
+      setMoreOpen(true);
       return;
     }
     setDateError('');
     onSubmit({
       portfolioId: portfolio.id,
-      targetValue: Number(targetValue),
+      targetValue: Number(value),
+      mode,
       currency,
       occurredAt,
       timezone,
@@ -119,6 +163,12 @@ export function PortfolioValueSheet({
     });
   }
 
+  const fieldLabel = mode === 'target'
+    ? `มูลค่าพอร์ตรวมที่ต้องการ (${currency})`
+    : mode === 'deposit' ? `จำนวนเงินที่ฝาก (${currency})` : `จำนวนเงินที่ถอน (${currency})`;
+  const confirmLabel = mode === 'deposit' ? 'ยืนยันฝากเงิน' : mode === 'withdrawal' ? 'ยืนยันถอนเงิน' : 'ยืนยันการปรับยอด';
+  const cash = summary?.cashBalance ?? 0;
+
   return <Modal
     isOpen={open}
     onClose={() => !pending && onClose()}
@@ -126,111 +176,197 @@ export function PortfolioValueSheet({
     className="scroll-pb-40"
   >
     <form className="space-y-4 pb-2" onSubmit={submit} data-testid="portfolio-value-sheet">
-      <p className="flex gap-2 rounded-lg bg-slate-950/50 p-3 text-xs leading-relaxed text-slate-400">
-        <Info aria-hidden="true" className="mt-0.5 shrink-0" size={14} />
-        <span>
-          มูลค่าพอร์ตรวมมาจาก เงินสด + มูลค่าตลาดของสินทรัพย์ ระบบจึงไม่แก้ตัวเลขนี้โดยตรง
-          แต่จะบันทึกรายการฝากหรือถอนเงินใน Transaction Ledger ให้ยอดรวมตรงตามที่ต้องการ
-        </span>
-      </p>
-
       {portfolios.length > 1 && <Field label="พอร์ตที่ต้องการปรับยอด">
         <select className="form-input min-h-12" value={portfolio?.id ?? ''} onChange={(event) => setPortfolioId(event.target.value)}>
           {portfolios.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </Field>}
 
-      <Field
-        label={`มูลค่าพอร์ตรวมที่ต้องการ (${currency})`}
-        helper={currency === 'THB' ? 'ระบบจะแปลงเป็น USD ซึ่งเป็นสกุลเงินหลักของ Ledger ด้วยอัตราจากเซิร์ฟเวอร์' : undefined}
-      >
-        <DecimalInput value={targetValue} onChange={setTargetValue} placeholder="0.00" />
-      </Field>
-
-      <Field label="วันและเวลาที่ปรับยอด" error={dateError}>
-        <input
-          type="datetime-local"
-          className="form-input"
-          max={maximumTransactionDateTimeLocal(timezone)}
-          value={occurredAt.slice(0, 16)}
-          onChange={(event) => { setOccurredAt(event.target.value); setDateError(''); }}
-        />
-      </Field>
-
-      <div className="flex flex-wrap gap-2" role="group" aria-label="เหตุผลที่ใช้บ่อย">
-        {RECONCILIATION_NOTE_PRESETS.map((preset) => <button
-          key={preset}
-          type="button"
-          aria-pressed={note === preset}
-          onClick={() => setNote(note === preset ? '' : preset)}
-          className={`min-h-9 rounded-full border px-3 text-xs font-semibold ${note === preset ? 'border-[#D4FF00] bg-[#D4FF00]/10 text-white' : 'border-slate-700 text-slate-300 hover:border-slate-500'}`}
-        >{preset}</button>)}
+      {/* Current state first, so the owner knows what they are changing. */}
+      <div className="grid grid-cols-2 gap-2">
+        <div className="rounded-[var(--radius-control)] bg-[var(--surface-hover)] p-3">
+          <p className="figure-label">มูลค่าพอร์ตตอนนี้</p>
+          <p className="figure-data mt-1 break-all text-[var(--text)]">{money(summary?.totalValue ?? null)}</p>
+        </div>
+        <div className="rounded-[var(--radius-control)] bg-[var(--surface-hover)] p-3">
+          <p className="figure-label">เงินสดตอนนี้</p>
+          <p className="figure-data mt-1 break-all text-[var(--text)]">{money(summary?.cashBalance ?? null)}</p>
+        </div>
       </div>
-      <Field label="หมายเหตุ / เหตุผล (ไม่บังคับ)">
-        <textarea
-          className="form-input h-auto py-3"
-          maxLength={500}
-          rows={2}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
+
+      <div
+        className="grid grid-cols-3 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-elevated)] p-1"
+        role="radiogroup"
+        aria-label="ต้องการทำอะไร"
+      >
+        {MODES.map((item) => <button
+          key={item.key}
+          type="button"
+          role="radio"
+          aria-checked={mode === item.key}
+          data-testid={`portfolio-value-mode-${item.key}`}
+          onClick={() => chooseMode(item.key)}
+          className={`min-h-11 rounded-[var(--radius-mark)] px-2 text-sm font-bold transition-colors ${mode === item.key
+            ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+            : 'text-[var(--text-muted)] hover:text-[var(--text)]'}`}
+        >{item.label}</button>)}
+      </div>
+
+      <Field
+        label={fieldLabel}
+        helper={currency === 'THB' ? 'ระบบจะแปลงเป็น USD ด้วยอัตราแลกเปลี่ยนจากเซิร์ฟเวอร์' : undefined}
+      >
+        <DecimalInput value={value} onChange={setValue} placeholder="0.00" />
       </Field>
 
-      {portfolio?.isLegacy && <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="จำนวนเงินลัด">
+        {mode === 'deposit' && QUICK_AMOUNTS[currency].map((amount) => <QuickChip
+          key={amount}
+          onClick={() => addQuick(amount)}
+        >+{amount.toLocaleString('en-US')}</QuickChip>)}
+        {mode === 'withdrawal' && <>
+          {[25, 50].map((share) => <QuickChip
+            key={share}
+            disabled={cash <= 0}
+            onClick={() => setValue(floor2(displayAmount(cash) * share / 100))}
+          >{share}% ของเงินสด</QuickChip>)}
+          <QuickChip disabled={cash <= 0} onClick={() => setValue(floor2(displayAmount(cash)))}>ถอนทั้งหมด</QuickChip>
+        </>}
+        {mode === 'target' && summary?.totalValue != null && <QuickChip
+          onClick={() => setValue(floor2(displayAmount(summary.totalValue!)))}
+        >เริ่มจากยอดปัจจุบัน</QuickChip>}
+      </div>
+
+      {portfolio?.isLegacy && <p className="rounded-[var(--radius-control)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-3 text-xs text-[var(--warning)]">
         พอร์ต Default / Legacy: การปรับยอดนี้เพิ่มหรือลดเงินสดเท่านั้น ไม่ได้เปลี่ยนต้นทุนหรือจำนวนสินทรัพย์ที่นำเข้ามา
       </p>}
 
-      <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3" data-testid="portfolio-value-preview">
-        <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          <PreviewRow label="มูลค่าปัจจุบัน" value={money(summary?.totalValue ?? null)} />
-          <PreviewRow
-            label="มูลค่าใหม่"
-            value={preview?.ok ? money(preview.targetTotalUsd) : '—'}
+      <div className="rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3" data-testid="portfolio-value-preview">
+        <dl className="space-y-2 text-sm">
+          <BeforeAfter
+            label="มูลค่าพอร์ต"
+            beforeLabel="มูลค่าปัจจุบัน"
+            before={money(summary?.totalValue ?? null)}
+            afterLabel="มูลค่าใหม่"
+            after={preview?.ok ? money(preview.targetTotalUsd) : '—'}
           />
-          <PreviewRow
-            label="ส่วนต่าง"
-            value={preview?.ok ? `${preview.deltaUsd > 0 ? '+' : '−'}${money(Math.abs(preview.deltaUsd))}` : '—'}
-            tone={preview?.ok ? (preview.deltaUsd > 0 ? 'text-positive' : 'text-negative') : undefined}
+          <BeforeAfter
+            label="เงินสด"
+            beforeLabel="เงินสดก่อนปรับ"
+            before={money(summary?.cashBalance ?? null)}
+            afterLabel="เงินสดหลังปรับ"
+            after={preview?.ok ? money(preview.cashAfterUsd) : '—'}
           />
-          <PreviewRow
-            label="จะบันทึกเป็น"
-            value={preview?.ok ? (preview.type === 'deposit' ? 'ฝากเงินเข้าพอร์ต' : 'ถอนเงินออกจากพอร์ต') : '—'}
-          />
-          <PreviewRow label="เงินสดก่อนปรับ" value={money(summary?.cashBalance ?? null)} />
-          <PreviewRow
-            label="เงินสดหลังปรับ"
-            value={preview?.ok ? money(preview.cashAfterUsd) : '—'}
-          />
+          <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 border-t border-[var(--border)] pt-2">
+            <dt className="text-xs text-[var(--text-muted)]">จะบันทึกเป็น</dt>
+            <dd className={`figure-data font-semibold ${preview?.ok ? (preview.deltaUsd > 0 ? 'text-positive' : 'text-negative') : 'text-[var(--text-muted)]'}`}>
+              {preview?.ok
+                ? `${preview.type === 'deposit' ? 'ฝากเงินเข้าพอร์ต' : 'ถอนเงินออกจากพอร์ต'} ${preview.deltaUsd > 0 ? '+' : '−'}${money(Math.abs(preview.deltaUsd))}`
+                : '—'}
+            </dd>
+          </div>
         </dl>
-        <p className="mt-3 text-xs text-slate-400">
-          จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง
-          และเงินเข้า–ออกนี้ไม่ถูกนับเป็นกำไรหรือขาดทุน
+        <p className="mt-3 flex gap-1.5 text-xs leading-5 text-[var(--text-muted)]">
+          <Info aria-hidden="true" className="mt-0.5 shrink-0" size={13} />
+          <span>จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง และเงินเข้า–ออกนี้ไม่ถูกนับเป็นกำไรหรือขาดทุน</span>
         </p>
       </div>
 
-      {preview && !preview.ok && <p role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">
+      {preview && !preview.ok && preview.code !== 'no-change' && <p role="alert" className="rounded-[var(--radius-control)] border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-3 text-sm text-[var(--warning)]">
         {preview.message}
         {preview.code === 'insufficient-cash' && preview.maxWithdrawableUsd !== undefined && <span className="mt-1 block text-xs">
-          ตอนนี้ถอนได้สูงสุด {money(preview.maxWithdrawableUsd)} ทำให้ยอดต่ำสุดที่ปรับได้คือ {money(preview.minimumTotalUsd ?? null)}
-          {' '}หากต้องการต่ำกว่านี้ ให้แก้รายการหรือสถานะที่เกี่ยวข้องใน Transaction Ledger แทน
+          ตอนนี้ถอนได้สูงสุด {money(preview.maxWithdrawableUsd)}
+          {preview.minimumTotalUsd !== undefined && <> ทำให้ยอดต่ำสุดที่ปรับได้คือ {money(preview.minimumTotalUsd)}</>}
+          {' '}หากต้องการต่ำกว่านี้ ให้ขายสินทรัพย์ก่อน หรือแก้รายการใน Transaction Ledger
         </span>}
       </p>}
+      {preview && !preview.ok && preview.code === 'no-change' && <p className="text-xs text-[var(--text-muted)]">{preview.message}</p>}
 
-      {error && <p role="alert" className="text-sm text-red-400">{error}</p>}
+      {/* Date and note are rarely changed, so they wait one tap down. "Now" is already filled in. */}
+      <div className="rounded-[var(--radius-control)] border border-[var(--border)]">
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((current) => !current)}
+          className="flex min-h-11 w-full items-center justify-between gap-2 px-3 text-left text-sm text-[var(--text-secondary)]"
+        >
+          <span>วันเวลา และหมายเหตุ <span className="text-xs text-[var(--text-muted)]">(ค่าเริ่มต้น: ตอนนี้)</span></span>
+          <ChevronDown aria-hidden="true" size={16} className={`shrink-0 transition-transform ${moreOpen ? 'rotate-180' : ''}`} />
+        </button>
+        <div hidden={!moreOpen} className="space-y-3 border-t border-[var(--border)] p-3">
+          <Field label="วันและเวลาที่ปรับยอด" error={dateError}>
+            <input
+              type="datetime-local"
+              className="form-input"
+              max={maximumTransactionDateTimeLocal(timezone)}
+              value={occurredAt.slice(0, 16)}
+              onChange={(event) => { setOccurredAt(event.target.value); setDateError(''); }}
+            />
+          </Field>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="เหตุผลที่ใช้บ่อย">
+            {RECONCILIATION_NOTE_PRESETS.map((preset) => <QuickChip
+              key={preset}
+              pressed={note === preset}
+              onClick={() => setNote(note === preset ? '' : preset)}
+            >{preset}</QuickChip>)}
+          </div>
+          <Field label="หมายเหตุ / เหตุผล (ไม่บังคับ)">
+            <textarea
+              className="form-input h-auto py-3"
+              maxLength={500}
+              rows={2}
+              value={note}
+              onChange={(event) => setNote(event.target.value)}
+            />
+          </Field>
+        </div>
+      </div>
 
-      <div className="sticky bottom-0 -mx-1 flex gap-2 bg-[#151B28] px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-2">
+      {error && <p role="alert" className="text-sm text-[var(--negative)]">{error}</p>}
+
+      <div className="sticky bottom-0 -mx-1 flex gap-2 bg-[var(--surface)] px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-2">
         <Button type="button" variant="outline" className="flex-1" disabled={pending} onClick={onClose}>ยกเลิก</Button>
         <Button type="submit" className="flex-1" disabled={pending || !isOnline || !preview?.ok}>
-          {pending ? 'กำลังบันทึก…' : 'ยืนยันการปรับยอด'}
+          {pending ? 'กำลังบันทึก…' : confirmLabel}
         </Button>
       </div>
     </form>
   </Modal>;
 }
 
-function PreviewRow({ label, value, tone = 'text-white' }: { label: string; value: string; tone?: string }) {
-  return <div className="min-w-0">
-    <dt className="text-xs text-slate-500">{label}</dt>
-    <dd className={`mt-0.5 break-words font-mono font-semibold ${tone}`}>{value}</dd>
+function QuickChip({ children, onClick, disabled = false, pressed }: {
+  children: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  pressed?: boolean;
+}) {
+  return <button
+    type="button"
+    disabled={disabled}
+    aria-pressed={pressed}
+    onClick={onClick}
+    className={`min-h-9 rounded-full border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${pressed
+      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text)]'
+      : 'border-[var(--border)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text)]'}`}
+  >{children}</button>;
+}
+
+/** "before → after" on one line: the change is the arrow, not two separate boxes to compare. */
+function BeforeAfter({ label, beforeLabel, before, afterLabel, after }: {
+  label: string;
+  beforeLabel: string;
+  before: string;
+  afterLabel: string;
+  after: string;
+}) {
+  return <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+    <dt className="text-xs text-[var(--text-muted)]">{label}</dt>
+    <dd className="flex min-w-0 flex-wrap items-center justify-end gap-1.5 font-semibold">
+      <span className="sr-only">{beforeLabel}</span>
+      <span className="figure-data break-all text-[var(--text-secondary)]">{before}</span>
+      <ArrowRight aria-hidden="true" size={14} className="shrink-0 text-[var(--text-muted)]" />
+      <span className="sr-only">{afterLabel}</span>
+      <span className="figure-data break-all text-[var(--text)]">{after}</span>
+    </dd>
   </div>;
 }

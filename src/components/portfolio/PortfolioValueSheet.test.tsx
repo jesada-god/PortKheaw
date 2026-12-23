@@ -185,4 +185,34 @@ describe('ปรับยอดพอร์ต sheet', () => {
     expect(submitButton().disabled).toBe(true);
     expect(document.querySelector('[role="alert"]')?.textContent).toContain('บันทึกการปรับยอดไม่สำเร็จ');
   });
+
+  it('deposits a typed amount with quick chips, and says so on the button', async () => {
+    await render(sheet());
+    const click = async (testId: string) => act(async () => {
+      document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
+    });
+    await click('portfolio-value-mode-deposit');
+    expect(document.body.textContent).toContain('จำนวนเงินที่ฝาก');
+    const chip = [...document.querySelectorAll('button')].find((button) => button.textContent === '+500')!;
+    await act(async () => { chip.click(); chip.click(); });
+    expect(amountInput().value).toBe('1000');
+    expect(document.querySelector('[data-testid="portfolio-value-preview"]')!.textContent).toContain('ฝากเงินเข้าพอร์ต');
+    expect(submitButton().textContent).toContain('ยืนยันฝากเงิน');
+    await act(async () => { submitButton().click(); });
+    expect(submissions[0]).toMatchObject({ mode: 'deposit', targetValue: 1_000 });
+  });
+
+  it('withdraws everything in one tap, never more than the cash', async () => {
+    await render(sheet());
+    await act(async () => {
+      document.querySelector<HTMLButtonElement>('[data-testid="portfolio-value-mode-withdrawal"]')!.click();
+    });
+    const all = [...document.querySelectorAll('button')].find((button) => button.textContent === 'ถอนทั้งหมด')!;
+    await act(async () => { all.click(); });
+    expect(amountInput().value).toBe('400.00');
+    expect(submitButton().disabled).toBe(false);
+    await type('401');
+    expect(document.body.textContent).toContain('เงินสดในพอร์ตไม่พอสำหรับการถอนเท่านี้');
+    expect(submitButton().disabled).toBe(true);
+  });
 });

@@ -1,6 +1,5 @@
 import { fixed, fixedPercent, fixedToNumber, type Fixed } from '../money/fixed';
 import { combineDayChangeSources } from './day-change';
-import { portfolioTotalReturnPercent } from './total-return';
 import type { GoalProgress, PortfolioGoal, PortfolioSummary } from './types';
 
 export interface PortfolioValuationCoverage {
@@ -26,6 +25,9 @@ export function aggregatePortfolioSummaries(summaries: readonly PortfolioSummary
   const todayChange = sumNullable(summaries.map((summary) => summary.todayChange));
   const netDepositedCapital = sum(summaries.map((summary) => summary.netDepositedCapital));
   const netTransferredCapital = sum(summaries.map((summary) => summary.netTransferredCapital));
+  const returnBasis = sum(summaries.map((summary) =>
+    summary.returnBasis ?? Math.max(0, summary.netDepositedCapital + summary.netTransferredCapital)));
+  const previousCyclesGain = sum(summaries.map((summary) => summary.previousCyclesGain ?? 0));
   const previousValue = totalValue === null || todayChange === null ? null : fixed(totalValue) - fixed(todayChange);
   return {
     holdings: summaries.flatMap((summary) => summary.holdings),
@@ -43,15 +45,18 @@ export function aggregatePortfolioSummaries(summaries: readonly PortfolioSummary
     netTransferredCapital,
     totalGain,
     /*
-     * Aggregating two portfolios that transferred a position between them nets
-     * their transferred capital back to zero, which is the correct combined
-     * base: the pair as a whole was funded by what was deposited into it.
+     * Each portfolio's gain is already its current cycle's gain, so the combined
+     * percentage is the combined gain over the combined capital those cycles
+     * held at their peak. A position transferred between two portfolios can be
+     * counted in both peaks, which only ever makes this figure more modest.
      */
-    totalGainPercent: portfolioTotalReturnPercent(
-      totalGain === null ? null : fixed(totalGain),
-      fixed(netDepositedCapital),
-      fixed(netTransferredCapital),
-    ),
+    totalGainPercent: totalGain === null || returnBasis <= 0
+      ? null
+      : fixedToNumber(fixedPercent(fixed(totalGain), fixed(returnBasis))),
+    returnBasis,
+    previousCyclesGain,
+    cycleStartedAt: summaries.map((summary) => summary.cycleStartedAt ?? null)
+      .filter((value): value is string => value !== null).sort().at(-1) ?? null,
     todayChange,
     todayChangePercent: todayChange === null || previousValue === null
       ? null
