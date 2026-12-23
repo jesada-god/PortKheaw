@@ -1,14 +1,14 @@
-import { selectLatestNews } from './feed';
-import type { NewsArticle } from './types';
-
-/**
- * Home lists ten market stories (five, then five more) after the two or three
- * the AI summary cites are taken out, so the feed carries ten plus that many.
- */
-export const MARKET_WIDE_NEWS_LIMIT = 13;
-/** The summary is still written from the five strongest recent stories. */
-export const MARKET_SUMMARY_SOURCE_LIMIT = 5;
+/** Stories the Home market list carries: five shown, five more on request. */
+export const MARKET_WIDE_NEWS_LIMIT = 10;
 export const MARKET_WIDE_RELEVANCE_THRESHOLD = 4;
+
+/** Index funds and volatility products: a story tagged with one is about the market. */
+const MARKET_SYMBOLS = new Set(['SPY', 'QQQ', 'DIA', 'IWM', 'VOO', 'VTI', 'VIX', 'VIXY', 'UVXY']);
+/**
+ * How much of the body is read. The subject of a news story is in its opening;
+ * further down, any company story mentions "stocks" and "the Fed" in passing.
+ */
+const LEAD_CHARS = 600;
 
 const MACRO_PATTERNS = [
   /\b(?:federal reserve|fed|fomc|interest rates?|rate (?:cut|hike|decision))\b/i,
@@ -40,44 +40,39 @@ const LOW_SIGNAL_PATTERNS = [
   /\b(?:contract win|partnership agreement|quarterly earnings|earnings beat|earnings miss)\b/i,
 ];
 
-function articleText(article: NewsArticle): string {
-  return [
-    article.title,
-    article.summary ?? '',
-    ...(article.tags ?? []),
-    ...article.symbols,
-    ...(article.industries ?? []),
-  ].join(' ');
+export interface MarketNewsText {
+  title: string;
+  content: string;
+  symbols: readonly string[];
 }
 
-export function marketNewsRelevanceScore(article: NewsArticle): number {
-  const text = articleText(article);
-  const macroHits = MACRO_PATTERNS.filter((pattern) => pattern.test(text)).length
-    + MARKET_MOVE_PATTERNS.filter((pattern) => pattern.test(text)).length;
-  const marketHits = MARKET_PATTERNS.filter((pattern) => pattern.test(text)).length;
-  const penalty = LOW_SIGNAL_PATTERNS.some((pattern) => pattern.test(text)) ? 5 : 0;
+const anyMatch = (patterns: readonly RegExp[], text: string) => patterns.some((pattern) => pattern.test(text));
+const countMatches = (patterns: readonly RegExp[], text: string) => patterns.filter((pattern) => pattern.test(text)).length;
+const openingOf = (article: MarketNewsText) => `${article.title} ${article.content.slice(0, LEAD_CHARS)}`;
+const isTaggedToMarket = (article: MarketNewsText) => article.symbols.some((symbol) => MARKET_SYMBOLS.has(symbol));
+
+export function marketNewsRelevanceScore(article: MarketNewsText): number {
+  const text = openingOf(article);
+  const macroHits = countMatches(MACRO_PATTERNS, text) + countMatches(MARKET_MOVE_PATTERNS, text);
+  const marketHits = countMatches(MARKET_PATTERNS, text) + (isTaggedToMarket(article) ? 1 : 0);
+  const penalty = anyMatch(LOW_SIGNAL_PATTERNS, text) ? 5 : 0;
   return Math.min(6, macroHits * 3) + Math.min(4, marketHits * 2) - penalty;
 }
 
 /**
- * A dashboard story must establish both a market-wide subject and a material
+ * A market story must establish both a market-wide subject and a material
  * macro/systemic catalyst. Single-stock recommendations and routine company
- * updates remain excluded even when their copy happens to contain "stocks".
+ * updates stay out even when their copy happens to contain "stocks".
+ *
+ * A story tagged to one or two companies has to say so in its HEADLINE: the
+ * opening of an ordinary company story often sets the scene with the index.
  */
-export function selectMarketWideNews(
-  articles: readonly NewsArticle[],
-  limit = MARKET_WIDE_NEWS_LIMIT,
-): NewsArticle[] {
-  const relevant = articles
-    .map((article) => ({ article, score: marketNewsRelevanceScore(article) }))
-    .filter(({ article, score }) =>
-      score >= MARKET_WIDE_RELEVANCE_THRESHOLD
-      && MARKET_PATTERNS.some((pattern) => pattern.test(articleText(article)))
-      && !LOW_SIGNAL_PATTERNS.some((pattern) => pattern.test(articleText(article)))
-    )
-    .sort((left, right) => right.score - left.score)
-    .map(({ article }) => article);
-  // selectLatestNews performs canonical URL/title/id de-duplication and final
-  // newest-first ordering after relevance has admitted the story.
-  return selectLatestNews(relevant, limit);
+export function isMarketWideNews(article: MarketNewsText): boolean {
+  const text = openingOf(article);
+  const tagged = isTaggedToMarket(article);
+  if (!tagged && !anyMatch(MARKET_PATTERNS, text)) return false;
+  if (anyMatch(LOW_SIGNAL_PATTERNS, text)) return false;
+  const companyStory = !tagged && article.symbols.length > 0 && article.symbols.length <= 2;
+  if (companyStory && !anyMatch([...MACRO_PATTERNS, ...MARKET_PATTERNS, ...MARKET_MOVE_PATTERNS], article.title)) return false;
+  return marketNewsRelevanceScore(article) >= MARKET_WIDE_RELEVANCE_THRESHOLD;
 }

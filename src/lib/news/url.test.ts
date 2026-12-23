@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalNewsUrl, safeExternalUrl } from './url';
+import { canonicalNewsUrl, newsUrlKey, safeExternalUrl } from './url';
 describe('safeExternalUrl', () => { it('allows only http(s) links', () => {
   expect(safeExternalUrl('https://example.com/a')).toBe('https://example.com/a');
   expect(safeExternalUrl('javascript:alert(1)')).toBeNull(); expect(safeExternalUrl('not a url')).toBeNull();
@@ -26,5 +26,13 @@ describe('canonicalNewsUrl', () => {
     expect(canonicalNewsUrl('not a url')).toBeNull();
     expect(canonicalNewsUrl('javascript:alert(1)')).toBeNull();
     expect(canonicalNewsUrl(null)).toBeNull();
+  });
+});
+
+describe('newsUrlKey', () => {
+  it('identifies an article, never a front page or a missing link', () => {
+    expect(newsUrlKey('https://www.publisher.com/story/?utm_source=a')).toBe('publisher.com/story');
+    expect(newsUrlKey('https://publisher.com/')).toBeNull();
+    expect(newsUrlKey(null)).toBeNull();
   });
 });

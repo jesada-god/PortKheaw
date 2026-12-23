@@ -739,7 +739,7 @@ export function StockDetailClient({
               supportResistanceEnabled={supportResistanceEnabled}
             />
           )}
-          {tab === 'News' && <NewsTab symbol={symbol} />}
+          {tab === 'News' && <NewsTab symbol={symbol} watched={watched} watchPending={pending} onToggleWatch={toggleWatch} />}
           {tab === 'Financials' && (
             /*
               Three independent panels, each behind the flag that decides whether

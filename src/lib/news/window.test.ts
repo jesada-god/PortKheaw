@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mentionsAnySymbol, withinNewsWindow } from './window';
+import { withinNewsWindow } from './window';
 
 const now = new Date('2026-12-24T12:00:00.000Z');
 
@@ -12,15 +12,5 @@ describe('withinNewsWindow', () => {
       { id: 'd', publishedAt: 'not a date' },
     ], now);
     expect(kept.map((item) => item.id)).toEqual(['a', 'b']);
-  });
-});
-
-describe('mentionsAnySymbol', () => {
-  it('matches a ticker as a whole word, in capitals only', () => {
-    expect(mentionsAnySymbol('ASTS shares jump after launch', ['ASTS'])).toBe(true);
-    expect(mentionsAnySymbol('หุ้น NVDA ร่วง 3%', ['NVDA'])).toBe(true);
-    expect(mentionsAnySymbol('Fed holds rates on hold', ['ON'])).toBe(false);
-    expect(mentionsAnySymbol('ASTSX fund', ['ASTS'])).toBe(false);
-    expect(mentionsAnySymbol('BRK.B rises', ['BRK.B'])).toBe(true);
   });
 });

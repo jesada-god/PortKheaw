@@ -8,7 +8,6 @@ import {
   selectLatestNews,
   visibleNewsCount,
 } from '@/src/lib/news/feed';
-import { MARKET_WIDE_NEWS_LIMIT } from '@/src/lib/news/market-wide';
 import {
   canExpandScopedNews,
   NEWS_SCOPE_LABEL_TH,
@@ -17,11 +16,9 @@ import {
   visibleScopedCount,
   type NewsScope,
 } from '@/src/lib/news/scope';
-import type { NewsSummaryPayload } from '@/src/lib/news/summary-types';
 import type { NewsArticle, NewsPage } from '@/src/lib/news/types';
-import { newsErrorMessage, newsViewState } from './news-policy';
-import { NewsSummaryCard } from './NewsSummaryCard';
-import { NewsThumbnail } from './NewsThumbnail';
+import { NEWS_REFRESH_MS, newsErrorMessage, newsViewState } from './news-policy';
+import { NewsStoryRow } from './NewsStoryRow';
 import { useStore } from '@/src/store/useStore';
 import { useAppVisible } from '@/src/hooks/useAppVisible';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
@@ -38,6 +35,8 @@ type ApiError = { code: string; message: string; retryable?: boolean; retryAfter
 type ApiResponse = { data: NewsPage | null; error: ApiError | null; meta: { timestamp: string; asOf: string | null; status: 'live' | 'cached' | 'stale' | 'unavailable' } };
 const pending = new Map<string, Promise<ApiResponse>>(); const pages = new Map<string, { value: ApiResponse; savedAt: number }>();
 const CACHE_MS = 5 * 60_000;
+/** Ten stories for each of the three tabs that divide this feed. */
+const SCOPED_FEED_LIMIT = NEWS_MAX_COUNT * 3;
 const EMPTY_TOPICS: string[] = [];
 const EMPTY_ARTICLES: NewsArticle[] = [];
 function load(url: string, force = false) {
@@ -63,31 +62,6 @@ function useDataSaver() {
   return requested || networkPreference;
 }
 
-/**
- * The market block's AI card, fetched apart from the feed under it.
- *
- * Two requests rather than one on purpose: the feed is what this component is
- * for and must not wait on — or fail with — a summary that is an addition to it.
- * `/api/news/market-summary` answers `summary: null` for every ordinary reason a
- * card cannot be shown (no Redis, no model key, the first one still generating),
- * and a rejected promise is the same answer, so both simply leave the card out.
- */
-function useMarketNewsSummary(enabled: boolean) {
-  const [summary, setSummary] = useState<NewsSummaryPayload | null>(null);
-  useEffect(() => {
-    if (!enabled) return;
-    let active = true;
-    queueMicrotask(() => {
-      void fetch('/api/news/market-summary')
-        .then(async (response) => (await response.json()) as { summary: NewsSummaryPayload | null })
-        .then((body) => { if (active && body.summary) setSummary(body.summary); })
-        .catch(() => {});
-    });
-    return () => { active = false; };
-  }, [enabled]);
-  return summary;
-}
-
 function NewsCardSkeleton({ home = false }: { home?: boolean }) {
   return (
     <div className={home ? 'home-card space-y-2 p-4' : 'space-y-2 rounded-xl border border-slate-800 bg-[#151B28] p-3'}>
@@ -102,8 +76,7 @@ function NewsCardSkeleton({ home = false }: { home?: boolean }) {
  * One news feed for every surface: the symbol tab on Stock Detail and the market
  * feed on the dashboard render the same cards with the same 5 → 10 behaviour.
  *
- * A single request per symbol delivers the whole feed (the provider page is
- * {@link NEWS_MAX_COUNT}), so "ดูเพิ่มเติม"/"แสดงน้อยลง" only changes how many of
+ * A single request delivers the whole feed, so "ดูเพิ่มเติม"/"แสดงน้อยลง" only changes how many of
  * the already-loaded articles are shown — expanding never touches the network.
  */
 export function NewsFeed({
@@ -149,9 +122,8 @@ export function NewsFeed({
    */
   withScopeFilter?: boolean;
   /**
-   * The Home block: the market summary above whatever feed this is (scoped or
-   * not), only stories from the last 48 hours, holdings first in the summary,
-   * and flat rows instead of bordered cards. Off everywhere else.
+   * The Home block: stories from the last two weeks, holdings first, in flat
+   * rows instead of bordered cards. Off everywhere else.
    */
   home?: boolean;
 }) {
@@ -181,8 +153,7 @@ export function NewsFeed({
   */
   /*
     The age cut is taken against the time the feed arrived, not the render
-    clock, so a re-render can never change which stories are listed. The list
-    reaches back two weeks; only the summary is held to 48 hours.
+    clock, so a re-render can never change which stories are listed.
   */
   const items = useMemo(() => {
     if (feed.key !== feedKey) return EMPTY_ARTICLES;
@@ -246,10 +217,7 @@ export function NewsFeed({
         // out of order.
         setFeed({
           key: feedKey,
-          articles: selectLatestNews(
-            result.data.articles,
-            marketWide ? MARKET_WIDE_NEWS_LIMIT : NEWS_MAX_COUNT,
-          ),
+          articles: selectLatestNews(result.data.articles, withScopeFilter ? SCOPED_FEED_LIMIT : NEWS_MAX_COUNT),
           loadedAt: Date.now(),
         });
         setTimestamp(result.meta.asOf ?? result.meta.timestamp);
@@ -270,9 +238,15 @@ export function NewsFeed({
     watchlistSymbols,
     industryNames,
     marketWide,
+    withScopeFilter,
   ]);
 
   useEffect(() => { if (ready && visible && isOnline) queueMicrotask(() => void fetchPage()); }, [ready, visible, isOnline, fetchPage]);
+  useEffect(() => {
+    if (!ready || !visible || !isOnline) return;
+    const timer = window.setInterval(() => void fetchPage(true), NEWS_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [ready, visible, isOnline, fetchPage]);
   useEffect(() => { if (!retryAt || !visible) return; const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, [visible, retryAt]);
 
   const cooldown = Math.max(0, Math.ceil((retryAt - now) / 1000));
@@ -293,43 +267,16 @@ export function NewsFeed({
       : items),
     [withScopeFilter, items, scope, scopeContext],
   );
-  const fetchedSummary = useMarketNewsSummary((marketWide || home) && ready && visible && isOnline);
   /*
-    On Home a cached summary may outlive its stories; points whose story is
-    older than 48 hours are dropped, and with none left there is no card.
-  */
-  const marketSummary = useMemo(() => {
-    if (!fetchedSummary || !home || !feed.loadedAt) return fetchedSummary;
-    const summary = fetchedSummary.summary;
-    const recentUrls = new Set(
-      withinNewsWindow(summary.sources, new Date(feed.loadedAt)).map((source) => source.url),
-    );
-    const points = summary.points.filter((point) => recentUrls.has(summary.sources[point.sourceIndex]?.url ?? ''));
-    if (points.length === 0) return null;
-    return { ...fetchedSummary, summary: { ...summary, points } };
-  }, [fetchedSummary, home, feed.loadedAt]);
-  /*
-   * NOTHING TWICE. When the summary card is up, its numbered references already
-   * list the stories it was written from, with their outlet and time and a link
-   * to the original — so those stories are not drawn again as cards under it.
-   * What is left below is only what the summary did not cite.
-   */
-  const citedUrls = state === 'ready' && marketSummary
-    ? new Set(marketSummary.summary.sources.map((source) => source.url))
-    : null;
-  /*
-    Cited stories come out BEFORE the list is counted, so Home always has its
-    five (then ten) rows when the feed holds that many, rather than five minus
-    whatever the summary happened to cite. On Home, stories about the reader's
-    holdings move to the top first, so they are among the five shown.
+    On Home, stories about the reader's holdings move to the top first, so they
+    are among the five shown.
   */
   const pool = withScopeFilter ? scopedItems : items;
-  const uncited = citedUrls ? pool.filter((article) => !citedUrls.has(article.url)) : pool;
   const ordered = home
-    ? [...uncited].sort((left, right) =>
+    ? [...pool].sort((left, right) =>
       Number(right.symbols.some((symbol) => portfolioSymbols.includes(symbol)))
       - Number(left.symbols.some((symbol) => portfolioSymbols.includes(symbol))))
-    : uncited;
+    : pool;
   const shownCount = home
     ? Math.min(ordered.length, expanded ? HOME_NEWS_MAX_COUNT : HOME_NEWS_PREVIEW_COUNT)
     : withScopeFilter
@@ -358,7 +305,7 @@ export function NewsFeed({
   } else if (state === 'empty' && home) {
     content = (
       <p className="home-card p-4 text-center text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]" data-testid="news-home-empty">
-        {`ยังไม่มีข่าวใหม่ใน ${MARKET_NEWS_MAX_AGE_HOURS} ชั่วโมง`}
+        ยังไม่มีข่าว
       </p>
     );
   } else if (state === 'empty') {
@@ -392,18 +339,7 @@ export function NewsFeed({
         <ul className="divide-y divide-[var(--hairline)]">
           {listedItems.map((article, index) => (
             <li key={article.id}>
-              <a
-                href={article.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="-mx-2 flex gap-3 rounded-[var(--radius-control)] px-2 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--focus-ring)]"
-              >
-                <NewsThumbnail imageUrl={article.imageUrl} saveData={saveData} priority={index === 0} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="line-clamp-3 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">{article.title}</span>
-                  <span className="home-caption mt-1">{article.source} · {formatBangkokDateTime(article.publishedAt)}</span>
-                </span>
-              </a>
+              <NewsStoryRow article={article} saveData={saveData} priority={index === 0} variant="home" />
             </li>
           ))}
         </ul>
@@ -424,27 +360,7 @@ export function NewsFeed({
       <div className="space-y-3">
         {timestamp && <p className="text-right text-[10px] text-slate-500">อัปเดต {formatBangkokDateTime(timestamp)}</p>}
         {listedItems.map((article, index) => (
-          <a
-            key={article.id}
-            href={article.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex gap-3 rounded-xl border border-slate-800 bg-[#151B28] p-3 transition-colors hover:border-slate-700"
-          >
-            <NewsThumbnail imageUrl={article.imageUrl} saveData={saveData} priority={index === 0} />
-            <div className="flex min-w-0 flex-1 flex-col justify-between">
-              <h3 className="line-clamp-3 text-sm font-semibold leading-snug text-slate-100 sm:line-clamp-2">{article.title}</h3>
-              <p className="mt-2 truncate text-xs text-slate-500">{article.source} · {formatBangkokDateTime(article.publishedAt)}</p>
-              {(article.symbols.length > 0 || (article.industries?.length ?? 0) > 0) && (
-                <span className="mt-1 flex flex-wrap gap-1">
-                  {[...article.symbols, ...(article.industries ?? [])].slice(0, 3).map((tag) => (
-                    <span key={tag} className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">{tag}</span>
-                  ))}
-                </span>
-              )}
-              {saveData && <span className="mt-1 inline-block text-[10px] text-amber-300">Data Saver</span>}
-            </div>
-          </a>
+          <NewsStoryRow key={article.id} article={article} saveData={saveData} priority={index === 0} variant="card" showTags />
         ))}
         {canExpand && (
           <button
@@ -459,25 +375,6 @@ export function NewsFeed({
       </div>
     );
   }
-  /*
-   * Above the articles, and only beside them: the card summarises this feed, so
-   * showing it over a skeleton, an error or an empty block would leave a reader
-   * with three Thai bullets and nothing to check them against. The articles
-   * themselves are untouched — no cited/others split like the Stock Detail tab,
-   * because five stories is already a short enough list to read straight down.
-   */
-  const card = state === 'ready' && marketSummary
-    ? (
-      <NewsSummaryCard
-        summary={marketSummary.summary}
-        stale={marketSummary.stale}
-        title="สรุปภาพรวมข่าว"
-        variant={home ? 'home' : 'default'}
-        holdingSymbols={home ? portfolioSymbols : undefined}
-      />
-    )
-    : null;
-
   /*
    * THE TABS, ABOVE EVERYTHING THE FEED DRAWS.
    *
@@ -526,9 +423,8 @@ export function NewsFeed({
     : null;
 
   return (
-    <div ref={root} className={card || tabs ? (home ? 'space-y-3' : 'space-y-4') : undefined}>
+    <div ref={root} className={tabs ? (home ? 'space-y-3' : 'space-y-4') : undefined}>
       {tabs}
-      {card}
       {content}
     </div>
   );

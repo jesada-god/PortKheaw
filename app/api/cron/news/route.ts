@@ -1,0 +1,41 @@
+import { timingSafeEqual } from 'node:crypto';
+import { NextResponse, type NextRequest } from 'next/server';
+import { serverEnv } from '@/src/config/env/server';
+import { newsIngestEnabled } from '@/src/config/features';
+import { runNewsIngest } from '@/src/lib/news/ingest/run';
+import { createGeminiNewsCall, newsSummaryModel } from '@/src/lib/news/ingest/summarize';
+import { getNewsProvider } from '@/src/lib/news/provider';
+import { NEWSAPI_DAILY_LIMIT } from '@/src/lib/news/providers/newsapi';
+import { getNewsStore } from '@/src/lib/news/store';
+
+export const runtime = 'nodejs';
+export const maxDuration = 60;
+
+/**
+ * THE NEWS TICK: the only place that calls the news provider or asks Gemini
+ * about news. Scheduled from Supabase pg_cron by `start_news_ingest_cron()` in
+ * `202612240004_news_ingest_cron.sql`, never from `vercel.json`.
+ */
+function authorized(request: NextRequest): boolean {
+  const expected = serverEnv.CRON_SECRET;
+  const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '');
+  if (!expected || !supplied) return false;
+  const left = Buffer.from(expected); const right = Buffer.from(supplied);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+export async function GET(request: NextRequest) {
+  if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!newsIngestEnabled()) return NextResponse.json({ data: { status: 'disabled' } });
+  const store = getNewsStore();
+  if (!store) return NextResponse.json({ error: 'News ingest is not configured' }, { status: 503 });
+  const model = newsSummaryModel();
+  const report = await runNewsIngest({
+    store,
+    getProvider: () => getNewsProvider(async () => await store.reserveQuota('newsapi', NEWSAPI_DAILY_LIMIT, 1) === 1),
+    callModel: serverEnv.GEMINI_API_KEY ? createGeminiNewsCall(serverEnv.GEMINI_API_KEY, model) : null,
+    model,
+    dailyLimit: serverEnv.GEMINI_NEWS_DAILY_LIMIT,
+  });
+  return NextResponse.json({ data: { status: 'ran', ...report } });
+}

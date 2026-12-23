@@ -3,7 +3,6 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewsArticle } from '@/src/lib/news/types';
-import type { NewsSummary } from '@/src/lib/news/summary-types';
 import { NewsFeed } from './NewsFeed';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -16,11 +15,8 @@ function article(id: string, hours: number, symbols: string[] = []): NewsArticle
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
-function mockFetch(articles: NewsArticle[], summary: { summary: NewsSummary; stale: boolean } | null = null) {
-  fetchMock = vi.fn(async (url: string) => {
-    if (url.startsWith('/api/news/market-summary')) {
-      return new Response(JSON.stringify({ summary, error: null, asOf: null }), { status: 200 });
-    }
+function mockFetch(articles: NewsArticle[]) {
+  fetchMock = vi.fn(async () => {
     return new Response(JSON.stringify({
       data: { articles, nextCursor: null },
       error: null,
@@ -60,18 +56,6 @@ afterEach(async () => {
 const titlesIn = (scope: ParentNode) =>
   [...scope.querySelectorAll('[data-testid="news-home-list"] li a')].map((link) => link.textContent ?? '');
 
-function summaryCiting(urls: string[], hours = 3): { summary: NewsSummary; stale: boolean } {
-  return {
-    stale: false,
-    summary: {
-      overview: 'Fed คงดอกเบี้ย',
-      points: urls.map((_, index) => ({ text: `ข้อ ${index + 1}`, sourceIndex: index })),
-      sources: urls.map((url, index) => ({ title: `S${index}`, source: 'Wire', url, publishedAt: hoursAgo(hours) })),
-      generatedAt: hoursAgo(2),
-    },
-  };
-}
-
 describe('the Home news feed', () => {
   it('lists the last two weeks, holdings first, and nothing older', async () => {
     mockFetch([article('market', 1), article('holding', 5, ['ASTS']), article('older', 60), article('ancient', 24 * 15)]);
@@ -94,20 +78,6 @@ describe('the Home news feed', () => {
     expect(more.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('takes the stories the summary cites out before counting the five', async () => {
-    const articles = Array.from({ length: 12 }, (_, index) => article(`s${index}`, index + 1));
-    mockFetch(articles, summaryCiting([articles[0]!.url, articles[1]!.url]));
-    await mount(<NewsFeed home marketWide />);
-    expect(container.querySelector('[data-testid="news-ai-summary"]')).not.toBeNull();
-    const titles = titlesIn(container);
-    expect(titles).toHaveLength(5);
-    expect(titles.join(' ')).not.toContain('Headline s0');
-    expect(titles.join(' ')).not.toContain('Headline s1');
-    const more = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('ดูเพิ่มเติม'))!;
-    await act(async () => { more.click(); });
-    expect(titlesIn(container)).toHaveLength(10);
-  });
-
   it('says there is nothing new in 48 hours, over the older stories', async () => {
     mockFetch([article('old', 60), article('older', 90)]);
     await mount(<NewsFeed home marketWide />);
@@ -118,18 +88,28 @@ describe('the Home news feed', () => {
   it('shows the empty state when two weeks have nothing', async () => {
     mockFetch([article('ancient', 24 * 15)]);
     await mount(<NewsFeed home marketWide />);
-    expect(container.querySelector('[data-testid="news-home-empty"]')?.textContent).toBe('ยังไม่มีข่าวใหม่ใน 48 ชั่วโมง');
+    expect(container.querySelector('[data-testid="news-home-empty"]')?.textContent).toBe('ยังไม่มีข่าว');
   });
 
-  it('shows the market summary over a personal feed too, and drops one built only from stale stories', async () => {
-    mockFetch([article('market', 1)], summaryCiting(['https://publisher.com/a', 'https://publisher.com/b']));
-    await mount(<NewsFeed home withScopeFilter portfolioSymbols={['ASTS']} watchlistSymbols={[]} />);
-    expect(container.querySelector('[data-testid="news-ai-summary"]')?.getAttribute('data-variant')).toBe('home');
-    await act(async () => { root.unmount(); });
-    container.remove();
-
-    mockFetch([article('market', 1)], summaryCiting(['https://publisher.com/a', 'https://publisher.com/b'], 72));
+  it('says there is no news when the database is empty', async () => {
+    mockFetch([]);
     await mount(<NewsFeed home marketWide />);
-    expect(container.querySelector('[data-testid="news-ai-summary"]')).toBeNull();
+    expect(container.querySelector('[data-testid="news-home-empty"]')?.textContent).toBe('ยังไม่มีข่าว');
+  });
+
+  it('sends a summarised story to its page, and any other to the publisher', async () => {
+    mockFetch([
+      { ...article('done', 1), titleTh: 'พาดหัวไทย', oneLiner: 'ใจความเดียว', impact: 'mixed' },
+      article('waiting', 2),
+      { ...article('nolink', 3), url: null },
+    ]);
+    await mount(<NewsFeed home marketWide />);
+    const items = [...container.querySelectorAll('[data-testid="news-home-list"] li')];
+    expect(items[0]!.querySelector('a')!.getAttribute('href')).toBe('/news/done');
+    expect(items[0]!.textContent).toContain('พาดหัวไทยใจความเดียวผลกระทบ: ผสมWire');
+    expect(items[1]!.querySelector('a')!.getAttribute('href')).toBe('https://publisher.com/waiting');
+    expect(items[1]!.textContent).toContain('Headline waiting');
+    expect(items[2]!.querySelector('a')).toBeNull();
+    expect(items[2]!.textContent).toContain('Headline nolink');
   });
 });

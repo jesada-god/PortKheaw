@@ -1,166 +1,98 @@
 // @vitest-environment jsdom
 
-/**
- * Behaviour contract for the Stock Detail News tab, exercised through the real
- * component: the AI card is labelled as AI at its own heading, every bullet
- * carries a numbered link to the one article it came from, the articles under it
- * are the cited ones — not the first three — and with no summary the card is
- * absent rather than empty.
- */
+/** Behaviour contract for the Stock Detail News tab, exercised through the real component. */
 
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewsArticle } from '@/src/lib/news/types';
-import type { NewsSummary } from '@/src/lib/news/summary-types';
+import { NEWS_REFRESH_MS } from './news-policy';
 import { NewsTab } from './NewsTab';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function buildArticles(count: number): NewsArticle[] {
   return Array.from({ length: count }, (_, index) => ({
-    id: `article-${index}`,
-    title: `Headline ${index}`,
-    source: 'Example Wire',
+    id: `article-${index}`, title: `Headline ${index}`, source: 'Example Wire',
     publishedAt: new Date(Date.UTC(2026, 7, 23, 12 - index)).toISOString(),
-    url: `https://publisher.com/story-${index}`,
-    imageUrl: null,
-    summary: null,
-    symbols: [],
+    url: `https://publisher.com/story-${index}`, imageUrl: null, symbols: [],
+    ...(index === 0 ? { titleTh: 'พาดหัวไทย', oneLiner: 'ใจความเดียว', impact: 'positive' as const } : {}),
   }));
-}
-
-function summaryCiting(articles: readonly NewsArticle[]): NewsSummary {
-  return {
-    overview: 'ตลาดกำลังโฟกัสผลประกอบการไตรมาสล่าสุด',
-    points: articles.map((_, index) => ({ text: `ประเด็นที่ ${index}`, sourceIndex: index })),
-    sources: articles.map((item) => ({
-      title: item.title,
-      source: item.source,
-      url: item.url,
-      publishedAt: item.publishedAt,
-    })),
-    generatedAt: '2026-08-23T09:00:00.000Z',
-  };
 }
 
 let fetchMock: ReturnType<typeof vi.fn>;
-
 function mockFetch(payload: unknown) {
-  fetchMock = vi.fn(async () => new Response(JSON.stringify(payload), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  }));
+  fetchMock = vi.fn(async () => new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } }));
   vi.stubGlobal('fetch', fetchMock);
 }
 
 let container: HTMLDivElement;
 let root: Root;
-
-async function mount(element: React.ReactElement) {
+const onToggleWatch = vi.fn();
+async function mount(watched = false) {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => { root.render(element); });
+  await act(async () => { root.render(<NewsTab symbol="AAA" watched={watched} onToggleWatch={onToggleWatch} />); });
   // Mount, then the deferred fetch, then the payload.
-  await act(async () => { await Promise.resolve(); });
-  await act(async () => { await Promise.resolve(); });
+  for (let flush = 0; flush < 3; flush += 1) await act(async () => { await Promise.resolve(); });
 }
+const links = () => [...container.querySelectorAll('a')];
+const button = (label: string) => [...container.querySelectorAll('button')].find((element) => element.textContent?.includes(label));
 
-const card = () => container.querySelector('[data-testid="news-ai-summary"]');
-const articleCards = () => [...container.querySelectorAll('a[target="_blank"]')]
-  .filter((element) => element.closest('[data-testid="news-ai-summary"]') === null);
-const button = (label: string) => [...container.querySelectorAll('button')]
-  .find((element) => element.textContent?.includes(label));
-
-async function click(element: Element) {
-  await act(async () => {
-    element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-  });
-}
-
-beforeEach(() => {
-  vi.unstubAllGlobals();
-});
-
+beforeEach(() => { onToggleWatch.mockReset(); });
 afterEach(async () => {
   await act(async () => { root.unmount(); });
   container.remove();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
 });
 
 describe('NewsTab', () => {
-  it('names the card as AI-written at its heading and cites one article per bullet', async () => {
-    const news = buildArticles(6);
-    const summary = summaryCiting(news.slice(0, 3));
-    mockFetch({ symbol: 'AAA', summary: { summary, stale: false }, news, error: null });
-
-    await mount(<NewsTab symbol="AAA" />);
-
-    const heading = card();
-    expect(heading).not.toBeNull();
-    expect(heading?.textContent).toContain('สรุปข่าวล่าสุด');
-    expect(heading?.textContent).toContain('AI สรุปจาก 3 ข่าวล่าสุด');
-    expect(heading?.textContent).toContain('ตลาดกำลังโฟกัสผลประกอบการไตรมาสล่าสุด');
-    expect(heading?.textContent).toContain('ไม่ใช่คำแนะนำการลงทุน');
-
-    const citations = [...(heading?.querySelectorAll('sup a') ?? [])];
-    expect(citations.map((element) => element.textContent)).toEqual(['[1]', '[2]', '[3]']);
-    expect(citations.map((element) => element.getAttribute('href'))).toEqual([
-      'https://publisher.com/story-0',
-      'https://publisher.com/story-1',
-      'https://publisher.com/story-2',
-    ]);
+  it('shows five stories, then ten, without asking again', async () => {
+    mockFetch({ symbol: 'AAA', news: buildArticles(10), error: null });
+    await mount();
+    expect(links()).toHaveLength(5);
+    await act(async () => { button('ดูเพิ่มเติม')!.click(); });
+    expect(links()).toHaveLength(10);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('lists the cited articles, not the first three, when the feed has moved on', async () => {
-    const news = buildArticles(6);
-    // Cached summary cites stories 1-3; story 0 arrived after it was generated.
-    const summary = summaryCiting(news.slice(1, 4));
-    mockFetch({ symbol: 'AAA', summary: { summary, stale: false }, news, error: null });
-
-    await mount(<NewsTab symbol="AAA" />);
-
-    expect(container.textContent).toContain('ข่าวต้นฉบับ');
-    const titles = articleCards().map((element) => element.textContent);
-    expect(titles).toHaveLength(3);
-    expect(titles[0]).toContain('Headline 1');
-    expect(titles[2]).toContain('Headline 3');
-
-    // Story 0 and the two below the cited ones sit in the collapsed group.
-    const expand = button('ข่าวอื่น ๆ (3)');
-    expect(expand).toBeDefined();
-    expect(container.textContent).not.toContain('Headline 5');
-
-    await click(expand!);
-    expect(articleCards()).toHaveLength(6);
-    expect(container.textContent).toContain('Headline 5');
+  it('opens a summarised story here and any other at the publisher', async () => {
+    mockFetch({ symbol: 'AAA', news: buildArticles(2), error: null });
+    await mount();
+    expect(links().map((link) => link.getAttribute('href'))).toEqual(['/news/article-0', 'https://publisher.com/story-1']);
+    expect(links()[0]!.textContent).toContain('พาดหัวไทยใจความเดียวผลกระทบ: บวก');
   });
 
-  it('hides the card entirely and shows only the feed when there is no summary', async () => {
-    const news = buildArticles(6);
-    mockFetch({ symbol: 'AAA', summary: null, news, error: null });
+  it('offers the Watchlist when the ticker has no stories', async () => {
+    mockFetch({ symbol: 'AAA', news: [], error: null });
+    await mount();
+    expect(container.textContent).toContain('ยังไม่มีข่าวของหุ้นนี้');
+    await act(async () => { button('เพิ่มใน Watchlist')!.click(); });
+    expect(onToggleWatch).toHaveBeenCalledTimes(1);
+  });
 
-    await mount(<NewsTab symbol="AAA" />);
+  it('says so when it is already followed', async () => {
+    mockFetch({ symbol: 'AAA', news: [], error: null });
+    await mount(true);
+    expect(button('อยู่ใน Watchlist แล้ว')!.getAttribute('aria-pressed')).toBe('true');
+  });
 
-    expect(card()).toBeNull();
-    expect(container.textContent).not.toContain('AI สรุปจาก');
-    expect(container.textContent).toContain('ข่าวล่าสุด');
-    expect(articleCards()).toHaveLength(5);
+  it('reads again every five minutes', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    mockFetch({ symbol: 'AAA', news: buildArticles(1), error: null });
+    await mount();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { vi.advanceTimersByTime(NEWS_REFRESH_MS); });
+    expect(NEWS_REFRESH_MS).toBe(300_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('reports a news failure with a retry instead of an empty tab', async () => {
-    mockFetch({
-      symbol: 'AAA',
-      summary: null,
-      news: [],
-      error: { code: 'NEWS_PROVIDER_RATE_LIMITED', message: 'limited', retryable: true },
-    });
-
-    await mount(<NewsTab symbol="AAA" />);
-
-    expect(container.textContent).toContain('จำกัดจำนวนคำขอ');
+    mockFetch({ symbol: 'AAA', news: [], error: { code: 'NEWS_UNAVAILABLE', message: 'x', retryable: true } });
+    await mount();
     expect(button('ลองใหม่')).toBeDefined();
+    expect(container.textContent).not.toContain('ยังไม่มีข่าวของหุ้นนี้');
   });
 });

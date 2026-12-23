@@ -100,7 +100,15 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-None. Every file in `supabase/migrations/` is applied to production.
+1. `202612240003_news_articles.sql`
+2. `202612240004_news_ingest_cron.sql`
+
+Both belong to the news job; apply them in this order and see
+[news-ingest.md](news-ingest.md). Neither changes an existing table, and the
+second schedules nothing until `start_news_ingest_cron()` is run.
+
+`202612240001` and `202612240002` carry no status header, so this list says
+nothing about them. Confirm both on production before applying these two.
 
 ### How the last seven got there (2026-12-22)
 
