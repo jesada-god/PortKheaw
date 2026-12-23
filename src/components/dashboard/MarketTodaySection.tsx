@@ -1,8 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { useState } from 'react';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
 import { BoardSparkline, MOVE_TEXT } from '@/src/components/market/BoardCharts';
+import { RangePicker, YearPosition } from '@/src/components/market/RangeControls';
 import { stockDetailHref } from '@/src/lib/instruments/routes';
 import { BOARD_INSTRUMENTS, type BoardInstrument } from '@/src/lib/market-overview/board-catalog';
 import type { BoardItem, BoardRange, MarketBoard } from '@/src/lib/market-overview/board-types';
@@ -82,12 +84,15 @@ function MarketCard({ instrument, item, range, now }: {
         {meaning && <span className="block home-caption">{meaning}</span>}
         {item?.asOf && <span className="block whitespace-nowrap home-caption">{boardCardStatus(item, now)}</span>}
       </span>
+      {range === '1Y' && item && (
+        <YearPosition instrument={instrument} item={item} className="col-span-3 mx-1.5 mt-3 sm:order-last" />
+      )}
     </Link>
   );
 }
 
 export function MarketTodayStrip({ board }: { board: MarketBoard | null }) {
-  const range: BoardRange = '1D';
+  const [range, setRange] = useState<BoardRange>('1D');
   if (!board) {
     return (
       <p className="home-card p-4 text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]" data-testid="market-today-empty">
@@ -109,6 +114,13 @@ export function MarketTodayStrip({ board }: { board: MarketBoard | null }) {
       {lead?.asOf && (
         <p className="home-caption" data-testid="market-today-status">
           หุ้นสหรัฐฯ: {boardStatusLine(lead, board.generatedAt)}
+        </p>
+      )}
+      <div className="mt-3 max-w-md"><RangePicker value={range} onChange={setRange} /></div>
+      {/* The headline stays about today; this line says the numbers below are not. */}
+      {range !== '1D' && (
+        <p className="mt-2 home-caption" role="status" data-testid="market-range-note">
+          ตัวเลขและกราฟด้านล่างเทียบกับราคาปิดเมื่อ {RANGE_LABEL[range]}ก่อน ไม่ใช่ของวันนี้
         </p>
       )}
       <div

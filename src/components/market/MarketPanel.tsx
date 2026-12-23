@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { boardInstrumentByKey } from '@/src/lib/market-overview/board-catalog';
 import type { BoardItem, BoardRange } from '@/src/lib/market-overview/board-types';
 import {
@@ -7,6 +8,7 @@ import {
 } from '@/src/lib/market-overview/board-words';
 import { cn } from '@/src/utils/cn';
 import { BoardChart, MOVE_TEXT } from './BoardCharts';
+import { RangePicker, YearPosition } from './RangeControls';
 
 function LowHigh({ label, low, high, format, testId }: {
   label: string; low: number | null; high: number | null; format: (value: number) => string; testId: string;
@@ -33,7 +35,7 @@ export function MarketPanel({ item, now, showPrice = false }: {
   showPrice?: boolean;
 }) {
   const instrument = boardInstrumentByKey(item.key);
-  const range: BoardRange = '1D';
+  const [range, setRange] = useState<BoardRange>('1D');
   const series = item.series[range];
   const meaning = boardMeaning(instrument, series);
   const format = (value: number) => boardNumber(instrument, value);
@@ -54,10 +56,18 @@ export function MarketPanel({ item, now, showPrice = false }: {
         <p className="home-caption">
           {series ? boardBaseText(range, series) : item.price === null
             ? 'ดึงราคาไม่ได้ในตอนนี้ กรุณาลองใหม่อีกครั้ง'
-            : 'ยังไม่มีราคาปิดวันก่อนที่ยืนยันได้ จึงไม่แสดงเปอร์เซ็นต์'}
+            : range === '1D'
+              ? 'ยังไม่มีราคาปิดวันก่อนที่ยืนยันได้ จึงไม่แสดงเปอร์เซ็นต์'
+              : 'ยังไม่มีราคาย้อนหลังที่ยืนยันได้สำหรับช่วงนี้'}
         </p>
+        <div className="mt-3"><RangePicker value={range} onChange={setRange} /></div>
         {series && series.points.length > 1 && (
           <div className="mt-4"><BoardChart key={range} instrument={instrument} series={series} range={range} now={now} /></div>
+        )}
+        {instrument.clock === 'futures' && range === '1Y' && series && (
+          <p className="mt-3 home-caption">
+            กราฟ 1 ปีต่อราคาจากสัญญาหลายเดือนเข้าด้วยกัน ช่วงที่เปลี่ยนสัญญาราคาจึงอาจกระโดดเล็กน้อย
+          </p>
         )}
         <p className="mt-3 home-caption" data-testid="market-panel-status">{boardStatusLine(item, now)}</p>
       </section>
@@ -67,6 +77,7 @@ export function MarketPanel({ item, now, showPrice = false }: {
           <LowHigh label="ต่ำสุด – สูงสุดของวัน" low={item.dayLow} high={item.dayHigh} format={format} testId="market-panel-day" />
           <LowHigh label="ต่ำสุด – สูงสุดในรอบ 1 ปี" low={item.yearLow} high={item.yearHigh} format={format} testId="market-panel-year" />
         </dl>
+        <YearPosition instrument={instrument} item={item} className="mx-1.5 pb-4 pt-1" />
       </section>
 
       <section className="home-card min-w-0 p-4 sm:p-5">

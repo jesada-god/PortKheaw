@@ -111,6 +111,30 @@ describe('the market cards', () => {
   });
 });
 
+describe('choosing a range', () => {
+  const pick = (range: string) => act(() => { (byId(`market-range-${range}`) as HTMLButtonElement).click(); });
+
+  it('moves the number, the line and the note together, and leaves the headline on today', () => {
+    const board = testBoard();
+    render({ ...board, headline: buildHeadline(board) });
+    const headline = byId('market-today-sentence')!.textContent;
+    expect(byId('market-range-note')).toBeNull();
+    pick('1M');
+    expect(byId('market-change-SPX')!.textContent).toBe('-2.91%');
+    expect(byId('market-change-SPX')!.getAttribute('data-move')).toBe('down');
+    expect(byId('market-spark-SPX')!.querySelector('polyline')!.getAttribute('stroke')).toBe('var(--negative)');
+    expect(byId('market-range-note')!.textContent).toContain('1 เดือนก่อน ไม่ใช่ของวันนี้');
+    expect(byId('market-today-sentence')!.textContent).toBe(headline);
+  });
+
+  it('shows where the price sits in the year only on the one-year range', () => {
+    render();
+    expect(byId('market-year-SPX')).toBeNull();
+    pick('1Y');
+    expect(byId('market-year-SPX')!.textContent).toContain('ต่ำสุด 5,888.21');
+  });
+});
+
 describe('the headline', () => {
   it('is drawn when the board carries one, and absent when the flag is off', () => {
     const board = testBoard();

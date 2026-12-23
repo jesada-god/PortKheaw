@@ -10,7 +10,7 @@ export const NO_DATA = 'ยังไม่มีข้อมูล';
 export const FLAT_YIELD_POINTS = 0.01;
 
 export const RANGE_LABEL: Readonly<Record<BoardRange, string>> = {
-  '1D': 'วันนี้', '1W': '1 สัปดาห์', '1M': '1 เดือน', '1Y': '1 ปี',
+  '1D': '1 วัน', '1W': '1 สัปดาห์', '1M': '1 เดือน', '1Y': '1 ปี',
 };
 
 /**
