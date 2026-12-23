@@ -43,10 +43,6 @@ export async function GET(request: NextRequest, context: { params: Promise<{ sym
     },
   );
   response.headers.set('Cache-Control', 'private, no-store');
-  response.headers.set(
-    'X-Market-Data-Provenance',
-    observed.diagnostics?.provider ?? 'market-data-gateway',
-  );
   // Provider diagnostics are for debugging; a public route does not tell the internet how its upstreams fail.
   if (process.env.NODE_ENV !== 'production') {
     response.headers.set('X-Market-Quote-Provider', observed.diagnostics?.provider ?? 'unavailable');

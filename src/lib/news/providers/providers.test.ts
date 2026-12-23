@@ -45,6 +45,12 @@ describe('Alpaca News', () => {
     expect(articles[1]).toMatchObject({ url: null, imageUrl: null, content: 'A short summary.', excerpt: true });
   });
 
+  it('names the publisher, never the service, when a story has no source', async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => page([alpacaItem({ source: '' }), alpacaItem({ id: 2, source: null, url: null })]));
+    const { articles } = await alpaca(fetcher).fetchSymbolNews(['AAPL'], options);
+    expect(articles.map((article) => article.source)).toEqual(['benzinga.com', 'ไม่ระบุสำนักข่าว']);
+  });
+
   it('follows page tokens and stops at five pages, saying so', async () => {
     let served = 0;
     const two = vi.fn<typeof fetch>(async () => { served += 1; return page([alpacaItem({ id: served })], served < 2 ? 'next' : null); });

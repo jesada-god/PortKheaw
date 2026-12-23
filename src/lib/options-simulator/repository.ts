@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database, Json } from '@/src/types/database';
 import type { SimulationWorkspace } from './types';
@@ -11,8 +12,10 @@ function asJson(value: unknown): Json { return value as Json; }
 
 function mapRow(row: Row): SavedSimulation {
   const inputs = row.inputs_json as unknown as Pick<SimulationWorkspace, 'exchange' | 'underlyingPrice' | 'stockQuantity' | 'cashPosition' | 'entryDate' | 'valuationDate' | 'legs' | 'scenarios'>;
-  return {
-    id: row.id, name: row.name, description: row.description, symbol: row.symbol, companyName: row.company_name,
+  return hideDataSources({
+    id: row.id, name: row.name,
+    // Simulations saved before the supplier was hidden carry it in this sentence.
+    description: row.description?.replace(/^Imported from .+? at /, 'Imported at ') ?? row.description, symbol: row.symbol, companyName: row.company_name,
     currency: row.currency, simulationType: row.simulation_type, strategyType: row.strategy_type,
     exchange: inputs.exchange, underlyingPrice: inputs.underlyingPrice, stockQuantity: inputs.stockQuantity, cashPosition: inputs.cashPosition,
     entryDate: inputs.entryDate, valuationDate: inputs.valuationDate, legs: inputs.legs, scenarios: inputs.scenarios,
@@ -20,7 +23,7 @@ function mapRow(row: Row): SavedSimulation {
     dataTimestamp: row.source_timestamp, dataStatus: row.data_status,
     resultSnapshot: row.results_summary_json as unknown as SimulationWorkspace['resultSnapshot'], methodologyVersion: 'options-simulator-v1',
     createdAt: row.created_at, updatedAt: row.updated_at, version: row.version,
-  };
+  });
 }
 
 function toWrite(workspace: SimulationWorkspace) {

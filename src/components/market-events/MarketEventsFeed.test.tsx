@@ -212,12 +212,12 @@ describe('the market events feed', () => {
     expect(container.querySelector('[data-testid="market-events-et-cpi"]')).toBeNull();
   });
 
-  it('names the publishing agency on every row', () => {
+  it('does not print the publishing agency: only news names its source', () => {
     render('2026-12-10T04:00:00.000Z');
     expect(container.querySelector('[data-testid="market-events-item-fomc"]')?.textContent)
-      .toContain('FED');
+      .not.toContain('FED');
     expect(container.querySelector('[data-testid="market-events-item-claims"]')?.textContent)
-      .toContain('DOL');
+      .not.toContain('DOL');
   });
 
   /*

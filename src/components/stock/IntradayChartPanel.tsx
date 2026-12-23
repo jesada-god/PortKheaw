@@ -309,7 +309,7 @@ export function MarketCandleChartPanel(props: Props) {
       prices={displayPrices}
       datasetKey={requestKey}
       currentPrice={currentPrice}
-      priceProvenance={provenance ? `${provenance.provider ?? 'provider'} · ${provenance.status}` : null}
+      priceProvenance={provenance ? provenance.status : null}
       priceAdjustment={priceAdjustment}
       currency={result.currency === 'USD' || result.currency == null ? '$' : `${result.currency} `}
       pricePrecision={result.pricePrecision ?? 2}

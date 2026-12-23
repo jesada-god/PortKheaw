@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { createClient } from '@/src/lib/supabase/server';
 import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
@@ -514,7 +515,7 @@ export default async function Home() {
   return (
     <DashboardClient
       onboarding={onboarding}
-      data={{
+      data={hideDataSources({
         generatedAt,
         serviceStatus,
         portfolio: portfolioOverview,
@@ -580,7 +581,7 @@ export default async function Home() {
         alertCountBySymbol,
         newsDefaultScope: newsFilterEnabled() ? 'portfolio' : undefined,
         limitations,
-      }}
+      })}
     />
   );
 }

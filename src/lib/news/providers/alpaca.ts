@@ -44,6 +44,9 @@ const responseSchema = z.object({
   next_page_token: z.string().nullish(),
 });
 
+/** Readers are told who published a story, never which service delivered it. */
+const publisherOf = (url: string | null) => url ? new URL(url).hostname.replace(/^www\./, '') : 'ไม่ระบุสำนักข่าว';
+
 function toArticle(raw: unknown): ProviderArticle | null {
   const parsed = articleSchema.safeParse(raw);
   if (!parsed.success) return null;
@@ -52,14 +55,15 @@ function toArticle(raw: unknown): ProviderArticle | null {
   const published = new Date(item.created_at);
   const updated = new Date(item.updated_at);
   if (!title || Number.isNaN(published.valueOf()) || Number.isNaN(updated.valueOf())) return null;
+  const url = safeExternalUrl(item.url);
   const body = htmlToText(item.content ?? '');
   const images = item.images ?? [];
   const image = images.find((entry) => entry.size === 'small') ?? images.find((entry) => entry.size === 'large') ?? images[0];
   return {
     provider: 'alpaca',
     providerId: item.id,
-    url: safeExternalUrl(item.url),
-    source: item.source?.trim() || 'Alpaca',
+    url,
+    source: item.source?.trim() || publisherOf(url),
     title,
     content: body || htmlToText(item.summary ?? ''),
     imageUrl: safeExternalUrl(image?.url),

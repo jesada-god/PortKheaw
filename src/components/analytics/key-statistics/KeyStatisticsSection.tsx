@@ -212,12 +212,12 @@ export function KeyStatisticsSection({ symbol }: { symbol: string }) {
             )}
 
             {/*
-              Where the numbers came from, said once for the section rather than
+              How old the numbers are, said once for the section rather than
               once per figure. The old card repeated the provider, the freshness
               and the methodology inside every metric's own disclosure.
             */}
             <p className="mt-4 break-words text-xs leading-5 text-[var(--text-muted)]">
-              ที่มา {data.source} · {formatMarketDataAsOf(data.latestDataAt ?? data.asOf)}
+              ข้อมูล ณ {formatMarketDataAsOf(data.latestDataAt ?? data.asOf)}
             </p>
           </>
         )}

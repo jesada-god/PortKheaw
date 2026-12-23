@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access';
 import { getFxRate } from '@/src/lib/market-data/fx/service';
@@ -24,7 +25,7 @@ export async function GET(request: NextRequest) {
     if (!result.quote) return NextResponse.json({ data: null, error: 'ไม่มีอัตราแลกเปลี่ยนจริงหรืออัตราที่บันทึกไว้' }, { status: 503 });
     const warning = result.quote.stale ? 'กำลังใช้อัตราแลกเปลี่ยนล่าสุดที่บันทึกไว้' : null;
     const envelope = fxApiEnvelopeSchema.parse({ data: { ...result.quote, warning } });
-    return NextResponse.json(envelope, {
+    return NextResponse.json(hideDataSources(envelope), {
       headers: { 'Cache-Control': 'private, max-age=60, stale-while-revalidate=840' },
     });
   } catch {

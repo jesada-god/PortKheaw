@@ -324,9 +324,8 @@ describe('Stock price header — current market session integrity', () => {
     expect(section).not.toContain('ราคาปิด intraday ล่าสุด');
     expect(primarySessionLine).not.toContain('exchange-calendar');
     expect(primarySessionLine).not.toContain('polygon');
-    // Extended provenance is intentionally compact and visible in its own row.
-    expect(container.querySelector('[data-testid="extended-hours-status"]')?.textContent)
-      .toContain('yahoo-finance-chart');
+    expect(container.querySelector('[data-testid="extended-hours-status"]')).not.toBeNull();
+    expect(section).not.toContain('yahoo');
     expect(section).not.toContain('CLOSED');
   });
 });

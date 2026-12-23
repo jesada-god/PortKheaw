@@ -2,6 +2,7 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
 import { fromZodError, MarketDataError } from '../errors';
+import { hideDataSources } from '../public-source';
 
 export interface GatewayEnvelope<T> {
   data: T | null;
@@ -23,10 +24,10 @@ export async function gatewayRouteResponse<T>(
   const timestamp = new Date().toISOString();
   try {
     const result = await operation();
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: result.data,
       meta: { provider: result.provider, timestamp, requestId, provenance: 'market-data-gateway' as const },
-    });
+    }));
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Request-Id', requestId);
     return response;
@@ -34,11 +35,11 @@ export async function gatewayRouteResponse<T>(
     const error = cause instanceof ZodError ? fromZodError(cause)
       : cause instanceof MarketDataError ? cause
         : new MarketDataError('internal-error', 'Unexpected market data gateway error');
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: null,
       error: error.toApiError(),
       meta: { provider: null, timestamp, requestId, provenance: 'market-data-gateway' as const },
-    }, { status: error.status });
+    }), { status: error.status });
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('X-Request-Id', requestId);
     if (error.retryAfterSeconds) response.headers.set('Retry-After', String(error.retryAfterSeconds));

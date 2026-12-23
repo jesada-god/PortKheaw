@@ -126,7 +126,7 @@ export function MarketEventRow({
           {item.titleTh}
         </span>
         <span className="mt-0.5 block text-[11px] leading-4 text-[var(--text-muted)]">
-          {item.source} · {item.referencePeriod}
+          {item.referencePeriod}
           {item.etNoteTh && (
             <>
               {' · '}

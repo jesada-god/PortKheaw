@@ -33,7 +33,6 @@ describe('Stock Detail unavailable UX', () => {
         symbol="RKLB"
         profile={null}
         freshness={unavailableFreshness}
-        provider={null}
         error={rateLimitedProfile}
         loading={false}
         retryAt={0}
@@ -59,7 +58,6 @@ describe('Stock Detail unavailable UX', () => {
         symbol="RKLB"
         profile={null}
         freshness={unavailableFreshness}
-        provider={null}
         error={null}
         loading={false}
         retryAt={0}
@@ -77,7 +75,6 @@ describe('Stock Detail unavailable UX', () => {
         symbol="RKLB"
         profile={null}
         freshness={unavailableFreshness}
-        provider={null}
         error={rateLimitedProfile}
         loading={false}
         retryAt={Date.now() + 30_000}
@@ -117,7 +114,6 @@ describe('Stock Detail unavailable UX', () => {
           cachedAt: '2026-07-19T08:30:00.000Z',
           maxAgeSeconds: 86_400,
         }}
-        provider="alpha-vantage"
         error={null}
         loading={false}
         retryAt={0}
@@ -127,11 +123,11 @@ describe('Stock Detail unavailable UX', () => {
     );
 
     expect(html).toContain('Rocket Lab provides launch services.');
-    // Freshness and as-of are the reader's business; the vendor is not. The raw
-    // provider id stays in the DOM as a debugging attribute only.
+    // Freshness and as-of are the reader's business; the vendor is not, and it
+    // is not in the markup either.
     expect(html).toContain('Stale');
     expect(html).not.toContain('Alpha Vantage');
-    expect(html).toContain('data-profile-provider="alpha-vantage"');
+    expect(html).not.toContain('data-profile-provider');
     expect(html).toContain('19 ก.ค. 2569 15:30');
     expect(html).not.toContain('Company profile is temporarily unavailable');
   });
@@ -162,7 +158,6 @@ describe('Stock Detail unavailable UX', () => {
           cachedAt: '2026-07-20T00:00:00.000Z',
           maxAgeSeconds: 86_400,
         }}
-        provider="financial-modeling-prep"
         fallbackUsed
         error={null}
         loading={false}
@@ -174,7 +169,7 @@ describe('Stock Detail unavailable UX', () => {
 
     expect(html).toContain('Rocket Lab provides launch services.');
     expect(html).toContain('Fallback source');
-    expect(html).toContain('financial-modeling-prep');
+    expect(html).not.toContain('data-profile-provider');
     expect(html).not.toContain('Company profile is temporarily unavailable');
   });
 

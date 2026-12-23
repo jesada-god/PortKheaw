@@ -186,7 +186,7 @@ export function OptionQuoteMeta({ position, timezone = 'Asia/Bangkok' }: { posit
   }
   if (position.quoteFreshness === 'missing') return <span className="mt-1 block text-[11px] text-[var(--warning)]">ไม่มีราคา · แสดง —</span>;
   return <span className={`mt-1 block text-[11px] ${position.quoteFreshness === 'stale' ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'}`}>
-    {position.quoteFreshness === 'stale' ? 'ราคาเก่า (Stale)' : position.quoteFreshness} · {position.quoteSource ?? 'ไม่ทราบแหล่ง'}
+    {position.quoteFreshness === 'stale' ? 'ราคาเก่า (Stale)' : position.quoteFreshness}
     {position.quoteAsOf ? ` · ${optionDisplayTime(position.quoteAsOf, timezone)}` : ''}
   </span>;
 }

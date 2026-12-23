@@ -151,7 +151,7 @@ export function NewsTab({
           className={`mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-slate-700 px-4 py-2 text-sm text-white disabled:opacity-50 ${FOCUS_RING}`}
         >
           <Star aria-hidden="true" size={16} fill={watched ? 'currentColor' : 'none'} />
-          {watched ? 'อยู่ใน Watchlist แล้ว' : 'เพิ่มใน Watchlist'}
+          {watched ? 'อยู่ในรายการติดตามแล้ว' : 'เพิ่มในรายการติดตาม'}
         </button>
       </div>
     );

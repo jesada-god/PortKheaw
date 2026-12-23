@@ -30,7 +30,8 @@ function safeSymbol(value: string | null): string | null {
 /**
  * Adds secret-free, production-readable Options diagnostics. The response body
  * remains untouched; headers make browser Network inspection sufficient to
- * distinguish a Nexora route limit from an upstream provider 429.
+ * distinguish a Nexora route limit from an upstream provider 429. The provider's
+ * name goes to the log only.
  */
 export function withOptionsRouteDiagnostics<T extends Response>(
   response: T,
@@ -40,9 +41,7 @@ export function withOptionsRouteDiagnostics<T extends Response>(
   const rateLimitSource = response.status !== 429
     ? 'none'
     : input.routeRateLimited ? 'nexora' : 'upstream';
-  const provider = response.ok
-    ? response.headers.get('x-market-data-provider') ?? input.providerHint ?? null
-    : input.routeRateLimited ? null : input.providerHint ?? null;
+  const provider = input.routeRateLimited ? null : input.providerHint ?? null;
   const cacheStatus = response.headers.get('x-market-data-cache-status')
     ?? (response.ok ? 'provider-or-fresh-cache' : 'none');
   // An entitlement refusal and a throttle are different faults with different
@@ -66,7 +65,6 @@ export function withOptionsRouteDiagnostics<T extends Response>(
   response.headers.set('X-Options-Cache-Status', cacheStatus);
   response.headers.set('X-Options-Single-Flight', 'enabled');
   response.headers.set('X-Options-Failure-Kind', failureKind);
-  if (provider) response.headers.set('X-Options-Provider', provider);
 
   console.info(JSON.stringify({
     event: 'options_request_diagnostic',

@@ -106,13 +106,13 @@ afterEach(() => {
 });
 
 describe('AnalystTargetSection', () => {
-  it('shows a compact Finnhub card and only useful target details', async () => {
+  it('shows a compact card and only useful target details', async () => {
     await render(finnhub);
     expect(container.textContent).toContain('Target Price');
     expect(container.textContent).toContain('$150.00');
     expect(container.textContent).toContain('Current $100.00');
     expect(container.textContent).toContain('+50.00%');
-    expect(container.textContent).toContain('Source: Finnhub');
+    expect(container.textContent).not.toMatch(/Source:|Finnhub/);
 
     const button = container.querySelector<HTMLButtonElement>(
       'button[aria-label="รายละเอียดราคาเป้าหมาย"]',
@@ -137,19 +137,19 @@ describe('AnalystTargetSection', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('shows Alpha target/current/difference/percent/source without invented or entitlement fields', async () => {
+  it('shows Alpha target/current/difference/percent without its source, and without invented or entitlement fields', async () => {
     await render(alpha);
     expect(container.textContent).toContain('$140.00');
     expect(container.textContent).toContain('Current $100.00');
     expect(container.textContent).toContain('+40.00%');
-    expect(container.textContent).toContain('Source: Alpha Vantage');
+    expect(container.textContent).not.toMatch(/Source:|Alpha Vantage/);
 
     const dialog = await openDetails();
     expect(dialog.textContent).toContain('$140.00');
     expect(dialog.textContent).toContain('$100.00');
     expect(dialog.textContent).toContain('+$40.00');
     expect(dialog.textContent).toContain('+40.00%');
-    expect(dialog.textContent).toContain('Alpha Vantage');
+    expect(dialog.textContent).not.toMatch(/แหล่งข้อมูล|Alpha Vantage/);
     expect(dialog.textContent).not.toMatch(/Median Target|Low–High|Analyst Count/);
     expect(dialog.textContent).not.toMatch(/Finnhub|API plan|not-entitled|403|429|provider error/i);
   });

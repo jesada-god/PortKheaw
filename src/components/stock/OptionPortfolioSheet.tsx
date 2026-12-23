@@ -202,7 +202,7 @@ export function OptionPortfolioSheet({ quote, onClose }: {
           <QuoteMetric label="Delta / Gamma" value={`${number(effectiveQuote.delta)} / ${number(effectiveQuote.gamma)}`} />
           <QuoteMetric label="Theta / Vega / Rho" value={`${number(effectiveQuote.theta)} / ${number(effectiveQuote.vega)} / ${number(effectiveQuote.rho)}`} />
         </dl>
-        <p className="mt-3 break-words text-[10px] text-slate-500">ราคา ณ {new Date(effectiveQuote.quoteTimestamp).toLocaleString('th-TH', { timeZone: timezone })} · {effectiveQuote.marketDataProvider ?? effectiveQuote.provider}</p>
+        <p className="mt-3 break-words text-[10px] text-slate-500">ราคา ณ {new Date(effectiveQuote.quoteTimestamp).toLocaleString('th-TH', { timeZone: timezone })}</p>
       </section>
 
       {loadingPortfolios ? <p className="text-sm text-slate-400">กำลังโหลดพอร์ต…</p> : portfolios.length === 0 ? (

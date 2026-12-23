@@ -295,13 +295,13 @@ describe('the day panel', () => {
     expect(at('[data-testid="market-events-calendar"]')?.contains(panel!)).toBe(true);
   });
 
-  it('shows every release on the selected day, with the Thai clock and the agency', () => {
+  it('shows every release on the selected day, with the Thai clock and no agency', () => {
     render('2026-12-10T04:00:00.000Z');
     expect(at('[data-testid="market-events-panel-count"]')?.textContent).toBe('2 รายการ');
     const fomc = at('[data-testid="market-events-panel-item-fomc-dec"]');
     expect(fomc?.textContent).toContain('02:00');
     expect(fomc?.textContent).toContain('ผลการประชุม Fed (FOMC)');
-    expect(fomc?.textContent).toContain('FED');
+    expect(fomc?.textContent).not.toContain('FED');
     expect(at('[data-testid="market-events-panel-importance-fomc-dec"]')?.textContent)
       .toBe('สำคัญมาก');
   });

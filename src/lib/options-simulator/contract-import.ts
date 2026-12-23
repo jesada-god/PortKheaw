@@ -138,7 +138,7 @@ export function importOptionContract(
     id: undefined,
     updatedAt: undefined,
     name: `${contract.underlyingSymbol} ${contract.type.toUpperCase()} ${contract.strike} ${contract.expiration}`,
-    description: `Imported from ${contract.provider} at ${contract.asOf}. Exercise style remains the disclosed simulator assumption (${leg.style}).`,
+    description: `Imported at ${contract.asOf}. Exercise style remains the disclosed simulator assumption (${leg.style}).`,
     symbol: contract.underlyingSymbol,
     companyName: current.symbol === contract.underlyingSymbol && current.companyName ? current.companyName : contract.underlyingSymbol,
     exchange: current.symbol === contract.underlyingSymbol ? current.exchange : null,

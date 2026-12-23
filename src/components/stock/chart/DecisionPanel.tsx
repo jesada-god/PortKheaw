@@ -178,7 +178,6 @@ function AnchorCard({ anchor }: { anchor: CurrentPriceAnchor }) {
       </p>
       <div className="mt-1 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
         <span className="inline-flex items-center gap-1">{dataModeLabel(anchor.dataMode)}<InfoHint term="dataLabels" /></span>
-        {anchor.provider && <span>· {anchor.provider}</span>}
         {anchor.exchangeTimestamp && <span>· {new Date(anchor.exchangeTimestamp).toLocaleString(undefined, { hour12: false, month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>}
         {delay && <span>· {delay}</span>}
       </div>

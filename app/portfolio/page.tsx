@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import Header from '@/src/components/layout/Header';
 import { PortfolioClient } from '@/src/components/portfolio/PortfolioClient';
 import { InstrumentLogoProvider } from '@/src/components/instruments/InstrumentLogoProvider';
@@ -166,11 +167,11 @@ export default async function PortfolioPage() {
       <PortfolioClient
         portfolios={portfolios}
         aggregateGoal={aggregateGoal}
-        marketPrices={Object.fromEntries(quotes)}
-        optionQuotes={optionQuotes}
+        marketPrices={hideDataSources(Object.fromEntries(quotes))}
+        optionQuotes={hideDataSources(optionQuotes)}
         optionTargets={targets}
         recentlyDeleted={recentlyDeleted}
-        fx={fx}
+        fx={hideDataSources(fx)}
         timezone={timezone}
         /*
           Resolved here, on the server, because it decides whether an option's

@@ -391,10 +391,10 @@ export class WebSocketMarketSourceImpl implements WebSocketMarketSource {
     this.tracer.trace({ stage: 'browser_market_event_received', type: 'snapshot', symbol: snapshot.symbol, browserReceivedAtMs });
     for (const bar of snapshot.bars) this.store.applyBar(bar);
     if (snapshot.trade && snapshot.trade.timestampMs >= this.lastPriceMs) {
-      // Legacy Alpaca snapshots carried trade + official bars but no gateway
-      // partial candle. Finnhub snapshots/cycles receive the canonical candle as
-      // a separate gateway bar, so folding its trade here would double volume.
-      if (snapshot.trade.provider !== 'finnhub') this.store.applyTrade(snapshot.trade);
+      // Legacy snapshots carried an unlabelled trade + official bars but no
+      // gateway partial candle. A labelled trade comes with its canonical candle
+      // as a separate gateway bar, so folding it here would double volume.
+      if (!snapshot.trade.provider) this.store.applyTrade(snapshot.trade);
       this.lastPrice = snapshot.trade.price;
       this.lastPriceMs = snapshot.trade.timestampMs;
       this.lastTradeIso = new Date(snapshot.trade.timestampMs).toISOString();
@@ -436,7 +436,7 @@ export class WebSocketMarketSourceImpl implements WebSocketMarketSource {
     let barFinalized = false;
     switch (event.kind) {
       case 'trade': {
-        if (event.provider !== 'finnhub') this.store.applyTrade(event);
+        if (!event.provider) this.store.applyTrade(event);
         if (event.timestampMs >= this.lastPriceMs) {
           this.lastPrice = event.price;
           this.lastPriceMs = event.timestampMs;

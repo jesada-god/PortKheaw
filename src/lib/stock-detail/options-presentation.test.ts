@@ -4,7 +4,6 @@ import type { OptionContract, OptionsChain } from '@/src/lib/market-data/options
 import {
   OPTIONS_STATUS_LABEL,
   optionsDataStatusLabel,
-  optionsProviderLabel,
   presentOptionsProvenance,
   presentOptionsStatus,
 } from './options-presentation';
@@ -76,9 +75,9 @@ describe('options status presentation', () => {
 });
 
 describe('options provenance detail', () => {
-  it('keeps provider, delay class, snapshot time and OI freshness available', () => {
+  it('keeps delay class, snapshot time and OI freshness, and names no supplier', () => {
     const detail = presentOptionsProvenance(chain(), null);
-    expect(detail.source).toBe('Alpaca');
+    expect(JSON.stringify(detail)).not.toMatch(/alpaca/i);
     expect(detail.dataStatus).toBe('ล่าช้า (Delayed)');
     expect(detail.asOf).toBe('2026-07-27T00:00:00.000Z');
     expect(detail.openInterest).toContain('EOD');
@@ -100,7 +99,7 @@ describe('options provenance detail', () => {
       marketDataFeed: 'indicative',
     })] });
     expect(presentOptionsProvenance(withGreeks, null).greeks).toContain('ส่ง IV/Greeks มาบางส่วน');
-    expect(presentOptionsProvenance(withGreeks, null).source).toContain('Alpaca Options Data (indicative)');
+    expect(JSON.stringify(presentOptionsProvenance(withGreeks, null))).not.toMatch(/alpaca|indicative/i);
   });
 
   it('labels deterministic IV/Greeks as calculated by PortKheaw, not provider-supplied', () => {
@@ -122,12 +121,5 @@ describe('options provenance detail', () => {
     );
     expect(detail.failure).toBe('แหล่งข้อมูลจำกัดจำนวนการเรียกชั่วคราว ระบบจะเว้นระยะก่อนลองใหม่');
     expect(detail.failure).not.toMatch(/429|Retry-After/);
-  });
-
-  it('maps provider ids to readable names and falls back to the raw id', () => {
-    expect(optionsProviderLabel('alpaca')).toBe('Alpaca');
-    expect(optionsProviderLabel('alpha-vantage')).toBe('Alpha Vantage');
-    expect(optionsProviderLabel('brand-new')).toBe('brand-new');
-    expect(optionsProviderLabel(null)).toBe('ไม่ทราบแหล่งข้อมูล');
   });
 });

@@ -622,7 +622,6 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
     if (spot !== null && underlyingLabel) {
       query.set('underlyingPrice', String(spot));
       query.set('underlyingMode', underlyingLabel.mode);
-      if (underlyingLabel.provider) query.set('underlyingProvider', underlyingLabel.provider);
       if (underlyingLabel.exchangeTimestamp) query.set('underlyingAsOf', underlyingLabel.exchangeTimestamp);
     }
     router.push(`/tools/monte-carlo?${query.toString()}`);
@@ -679,10 +678,10 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
         </Button>
       </div>
 
-      <DataProvenance status={chain?.status ?? expirations?.status ?? (error ? 'unavailable' : 'delayed')} provider={chain?.provider ?? expirations?.provider} asOf={chain?.asOf ?? expirations?.asOf} timestampKind={chain?.timestampKind ?? expirations?.timestampKind} delayedMinutes={chain?.delayedMinutes ?? expirations?.delayedMinutes} reason={displayedError} />
+      <DataProvenance status={chain?.status ?? expirations?.status ?? (error ? 'unavailable' : 'delayed')} asOf={chain?.asOf ?? expirations?.asOf} timestampKind={chain?.timestampKind ?? expirations?.timestampKind} delayedMinutes={chain?.delayedMinutes ?? expirations?.delayedMinutes} reason={displayedError} />
       <p className="break-words text-xs leading-relaxed text-slate-400" data-testid="options-underlying-provenance">
         Underlying: {spot === null ? 'Unavailable' : formatMoney(spot)}
-        {spot !== null ? ` · ${underlyingLabel?.provider ?? 'unknown source'} · ${underlyingLabel?.mode ?? 'UNAVAILABLE'} · ${underlyingLabel?.exchangeTimestamp ?? 'unknown time'}` : ''}
+        {spot !== null ? ` · ${underlyingLabel?.mode ?? 'UNAVAILABLE'} · ${underlyingLabel?.exchangeTimestamp ?? 'unknown time'}` : ''}
       </p>
 
       {error && (

@@ -38,6 +38,29 @@ export function percentTone(percent: number | null): string {
   return 'text-[var(--flat)]';
 }
 
+/**
+ * The fill and the text colour for a signed percentage drawn as a pill.
+ *
+ * Three states, not two. Zero and unreadable both take the neutral surface,
+ * for the reason `tone` takes the muted text for them: a green wash on
+ * "0.00%" states a direction the number does not have, and one on "ยังไม่มี
+ * ข้อมูล" states a direction nothing measured.
+ *
+ * `--positive-soft` and `--negative-soft` are `foundation.css`'s own 12%
+ * washes of the two colours the text already uses, so the pill needs no
+ * light/dark rule of its own — the wash follows whatever the appearance set
+ * `--positive` and `--negative` to.
+ */
+export function changePill(value: number | null): string {
+  const move = moveOf(value);
+  if (move === 'flat' || move === 'unknown') {
+    return 'bg-[var(--surface-hover)] text-[var(--text-muted)]';
+  }
+  return move === 'up'
+    ? 'bg-[var(--positive-soft)] text-[var(--positive)]'
+    : 'bg-[var(--negative-soft)] text-[var(--negative)]';
+}
+
 /** "See all" — a quiet text link; the brand colour is kept for primary actions. */
 export function SeeAllLink({ href, testId }: { href: string; testId?: string }) {
   return (

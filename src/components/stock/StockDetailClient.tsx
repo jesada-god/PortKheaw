@@ -455,9 +455,7 @@ export function StockDetailClient({
           session: currentSession,
           phase: sessionPhaseOf(currentSession),
         },
-        sessionSourceLabel: resolvedSession.provider.accepted
-          ? `${resolvedSession.source} (${resolvedSession.provider.source ?? 'ไม่ทราบผู้ให้บริการ'})`
-          : `${resolvedSession.source} · provider ${resolvedSession.provider.rejection ?? 'missing'}`,
+        sessionSourceLabel: resolvedSession.source,
         quote: quoteResource,
         // The server-rendered quote's `regularClose` was verified against the canonical
         // trading date server-side, so it backs the live pipeline's own close.
@@ -883,7 +881,6 @@ function Overview({
       footnote: marketCapitalizationValue && profileAsOf
         // Provider names are deliberately absent: the footnote exists to say the
         // number is a fundamental with its own as-of, not to credit a vendor.
-        // `profileResource.provider` is untouched and still flows to the card.
         ? `ข้อมูลพื้นฐาน · ${formatMarketDataAsOf(profileAsOf)}`
         : null,
     }] : []),
@@ -930,7 +927,6 @@ function Overview({
         symbol={symbol}
         profile={profile}
         freshness={profileResource.freshness}
-        provider={profileResource.provider}
         fallbackUsed={profileResource.fallbackUsed}
         error={profileResource.error}
         loading={profileLoading}

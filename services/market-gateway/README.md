@@ -24,7 +24,7 @@ credentials — it speaks only the Gateway's control protocol to
 {
   "status": "ready",          // "ready" only when the upstream is authenticated & streaming; else "degraded"
   "upstreamState": "ready",   // idle | connecting | authenticating | ready | reconnecting | stopped
-  "feed": "finnhub",
+  "feed": "live-feed",
   "uptime": 123,              // whole seconds
   "timestamp": "2026-07-22T00:00:00.000Z"
 }

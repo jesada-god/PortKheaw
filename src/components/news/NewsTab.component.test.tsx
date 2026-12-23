@@ -69,14 +69,14 @@ describe('NewsTab', () => {
     mockFetch({ symbol: 'AAA', news: [], error: null });
     await mount();
     expect(container.textContent).toContain('ยังไม่มีข่าวของหุ้นนี้');
-    await act(async () => { button('เพิ่มใน Watchlist')!.click(); });
+    await act(async () => { button('เพิ่มในรายการติดตาม')!.click(); });
     expect(onToggleWatch).toHaveBeenCalledTimes(1);
   });
 
   it('says so when it is already followed', async () => {
     mockFetch({ symbol: 'AAA', news: [], error: null });
     await mount(true);
-    expect(button('อยู่ใน Watchlist แล้ว')!.getAttribute('aria-pressed')).toBe('true');
+    expect(button('อยู่ในรายการติดตามแล้ว')!.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('reads again every five minutes', async () => {
