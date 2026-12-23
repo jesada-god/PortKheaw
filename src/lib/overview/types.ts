@@ -206,6 +206,11 @@ export interface OverviewDashboardData {
   generatedAt: string;
   serviceStatus: ServiceStatus;
   portfolio: PortfolioOverview;
+  /**
+   * The last few days of ledger dates, no amounts: enough to know whether money
+   * or shares moved during the session a comparison would be about.
+   */
+  portfolioTransactionDates?: string[];
   usdThbRate: string | null;
   /** ตลาดวันนี้. Null when nothing could be read in time. */
   marketBoard: import('@/src/lib/market-overview/board-types').MarketBoard | null;

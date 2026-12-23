@@ -188,7 +188,7 @@ describe('market overview cards', () => {
   it('opens the Stock Detail page of the mapped symbol, crypto included', () => {
     render(dashboardData('ready'));
     const spy = marketCards()[0];
-    const bitcoin = marketCards().at(-1);
+    const bitcoin = marketCards().find((card) => card.dataset.testid === 'market-card-BTC');
     expect(spy?.getAttribute('href')).toBe('/stock/%5EGSPC');
     expect(bitcoin?.getAttribute('href')).toBe('/stock/BTC-USD');
     expect(spy?.getAttribute('aria-label')).toContain('S&P 500');

@@ -42,6 +42,8 @@ import {
   orderedOverviewSections,
   type OverviewSectionKey,
 } from '@/src/lib/overview/section-order';
+import { comparePortfolio, currentBreadth, sectorEnds } from '@/src/lib/market-overview/extras';
+import { MarketExtras } from './MarketExtras';
 import { MarketTodaySkeleton, MarketTodayStrip } from './MarketTodaySection';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
 import { RetryButton, SeeAllLink, SectionTitle, formatNumber, percentTone, signed } from './overview-ui';
@@ -761,6 +763,7 @@ export function DashboardClient({
   const view = viewState.source === data ? viewState.value : data;
   const [retrying, setRetrying] = useState<Partial<Record<RetriableOverviewSection, boolean>>>({});
   const [retryNotice, setRetryNotice] = useState('');
+  const { visible: portfolioVisible } = usePortfolioPrivacy();
   const retry = useCallback(async (section: RetriableOverviewSection) => {
     setRetrying((current) => ({ ...current, [section]: true }));
     setRetryNotice('');
@@ -834,7 +837,19 @@ export function DashboardClient({
         {retrying.market
           ? <MarketTodaySkeleton />
           : (
-            <MarketTodayStrip board={view.marketBoard} />
+            <>
+              <MarketTodayStrip board={view.marketBoard} />
+              <MarketExtras
+                breadth={currentBreadth(view.marketBoard, view.breadth)}
+                sectors={sectorEnds(view.marketBoard, view.industries, view.industryData.state)}
+                /* The percentage is masked with the balances, so its comparison goes too. */
+                comparison={portfolioVisible ? comparePortfolio({
+                  board: view.marketBoard,
+                  summary: view.portfolio.summary,
+                  transactionDates: view.portfolioTransactionDates ?? [],
+                }) : null}
+              />
+            </>
           )}
       </section>
     ),

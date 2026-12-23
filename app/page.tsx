@@ -460,6 +460,13 @@ export default async function Home() {
     ]);
   });
 
+  // Two weeks covers the longest gap between two sessions many times over.
+  const recentSince = new Date(overviewNow.valueOf() - 14 * 86_400_000).toISOString().slice(0, 10);
+  const recentTransactionDates = [...new Set(portfolios
+    .flatMap((portfolio) => portfolio.transactions)
+    .map((item) => item.occurredAt.slice(0, 10))
+    .filter((date) => date >= recentSince))];
+
   const serviceStatus = buildServiceStatus({
     checkedAt: generatedAt,
     market: boardStatuses(marketBoard),
@@ -511,6 +518,7 @@ export default async function Home() {
         generatedAt,
         serviceStatus,
         portfolio: portfolioOverview,
+        portfolioTransactionDates: recentTransactionDates,
         usdThbRate: fxResult.quote?.rate ?? null,
         marketBoard,
         industries: industryResult.industries,

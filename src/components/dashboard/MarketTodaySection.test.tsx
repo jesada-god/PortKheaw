@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BOARD_INSTRUMENTS } from '@/src/lib/market-overview/board-catalog';
 import { buildHeadline } from '@/src/lib/market-overview/headline';
 import type { MarketBoard } from '@/src/lib/market-overview/board-types';
-import { testBoard } from '@/src/test/market-board';
+import { boardItem, testBoard } from '@/src/test/market-board';
 import { MarketTodayStrip } from './MarketTodaySection';
 
 /* A plain anchor with the navigation swallowed: jsdom cannot follow a link. */
@@ -37,7 +37,7 @@ function render(board: MarketBoard | null = testBoard()) {
   return container;
 }
 const byId = (id: string) => container.querySelector(`[data-testid="${id}"]`);
-const CARDS = BOARD_INSTRUMENTS.filter((item) => item.group !== 'extra');
+const CARDS = BOARD_INSTRUMENTS;
 
 describe('the market cards', () => {
   it('opens a page for every market, the indices included', () => {
@@ -96,6 +96,11 @@ describe('the market cards', () => {
     expect(byId('market-card-NDX')!.textContent).toContain('ราคาล่าสุดเมื่อ');
   });
 
+  it('says which way the baht went, since the number reads backwards', () => {
+    render(testBoard({ USDTHB: boardItem('USDTHB', 34.4, 34.04) }));
+    expect(byId('market-card-USDTHB')!.textContent).toContain('บาทอ่อนลง');
+  });
+
   it('explains itself when nothing could be loaded', () => {
     render(null);
     expect(container.textContent).toContain('ยังดึงข้อมูลตลาดไม่ได้ในตอนนี้');
@@ -144,6 +149,7 @@ describe('the groups', () => {
     expect(keys('fear')).toEqual(['VIX']);
     expect(keys('rates')).toEqual(['US10Y', 'DXY']);
     expect(keys('goods')).toEqual(['GOLD', 'SILVER', 'OIL', 'REMX', 'BTC']);
+    expect(keys('extra')).toEqual(['ES', 'NQ', 'USDTHB']);
   });
 });
 

@@ -27,6 +27,7 @@ const GROUPS: ReadonlyArray<{ group: BoardGroup; title: string; width: string; c
   { group: 'fear', title: 'ความกังวลของตลาด', width: 'lg:col-span-4', columns: 'sm:grid-cols-1' },
   { group: 'rates', title: 'ดอกเบี้ยและดอลลาร์', width: 'lg:col-span-8', columns: 'sm:grid-cols-2' },
   { group: 'goods', title: 'ทองและสินค้าอื่น', width: 'lg:col-span-12', columns: 'sm:grid-cols-2 lg:grid-cols-5' },
+  { group: 'extra', title: 'ราคาล่วงหน้าและเงินบาท', width: 'lg:col-span-12', columns: 'sm:grid-cols-3' },
 ];
 
 function MarketCard({ instrument, item, range, now }: {
@@ -52,28 +53,25 @@ function MarketCard({ instrument, item, range, now }: {
         event.currentTarget.click();
       }}
       className={cn(
-        'grid min-w-0 grid-cols-[minmax(0,1fr)_3.5rem_auto] items-center gap-x-3 px-4 py-3',
-        'sm:home-card sm:flex sm:flex-col sm:items-stretch sm:p-4',
+        'grid min-w-0 grid-cols-[minmax(0,1fr)_4rem_5.75rem] items-center gap-x-3 px-4 py-3',
+        'sm:flex sm:flex-col sm:items-stretch sm:rounded-[var(--radius-panel)] sm:bg-[var(--surface)] sm:p-4',
         'panel-interactive hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] active:bg-[var(--surface-selected)]',
       )}
     >
-      <span className="min-w-0">
-        <span className="flex min-w-0 items-center gap-1.5">
-          {instrument.logoUrl && (
-            <InstrumentLogo
-              symbol={instrument.symbol} companyName={instrument.name}
-              logoUrl={instrument.logoUrl} size={16} appearance="plain"
-            />
-          )}
-          <strong className="text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">
-            {instrument.name}
-          </strong>
-        </span>
-        <span className="block home-caption">{instrument.summary}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        {instrument.logoUrl && (
+          <InstrumentLogo
+            symbol={instrument.symbol} companyName={instrument.name}
+            logoUrl={instrument.logoUrl} size={16} appearance="plain"
+          />
+        )}
+        <strong className="min-w-0 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">
+          {instrument.name}
+        </strong>
       </span>
-      <BoardSparkline instrument={instrument} series={series} className="h-8 w-full sm:order-last sm:mt-3 sm:h-10" />
-      <span className="min-w-0 text-right sm:mt-2 sm:text-left">
-        <span className="block whitespace-nowrap text-[length:var(--text-body)] font-bold leading-[var(--leading-thai)] tabular-nums text-[var(--text)] sm:text-lg">
+      <BoardSparkline instrument={instrument} series={series} className="h-8 w-full sm:order-3 sm:mt-3 sm:h-10" />
+      <span className="min-w-0 text-right sm:text-left">
+        <span className="block text-[length:var(--text-body)] font-bold leading-[var(--leading-thai)] tabular-nums text-[var(--text)] sm:text-lg">
           {price}
         </span>
         {/* With no price either, saying it once is enough. */}
@@ -86,11 +84,14 @@ function MarketCard({ instrument, item, range, now }: {
             {change}
           </span>
         )}
-        {meaning && <span className="block home-caption">{meaning}</span>}
-        {item?.asOf && <span className="block whitespace-nowrap home-caption">{boardCardStatus(item, now)}</span>}
+      </span>
+      <span className="col-span-3 mt-0.5 home-caption sm:order-2">
+        {[meaning, instrument.summary, item?.asOf ? boardCardStatus(item, now) : null].filter(Boolean).join(' · ')
+    // Keep "03:15 น." and "10 นาที" whole when the line wraps.
+    .replace(/ (?=น\.|นาที)/g, '\u00a0')}
       </span>
       {range === '1Y' && item && (
-        <YearPosition instrument={instrument} item={item} className="col-span-3 mx-1.5 mt-3 sm:order-last" />
+        <YearPosition instrument={instrument} item={item} className="col-span-3 mx-1.5 mt-3 sm:order-4" />
       )}
     </Link>
   );
