@@ -743,7 +743,7 @@ describe('actual, forecast and previous in the day panel', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
     expect(slot('')?.textContent).toContain('CPI YoY');
     expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาด');
-    expect(slot('-forecast')?.textContent).toBe('คาดการณ์3.5%');
+    expect(slot('-forecast')?.textContent).toBe('คาดการณ์ (biquote)3.5%');
     expect(slot('-previous')?.textContent).toBe('ครั้งก่อน3.4%ปรับแล้ว');
     expect(at('[data-testid="market-events-release-credit"]')?.textContent).toBe('ข้อมูลตัวเลขจาก biquote');
     // The day's other release was given no figures and draws no slots.

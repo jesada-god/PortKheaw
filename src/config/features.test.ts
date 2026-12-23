@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { analystConsensusEnabled, featureFlagEnabled } from './features';
+import { analystConsensusEnabled, featureFlagEnabled, marketEventsResultDirectionEnabled } from './features';
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -11,6 +11,13 @@ describe('server feature flags', () => {
     expect(featureFlagEnabled('false')).toBe(false);
     expect(featureFlagEnabled('1')).toBe(false);
     expect(featureFlagEnabled(' TRUE ')).toBe(true);
+  });
+
+  it('keeps the direction after a release off until it is asked for', () => {
+    vi.stubEnv('MARKET_EVENTS_RESULT_DIRECTION', undefined);
+    expect(marketEventsResultDirectionEnabled()).toBe(false);
+    vi.stubEnv('MARKET_EVENTS_RESULT_DIRECTION', 'true');
+    expect(marketEventsResultDirectionEnabled()).toBe(true);
   });
 
   it('enables Analyst Consensus by default but honors an explicit disable', () => {
