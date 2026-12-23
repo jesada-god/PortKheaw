@@ -86,3 +86,34 @@ describe('น้ำหนักในพอร์ต counts the whole portfolio'
     expect(result.holdings[0].allocation).toBeCloseTo(10, 6);
   });
 });
+
+describe('ประวัติรอบการลงทุน and the yearly realized summary', () => {
+  it('lists each closed cycle with its own gain', () => {
+    const summary = calculatePortfolio([
+      ...soldOut(), cash('withdrawal', '1200'),
+      cash('deposit', '500'), trade('acquisition', '5', '100'), trade('disposal', '5', '90'), cash('withdrawal', '450'),
+      cash('deposit', '300'),
+    ]);
+    expect(summary.cycles).toHaveLength(2);
+    expect(summary.cycles!.map((cycle) => [cycle.gain, cycle.peak])).toEqual([[200, 1000], [-50, 500]]);
+    expect(summary.cycles![1].startedAt).toBe(summary.cycles![0].endedAt);
+    expect(summary.previousCyclesGain).toBe(150);
+  });
+
+  it('books sales, dividends, fees and withheld tax to their year', () => {
+    const summary = calculatePortfolio([
+      cash('deposit', '1000'),
+      trade('acquisition', '10', '100'),
+      tx('disposal', { symbol: 'AAPL', quantity: '5', price: '120', fee: '0', normalizedPriceUsd: '120', normalizedFeeUsd: '0', occurredAt: '2027-02-01', occurredAtTime: '2027-02-01T03:00:00.000Z' }),
+      tx('dividend', { amount: '10', normalizedAmountUsd: '10', symbol: 'AAPL' }),
+      tx('fee', { amount: '1.5', normalizedAmountUsd: '1.5', note: 'ภาษีปันผลหัก ณ ที่จ่าย (AAPL)' }),
+      tx('fee', { amount: '2', normalizedAmountUsd: '2', note: 'ค่าธรรมเนียมรายเดือน' }),
+    ]);
+    expect(summary.realizedByYear).toEqual([
+      { year: '2027', trades: 100, options: 0, dividends: 0, fees: 0, withholdingTax: 0, total: 100 },
+      { year: '2026', trades: 0, options: 0, dividends: 10, fees: 2, withholdingTax: 1.5, total: 6.5 },
+    ]);
+    const combined = aggregatePortfolioSummaries([summary, summary]);
+    expect(combined.realizedByYear?.[0]).toMatchObject({ year: '2027', trades: 200, total: 200 });
+  });
+});

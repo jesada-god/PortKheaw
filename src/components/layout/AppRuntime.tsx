@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useStore } from '@/src/store/useStore';
 import { DEVICE_PREFERENCES_SYNC_EVENT } from '@/src/lib/privacy';
+import { reportClientError } from '@/src/lib/observability/report-client-error';
 
 const REFRESH_AFTER_MS = 2 * 60_000;
 
@@ -15,6 +16,26 @@ export function AppRuntime() {
   const router = useRouter();
   const motionPreference = useStore((state) => state.motionPreference);
   const inactiveAt = useRef<number | null>(null);
+
+  /*
+   * Crashes outside React's error boundaries — a failed promise in an event
+   * handler, an exception in a timer. Only the app's own scripts are reported:
+   * "Script error." is a cross-origin script (an extension, an ad blocker) the
+   * app cannot see into or fix.
+   */
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      if (event.message === 'Script error.' || (event.filename && !event.filename.startsWith(window.location.origin))) return;
+      reportClientError(event.error ?? event.message, 'uncaught');
+    };
+    const onRejection = (event: PromiseRejectionEvent) => reportClientError(event.reason, 'uncaught');
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, []);
 
   useEffect(() => {
     const rehydrateDevicePreferences = async () => {
