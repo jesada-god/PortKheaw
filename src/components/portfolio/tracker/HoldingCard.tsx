@@ -56,6 +56,7 @@ export function HoldingCard({
   onBuy,
   onSell,
   onCloseAll,
+  onReconcile,
 }: {
   holding: HoldingSummary;
   companyName?: string | null;
@@ -91,6 +92,8 @@ export function HoldingCard({
   onBuy: () => void;
   onSell: () => void;
   onCloseAll: () => void;
+  /** "แก้ให้ตรงกับโบรก". Absent where the card cannot write. */
+  onReconcile?: () => void;
 }) {
   const percent = totalPnlPercent(holding);
   return <article className="panel min-w-0" data-testid="holding-card">
@@ -135,6 +138,7 @@ export function HoldingCard({
         <Button size="sm" onClick={onBuy}>เพิ่มซื้อ</Button>
         <Button size="sm" variant="outline" onClick={onSell}>ขายบางส่วน</Button>
         <Button size="sm" variant="outline" onClick={onCloseAll}>ปิดทั้งหมด</Button>
+        {onReconcile && <Button size="sm" variant="ghost" onClick={onReconcile} data-testid="holding-reconcile">แก้ให้ตรงกับโบรก</Button>}
       </div>}
 
       {/*

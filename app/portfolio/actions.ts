@@ -18,7 +18,7 @@ export type PortfolioActionResult =
    * instrument, so the holding that appears draws its logo from this response
    * rather than waiting for a later render to resolve it.
    */
-  | { ok: true; symbol?: string; logoUrl?: string | null }
+  | { ok: true; symbol?: string; logoUrl?: string | null; transactionId?: string }
   | { ok: false; code: string; message: string; fields?: Record<string, string> };
 
 async function repository() {
@@ -68,15 +68,15 @@ export async function createPortfolioTransactionAction(raw: unknown): Promise<Po
         return { ok: false, code: 'delisted', message: 'ไม่สามารถเปิดสถานะใหม่ของ Symbol ที่ delisted แล้ว' };
       }
     }
-    await repo.create(await preparePortfolioTransactionForCreate(input));
+    const transactionId = await repo.create(await preparePortfolioTransactionForCreate(input));
     // Same first-sighting rule as the watchlist: the symbol this ledger row
     // opens is resolved and persisted here, once, and returned with it.
     const logo = openingSymbol ? await ensureInstrumentLogo(openingSymbol) : null;
     revalidatePath('/portfolio');
     revalidatePath('/');
     return logo
-      ? { ok: true, symbol: logo.symbol, logoUrl: logo.logoUrl }
-      : { ok: true };
+      ? { ok: true, symbol: logo.symbol, logoUrl: logo.logoUrl, transactionId }
+      : { ok: true, transactionId };
   } catch (error) {
     return failure(error);
   }
