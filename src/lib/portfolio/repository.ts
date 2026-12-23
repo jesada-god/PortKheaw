@@ -59,17 +59,19 @@ function rpcInput(input: TransactionInput) {
   const option = input.type === 'buy_to_open' || input.type === 'sell_to_close'
     || input.type === 'sell_to_open' || input.type === 'buy_to_close'
     || input.type === 'exercise' || input.type === 'assignment' || input.type === 'expired';
-  const cash = !asset && !option;
+  const split = input.type === 'split';
+  const cash = !asset && !option && !split;
   const occurredAt = transactionDateTimeToUtcIso(input.occurredAt, input.timezone);
   return {
     input_type: input.type,
-    input_symbol: asset ? input.symbol!.trim().toUpperCase() : null,
-    input_quantity: asset || option ? input.quantity! : null,
-    input_price: asset || option ? input.price || '0' : null,
+    input_symbol: asset || split ? input.symbol!.trim().toUpperCase() : null,
+    // A split carries shares-after in `quantity` and shares-before in `price`.
+    input_quantity: asset || option || split ? input.quantity! : null,
+    input_price: asset || option || split ? input.price || '0' : null,
     input_amount: cash || input.type === 'initial_position' ? input.amount || '0' : null,
     input_fee: asset || option ? input.fee || '0' : null,
-    input_original_currency: input.originalCurrency,
-    input_fx_rate_at_transaction: input.originalCurrency === 'USD' ? null : input.fxRateAtTransaction || null,
+    input_original_currency: split ? 'USD' : input.originalCurrency,
+    input_fx_rate_at_transaction: split || input.originalCurrency === 'USD' ? null : input.fxRateAtTransaction || null,
     input_occurred_at: occurredAt,
     input_broker: input.broker?.trim() || null,
     input_underlying_symbol: option ? input.underlyingSymbol!.trim().toUpperCase() : null,

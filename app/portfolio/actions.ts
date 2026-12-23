@@ -38,6 +38,13 @@ function failure(error: unknown): PortfolioActionResult {
   if (value?.code === '23514' && value.message?.includes('Portfolio limit')) {
     return { ok: false, code: 'limit', message: 'สร้างพอร์ตประเภทนี้ได้สูงสุด 10 พอร์ต' };
   }
+  if (value?.code === '23514' && value.message?.includes('Split requires a held position')) {
+    return { ok: false, code: 'split-not-held', message: 'ต้องถือหุ้นตัวนี้อยู่ ณ วันเวลาที่แตกหุ้น' };
+  }
+  // A database that has not had 202612240001 applied yet knows no 'split' row.
+  if (value?.code === '23514' && /transaction_type_check|portfolio_transactions_fields/.test(value.message ?? '')) {
+    return { ok: false, code: 'unsupported-type', message: 'ระบบยังบันทึกรายการประเภทนี้ไม่ได้ กำลังรออัปเดตฐานข้อมูล' };
+  }
   if (value?.code === '23514') return { ok: false, code: 'insufficient-position', message: 'รายการนี้ทำให้จำนวนหุ้นหรือสัญญาติดลบ กรุณาตรวจจำนวนและลำดับเวลาใน Ledger' };
   if (value?.code === '42501') return { ok: false, code: 'unauthorized', message: 'คุณไม่มีสิทธิ์แก้ไขรายการนี้' };
   return { ok: false, code: 'database', message: 'บันทึกข้อมูลไม่สำเร็จ กรุณาลองอีกครั้ง' };

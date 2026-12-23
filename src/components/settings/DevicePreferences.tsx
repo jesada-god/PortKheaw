@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { EyeOff, Rabbit } from 'lucide-react';
 import { useStore } from '@/src/store/useStore';
 import { Switch } from '@/src/components/ui/Switch';
+import { rememberPrivacyChoice } from '@/src/lib/privacy-sync';
 
 export function DevicePreferences() {
   const [saved, setSaved] = useState(false);
@@ -27,11 +28,11 @@ export function DevicePreferences() {
         <EyeOff className="shrink-0 text-[var(--text-muted)]" size={19} />
         <div className="min-w-0 flex-1">
           <p className="break-words font-medium text-[var(--text)]">ซ่อนยอดเงินและกำไรขาดทุน</p>
-          <p className="break-words text-xs text-[var(--text-muted)]">ซ่อนมูลค่าพอร์ตและผลกำไรขาดทุนบนอุปกรณ์นี้</p>
+          <p className="break-words text-xs text-[var(--text-muted)]">ซ่อนมูลค่าพอร์ตและผลกำไรขาดทุน เมื่อเข้าสู่ระบบจะใช้ค่าเดียวกันทุกเครื่อง</p>
         </div>
         <Switch
           checked={privacyMode}
-          onCheckedChange={(checked) => { setPrivacyMode(checked); confirmSaved(); }}
+          onCheckedChange={(checked) => { setPrivacyMode(checked); rememberPrivacyChoice(checked); confirmSaved(); }}
           label="ซ่อนยอดเงินและกำไรขาดทุน"
           className="justify-self-end max-[360px]:col-start-2 max-[360px]:justify-self-start"
         />

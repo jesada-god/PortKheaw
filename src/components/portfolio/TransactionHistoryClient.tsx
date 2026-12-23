@@ -323,7 +323,7 @@ export function TransactionHistoryClient({
           <DetailRow label="วันและเวลา" value={`${formatTransactionHistoryDay(formatDateTimeLocal(selected.occurredAtIso, timezone).slice(0, 10))} ${displayTime(selected.occurredAtIso, timezone)}`} />
           {selected.transaction.symbol && <DetailRow label="สินทรัพย์" value={selected.transaction.symbol} />}
           {selected.transaction.contractSymbol && <DetailRow label="สัญญา" value={selected.transaction.contractSymbol} />}
-          {selected.transaction.quantity && Number(selected.transaction.quantity) > 0
+          {selected.transaction.type !== 'split' && selected.transaction.quantity && Number(selected.transaction.quantity) > 0
             && <DetailRow label="จำนวน" value={showBalances ? selected.transaction.quantity : SENSITIVE_VALUE_MASK} />}
           <DetailRow
             label="ผลต่อเงินสด"

@@ -16,6 +16,8 @@ export const transactionTypes = [
   'exercise',
   'assignment',
   'expired',
+  /** แตกหุ้น/รวมหุ้น: `quantity` shares after for every `price` shares before. Needs 202612240001. */
+  'split',
 ] as const;
 
 export type PortfolioTransactionType = typeof transactionTypes[number];

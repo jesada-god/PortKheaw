@@ -56,7 +56,8 @@ export const portfolioTransactionSchema = z.object({
   const optionType = value.type === 'buy_to_open' || value.type === 'sell_to_close'
     || value.type === 'sell_to_open' || value.type === 'buy_to_close'
     || value.type === 'exercise' || value.type === 'assignment' || value.type === 'expired';
-  const cashType = !stockType && !optionType;
+  const splitType = value.type === 'split';
+  const cashType = !stockType && !optionType && !splitType;
   const issue = (path: string, result: z.ZodSafeParseResult<unknown>) => {
     if (!result.success) context.addIssue({ code: 'custom', path: [path], message: result.error.issues[0].message });
   };
@@ -67,6 +68,16 @@ export const portfolioTransactionSchema = z.object({
     issue('price', positiveDecimal.safeParse(value.price));
     issue('fee', nonnegativeDecimal.safeParse(value.fee));
     if (value.type === 'initial_position' && value.amount !== '') issue('amount', nonnegativeDecimal.safeParse(value.amount));
+  }
+  if (splitType) {
+    issue('symbol', symbol.safeParse(value.symbol));
+    issue('quantity', positiveDecimal.safeParse(value.quantity));
+    issue('price', positiveDecimal.safeParse(value.price));
+    if (value.quantity === value.price && value.quantity !== '') {
+      context.addIssue({ code: 'custom', path: ['quantity'], message: 'สัดส่วนหุ้นใหม่ต่อหุ้นเดิมต้องไม่เท่ากัน' });
+    }
+    // No money moves, so the currency is irrelevant; the repository writes USD.
+    return;
   }
   if (cashType) {
     issue('amount', value.type === 'adjustment' ? signedDecimal.safeParse(value.amount) : positiveDecimal.safeParse(value.amount));
