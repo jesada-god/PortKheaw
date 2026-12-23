@@ -7,10 +7,10 @@ import {
   RELEASE_SERIES,
   toReleaseFigure,
   utcDayOf,
-  type ReleaseFigureView,
   type ReleaseRow,
 } from './release-figures';
 import { fetchReleaseRows } from './release-figures-provider';
+import { buildReleaseOutlook, type ReleaseView } from './release-outlook';
 import type { MarketEvent } from './types';
 
 /**
@@ -116,7 +116,7 @@ export function createReleaseFigureLoader({
   return async function loadReleaseFigures(
     eventIds: readonly string[],
     calendar: readonly MarketEvent[] = MARKET_EVENTS,
-  ): Promise<Record<string, ReleaseFigureView>> {
+  ): Promise<Record<string, ReleaseView>> {
     const events = calendar.filter((event) => eventIds.includes(event.id) && RELEASE_SERIES[event.kind]);
     // One Thai day can hold two UTC days: an FOMC decision lands at 02:00 the next morning.
     const days = [...new Set(events.map((event) => utcDayOf(event.at)))];
@@ -125,10 +125,14 @@ export function createReleaseFigureLoader({
       // entry gets one expiry whichever Thai day asked for it.
       loadDay(day, calendar.filter((event) => RELEASE_SERIES[event.kind] && utcDayOf(event.at) === day))));
     const rows = snapshots.flatMap((snapshot) => snapshot?.rows ?? []);
+    const answered = new Set(days.filter((_day, index) => snapshots[index] !== null));
     const now = new Date(clock());
     return Object.fromEntries(events.flatMap((event) => {
-      const view = toReleaseFigure(event, findReleaseRow(event, rows), now);
-      return view ? [[event.id, view]] : [];
+      const row = findReleaseRow(event, rows);
+      const view = toReleaseFigure(event, row, now);
+      if (!view) return [];
+      const outlook = buildReleaseOutlook(event, row, now, answered.has(utcDayOf(event.at)));
+      return [[event.id, { ...view, outlook }]];
     }));
   };
 }
