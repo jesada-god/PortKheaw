@@ -2,8 +2,8 @@
 -- THE SCHEDULE FOR /api/cron/news, AS A SWITCH.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-23, by reading its text only: pg_cron, pg_net and Vault are not available locally.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-23, by SQL editor read-back on production of its tables, grants and functions.
 --
 -- Applying this file schedules NOTHING. It adds two functions; the job starts
 -- when somebody runs the first one:

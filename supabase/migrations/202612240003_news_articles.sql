@@ -2,8 +2,8 @@
 -- NEWS IS FETCHED AND SUMMARISED ONCE, BY A JOB, FOR EVERYBODY.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-23, by src/lib/news/ingest/ingest.test.ts on a local Postgres (PGlite) only.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-23, by SQL editor read-back on production of its tables, grants and functions.
 --
 -- Before this, opening a page called the news provider and could call Gemini.
 -- Now `/api/cron/news` is the only caller of either, and every page reads rows.
