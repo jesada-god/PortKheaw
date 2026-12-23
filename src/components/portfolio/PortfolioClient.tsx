@@ -197,6 +197,8 @@ export function PortfolioClient({
    * double submit lands on the same row instead of two.
    */
   const [valueSheetKey, setValueSheetKey] = useState('');
+  // Which portfolio the sheet opens on: the one being looked at, not always the first.
+  const [valueSheetPortfolioId, setValueSheetPortfolioId] = useState(portfolio.id);
   const [form, setForm] = useState<TransactionFormState>(() => emptyForm(portfolio?.id, timezone));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [addAssetSheetOpen, setAddAssetSheetOpen] = useState(false);
@@ -347,7 +349,8 @@ export function PortfolioClient({
     setFormOpen(true);
   }
 
-  function openValueSheet() {
+  function openValueSheet(portfolioId: string = portfolio.id) {
+    setValueSheetPortfolioId(portfolioId);
     setValueSheetKey(crypto.randomUUID());
     setValueSheetError('');
     setValueSheetOpen(true);
@@ -425,7 +428,9 @@ export function PortfolioClient({
       }
       setValueSheetOpen(false);
       addToast({
-        title: result.plan.type === 'deposit' ? 'ปรับยอดขึ้นแล้ว' : 'ปรับยอดลงแล้ว',
+        title: submission.mode === 'deposit' ? 'ฝากเงินแล้ว'
+          : submission.mode === 'withdrawal' ? 'ถอนเงินแล้ว'
+          : result.plan.type === 'deposit' ? 'ปรับยอดขึ้นแล้ว' : 'ปรับยอดลงแล้ว',
         message: 'บันทึกเป็นเงินเข้า–ออกใน Ledger จำนวนสินทรัพย์และกำไร/ขาดทุนไม่เปลี่ยน',
         type: 'success',
       });
@@ -439,6 +444,15 @@ export function PortfolioClient({
   const money = (value: number | string | null) => value === null ? '—' : formatPortfolioMoney(value, currency, rate, showBalances);
   const signed = (value: number | null) => value === null ? '—' : signedMoney(value, currency, rate, showBalances);
   const percent = (value: number | null) => value === null ? '—' : signedPercent(value, showBalances);
+  /*
+   * Nothing held means nothing moved today. A cash-only portfolio used to read
+   * "+0.00 · +0.00%", which looks like a measured result rather than an absence.
+   */
+  const todayText = (target: PortfolioSummary) => portfolioAssetCount(target) === 0 || target.todayChange === null
+    ? '—'
+    : `${signed(target.todayChange)} · ${percent(target.todayChangePercent)}`;
+  /** After a portfolio went flat and started again, the headline gain is this cycle's only. */
+  const gainLabel = (target: PortfolioSummary) => target.cycleStartedAt ? 'กำไร/ขาดทุนรอบนี้' : 'กำไร/ขาดทุนรวม';
 
   function selectCurrency(next: SupportedCurrency) {
     if (next === currency || pending || !isOnline || (next === 'THB' && !hasValidRate)) return;
@@ -559,9 +573,10 @@ export function PortfolioClient({
       todayChange={target.todayChange}
       todayChangeLabel={`กำไร/ขาดทุน${dayCopy.label}`}
       todayChangeCaption={dayCopy.caption}
-      todayChangeText={`${signed(target.todayChange)} · ${percent(target.todayChangePercent)}`}
+      todayChangeText={todayText(target)}
       totalGain={target.totalGain}
       totalGainText={`${signed(target.totalGain)} · ${percent(target.totalGainPercent)}`}
+      totalGainLabel={gainLabel(target)}
       currency={currency}
       onCurrencyChange={selectCurrency}
       currencyDisabled={pending}
@@ -572,7 +587,11 @@ export function PortfolioClient({
       allocation={slices}
       notes={<>
         {missingPriceNote}
-        {target.todayChange === null && <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="portfolio-today-unavailable">
+        {target.cycleStartedAt && <p className="mt-3 rounded-[var(--radius-control)] bg-[var(--surface-hover)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]" data-testid="portfolio-cycle-note">
+          เริ่มนับรอบใหม่เมื่อ {transactionDate(target.cycleStartedAt, timezone)} (ขายหมดและถอนเงินออกแล้ว)
+          {target.previousCyclesGain ? <> · กำไร/ขาดทุนรอบก่อน <span className="figure font-semibold">{signed(target.previousCyclesGain)}</span></> : null}
+        </p>}
+        {target.todayChange === null && portfolioAssetCount(target) > 0 && <p className="mt-2 text-xs text-[var(--text-muted)]" data-testid="portfolio-today-unavailable">
           ยังคำนวณกำไร/ขาดทุนวันนี้ไม่ได้ เพราะไม่มีราคาปิดวันก่อน
         </p>}
       </>}
@@ -736,7 +755,7 @@ export function PortfolioClient({
                 assetCount={portfolioAssetCount(itemSummary)}
                 valueText={money(itemSummary.totalValue)}
                 todayLabel={dayCopy.label}
-                todayText={itemSummary.todayChange === null ? '—' : `${signed(itemSummary.todayChange)} · ${percent(itemSummary.todayChangePercent)}`}
+                todayText={todayText(itemSummary)}
                 totalGainText={`${signed(itemSummary.totalGain)} · ${percent(itemSummary.totalGainPercent)}`}
                 goalPercent={goalProgress.progressPercent}
                 readOnly={Boolean(portfolioWriteBlock(effectiveTier, item, writableStockId))}
@@ -915,7 +934,7 @@ export function PortfolioClient({
         'มูลค่าพอร์ต',
         latestPortfolioPriceTime(detailSummary),
         [],
-        () => { if (requestPortfolioWrite()) openValueSheet(); },
+        () => { if (requestPortfolioWrite()) openValueSheet(detailPortfolio.id); },
       )}
 
       {detailPortfolio.targetValueUsd !== null && (() => {
@@ -1147,7 +1166,7 @@ export function PortfolioClient({
       open={valueSheetOpen}
       portfolios={portfolios.filter((item) => item.archivedAt === null)}
       summaries={summaries}
-      defaultPortfolioId={portfolio.id}
+      defaultPortfolioId={valueSheetPortfolioId}
       currency={currency}
       usdThbRate={rate}
       timezone={timezone}

@@ -145,3 +145,31 @@ describe('portfolio balance reconciliation server contract', () => {
     expect(action).toContain("code: 'fx-unavailable'");
   });
 });
+
+describe('planPortfolioCashMove — ฝากเงิน / ถอนเงิน by amount', () => {
+  it('deposits the typed amount and previews the new total', async () => {
+    const { planPortfolioCashMove } = await import('./reconciliation');
+    expect(planPortfolioCashMove({ mode: 'deposit', amountUsd: 250, currentTotalUsd: 1_000, cashBalanceUsd: 400 }))
+      .toMatchObject({ ok: true, type: 'deposit', amountUsd: 250, deltaUsd: 250, targetTotalUsd: 1_250, cashAfterUsd: 650 });
+  });
+
+  it('withdraws up to the cash on hand and refuses more', async () => {
+    const { planPortfolioCashMove } = await import('./reconciliation');
+    expect(planPortfolioCashMove({ mode: 'withdrawal', amountUsd: 400, currentTotalUsd: 1_000, cashBalanceUsd: 400 }))
+      .toMatchObject({ ok: true, type: 'withdrawal', deltaUsd: -400, cashAfterUsd: 0, targetTotalUsd: 600 });
+    expect(planPortfolioCashMove({ mode: 'withdrawal', amountUsd: 401, currentTotalUsd: 1_000, cashBalanceUsd: 400 }))
+      .toMatchObject({ ok: false, code: 'insufficient-cash', maxWithdrawableUsd: 400, minimumTotalUsd: 600 });
+  });
+
+  it('still moves cash when the total cannot be priced', async () => {
+    const { planPortfolioCashMove } = await import('./reconciliation');
+    expect(planPortfolioCashMove({ mode: 'deposit', amountUsd: 100, currentTotalUsd: null, cashBalanceUsd: 0 }))
+      .toMatchObject({ ok: true, targetTotalUsd: null, cashAfterUsd: 100 });
+  });
+
+  it('asks for an amount instead of writing a zero row', async () => {
+    const { planPortfolioCashMove } = await import('./reconciliation');
+    expect(planPortfolioCashMove({ mode: 'deposit', amountUsd: 0, currentTotalUsd: 10, cashBalanceUsd: 10 }))
+      .toMatchObject({ ok: false, code: 'no-change' });
+  });
+});

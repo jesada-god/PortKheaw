@@ -72,7 +72,7 @@ export function PortfolioSummaryCard({
         </span>
       </span>
       <span className="min-w-0">
-        <span className="figure-label">กำไร/ขาดทุนรวม</span>
+        <span className="figure-label">{summary.cycleStartedAt ? 'กำไร/ขาดทุนรอบนี้' : 'กำไร/ขาดทุนรวม'}</span>
         <span className={`figure-data mt-0.5 block break-all ${portfolioReturnToneClass(showBalances ? summary.totalGain : null, 'text-[var(--text-secondary)]')}`}>
           {totalGainText}
         </span>

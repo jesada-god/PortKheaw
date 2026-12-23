@@ -85,6 +85,11 @@ export function AccountingDetails({ summary, open, onToggle, money, signed, note
         value={signed(summary.unrealizedGain)}
         tone={summary.unrealizedGain === null ? 'text-[var(--text-muted)]' : gainColor(summary.unrealizedGain)}
       />
+      {summary.previousCyclesGain ? <Figure
+        label="กำไร/ขาดทุนรอบก่อน"
+        value={signed(summary.previousCyclesGain)}
+        tone={gainColor(summary.previousCyclesGain)}
+      /> : null}
       {note && <div className="data-strip__cell col-span-2 text-xs leading-5 text-[var(--text-muted)] sm:col-span-3 lg:col-span-4">{note}</div>}
     </dl>}
   </section>;

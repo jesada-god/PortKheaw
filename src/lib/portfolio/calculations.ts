@@ -6,7 +6,6 @@ import {
   fixedToNumber as number,
   type Fixed,
 } from '../money/fixed';
-import { portfolioTotalReturnPercent } from './total-return';
 import { calculateOptionLedger } from './options/calculations';
 import type { OptionQuoteInput } from './options/types';
 import type { MarketSession } from '@/src/lib/market-data/market-session';
@@ -156,7 +155,69 @@ export function calculatePortfolio(
   let netTransferred = 0n;
   let otherRealized = 0n;
 
-  for (const transaction of ordered(transactions)) {
+  /*
+    Investment cycles — "เริ่มรอบใหม่".
+
+    A portfolio that has been sold out AND emptied of cash has nothing left to
+    earn a return on. Without a cycle, the profit it made before kept riding on
+    every later figure: withdraw down to 500 after a +200 run and the return
+    read +66.67%, deposit fresh money into an emptied portfolio and that money
+    was shown as already up 200. So the moment the portfolio is flat — no
+    shares, no open contracts, no cash left (one cent or less) — the earlier
+    profit is closed off into `previousCyclesGain` and the headline gain and
+    percentage start again from what is put in afterwards. Nothing is deleted:
+    the ledger, realized gain and net deposits stay lifetime figures.
+
+    The percentage is measured against the most capital the cycle has ever held
+    (`cyclePeak`), not against net deposits, so taking money out never inflates
+    it: +200 on a 1,000 stake stays +20% after 700 of it is withdrawn.
+  */
+  const orderedTransactions = ordered(transactions);
+  const hasOptionTransactions = transactions.some((transaction) => transaction.contractSymbol != null);
+  let resetInvested = 0n;
+  let resetCash = 0n;
+  let cyclePeak = 0n;
+  let previousCyclesGain = 0n;
+  let cycleStartedAt: string | null = null;
+  const CYCLE_FLAT_CASH = decimal('0.01');
+
+  const isCashOutflow = (transaction: PortfolioTransaction) =>
+    transaction.type === 'withdrawal'
+    || transaction.type === 'transfer_out'
+    || (transaction.type === 'adjustment' && transactionAmount(transaction) < 0n)
+    || transaction.type === 'disposal'
+    || transaction.type === 'sell_to_close'
+    || transaction.type === 'buy_to_close'
+    || transaction.type === 'fee'
+    || transaction.type === 'expired'
+    || transaction.type === 'exercise'
+    || transaction.type === 'assignment';
+
+  orderedTransactions.forEach((transaction, index) => {
+    applyTransaction(transaction);
+    const netInvested = netDeposited + netTransferred;
+    if (isCashOutflow(transaction) && [...states.values()].every((state) => state.quantity === 0n)) {
+      let totalCash = cash;
+      let openContracts = false;
+      if (hasOptionTransactions) {
+        const prefix = calculateOptionLedger(orderedTransactions.slice(0, index + 1), {}, today, session);
+        totalCash += decimal(prefix.cashFlow);
+        openContracts = prefix.positions.some((position) => position.status === 'open');
+      }
+      if (!openContracts && totalCash <= CYCLE_FLAT_CASH) {
+        previousCyclesGain = totalCash - netInvested;
+        resetInvested = netInvested;
+        resetCash = totalCash;
+        cyclePeak = totalCash > 0n ? totalCash : 0n;
+        cycleStartedAt = transaction.occurredAtTime ?? transaction.occurredAt;
+        return;
+      }
+    }
+    const cycleNet = netInvested - resetInvested + resetCash;
+    if (cycleNet > cyclePeak) cyclePeak = cycleNet;
+  });
+
+  function applyTransaction(transaction: PortfolioTransaction) {
     const amount = transactionAmount(transaction);
     if (transaction.type === 'deposit') {
       cash += amount;
@@ -231,11 +292,11 @@ export function calculatePortfolio(
         state.costBasis -= leg.cost;
       }
       states.set(leg.symbol, state);
-      continue;
+      return;
     }
 
     const event = stockEvent(transaction);
-    if (!event) continue;
+    if (!event) return;
     const state = states.get(event.symbol) ?? { quantity: 0n, costBasis: 0n, realizedGain: 0n, lots: [], transactions: [] };
     state.transactions.push(transaction);
     const gross = multiply(event.quantity, event.price);
@@ -371,7 +432,9 @@ export function calculatePortfolio(
   const optionMarketValue = optionLedger.marketValue === null ? null : decimal(optionLedger.marketValue);
   const hasMissingPrices = missingEquityPrice || optionLedger.hasMissingPrices;
   const totalValueFixed = hasMissingPrices ? null : cash + equityMarketValue! + optionMarketValue!;
-  const totalGainFixed = totalValueFixed === null ? null : totalValueFixed - netDeposited - netTransferred;
+  // Lifetime gain minus what earlier cycles already closed off: the gain of the
+  // cycle the portfolio is in now. See "Investment cycles" above.
+  const totalGainFixed = totalValueFixed === null ? null : totalValueFixed - netDeposited - netTransferred - previousCyclesGain;
   const totalToday = missingTodayPrice || optionLedger.todayChange === null
     ? null
     : totalTodayChange + decimal(optionLedger.todayChange);
@@ -412,7 +475,10 @@ export function calculatePortfolio(
     netDepositedCapital: number(netDeposited),
     netTransferredCapital: number(netTransferred),
     totalGain: totalGainFixed === null ? null : number(totalGainFixed),
-    totalGainPercent: portfolioTotalReturnPercent(totalGainFixed, netDeposited, netTransferred),
+    totalGainPercent: totalGainFixed === null || cyclePeak <= 0n ? null : number(fixedPercent(totalGainFixed, cyclePeak)),
+    returnBasis: number(cyclePeak),
+    previousCyclesGain: number(previousCyclesGain),
+    cycleStartedAt,
     todayChange: totalToday === null ? null : number(totalToday),
     todayChangePercent: totalToday === null || previousValue === null ? null : number(fixedPercent(totalToday, previousValue)),
     /*

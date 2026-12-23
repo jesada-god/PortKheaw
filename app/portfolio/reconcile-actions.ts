@@ -7,7 +7,7 @@ import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 import { loadPortfolioReconciliationSnapshot } from '@/src/lib/portfolio/reconciliation-service';
 import {
   MAXIMUM_RECONCILED_VALUE,
-  planPortfolioReconciliation,
+  planPortfolioCashChange,
   type PortfolioReconciliationPlan,
 } from '@/src/lib/portfolio/reconciliation';
 import { getFxRate } from '@/src/lib/market-data/fx/service';
@@ -37,6 +37,12 @@ const schema = z.object({
    * itself — a client-supplied rate would let the browser choose the delta.
    */
   targetValue: z.number().finite().min(0, 'มูลค่าพอร์ตรวมต้องไม่ติดลบ').max(MAXIMUM_RECONCILED_VALUE),
+  /*
+   * What `targetValue` means: the wanted total (the original behaviour, and the
+   * default so an older client keeps working), or an amount to deposit or
+   * withdraw. Either way the server plans the ledger row itself.
+   */
+  mode: z.enum(['target', 'deposit', 'withdrawal']).optional().default('target'),
   currency: z.enum(['USD', 'THB']),
   occurredAt: z.string().trim().min(1),
   timezone: z.string().trim().min(1).max(64).optional()
@@ -83,10 +89,11 @@ export async function reconcilePortfolioValueAction(raw: unknown): Promise<Recon
     const snapshot = await loadPortfolioReconciliationSnapshot(client, input.data.portfolioId);
     if (!snapshot) return { ok: false, code: 'unauthorized', message: 'ไม่พบพอร์ตที่ต้องการปรับยอด' };
 
-    const plan = planPortfolioReconciliation({
+    const plan = planPortfolioCashChange({
+      mode: input.data.mode,
+      value: targetUsd,
       currentTotalUsd: snapshot.summary.totalValue,
       cashBalanceUsd: snapshot.summary.cashBalance,
-      targetTotalUsd: targetUsd,
     });
     if (!plan.ok) {
       return {

@@ -196,7 +196,18 @@ export interface PortfolioSummary {
   netDepositedCapital: number;
   netTransferredCapital: number;
   totalGain: number | null;
+  /** Gain of the current investment cycle — see `calculatePortfolio`. */
   totalGainPercent: number | null;
+  /**
+   * What `totalGainPercent` is measured against: the most capital the current
+   * cycle has held. Optional only so hand-built fixtures stay valid; every
+   * calculated summary carries it.
+   */
+  returnBasis?: number;
+  /** Profit (or loss) closed off by earlier cycles, kept out of `totalGain`. */
+  previousCyclesGain?: number;
+  /** When the current cycle began, or null if the portfolio never went flat. */
+  cycleStartedAt?: string | null;
   todayChange: number | null;
   todayChangePercent: number | null;
   /** See {@link HoldingSummary.todayChangeAsOf}; reconciled across every position. */
