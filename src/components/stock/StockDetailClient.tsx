@@ -684,13 +684,8 @@ export function StockDetailClient({
         </div>
 
         <div className="bleed-mobile sticky top-16 z-30 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-[var(--page-gutter)] pt-3 backdrop-blur md:static md:border-0 md:bg-transparent md:px-0">
-          <Tabs
-            tabs={tabs}
-            activeTab={tab}
-            onChange={setTab}
-            /* A contract has no company accounts; this tab holds its price signal. */
-            labels={commodityMarket ? { Financials: 'สัญญาณราคา' } : undefined}
-          />
+          {/* A contract has no company accounts; its Financials tab holds the price signal. */}
+          <Tabs tabs={tabs} activeTab={tab} onChange={setTab} labels={commodityMarket ? { Financials: 'สัญญาณราคา' } : undefined} />
         </div>
 
         <section className="min-h-[360px]">
