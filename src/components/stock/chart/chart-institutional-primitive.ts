@@ -233,7 +233,15 @@ export class InstitutionalOverlayPrimitive implements ISeriesPrimitive<Time> {
         ctx.fillRect(0, top, width, height);
         ctx.strokeStyle = band.border;
         ctx.lineWidth = Math.max(1, vr);
-        ctx.strokeRect(0, top, width, height);
+        const edges = band.edges ?? 'all';
+        if (edges === 'all') {
+          ctx.strokeRect(0, top, width, height);
+        } else {
+          ctx.beginPath();
+          if (edges === 'top' || edges === 'top-bottom') { ctx.moveTo(0, top); ctx.lineTo(width, top); }
+          if (edges === 'bottom' || edges === 'top-bottom') { ctx.moveTo(0, top + height); ctx.lineTo(width, top + height); }
+          ctx.stroke();
+        }
       }
 
       ctx.font = `${Math.round(LABEL_FONT_SIZE * vr)}px ${LABEL_FONT_STACK}`;
@@ -242,6 +250,7 @@ export class InstitutionalOverlayPrimitive implements ISeriesPrimitive<Time> {
 
       // Band labels at the band top edge.
       for (const band of this.spec.bands) {
+        if (!band.label) continue;
         const yHigh = this.priceY(band.high, vr);
         if (yHigh == null) continue;
         ctx.fillStyle = band.labelColor;

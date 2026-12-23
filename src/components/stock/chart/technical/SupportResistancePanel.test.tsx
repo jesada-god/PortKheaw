@@ -3,21 +3,63 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LevelStatistics } from '@/src/lib/analytics/level-statistics';
-import { SupportResistancePanel, type SupportResistanceRow } from './SupportResistancePanel';
+import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
+import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
+import { SupportResistancePanel, toSupplyDemandRow, zoneAlertText } from './SupportResistancePanel';
 
-function statistics(type: 'support' | 'resistance'): LevelStatistics {
+function zone(overrides: Partial<SRZone>): SRZone {
   return {
-    id: type === 'support' ? 'S1' : 'R1', label: type === 'support' ? 'S1' : 'R1', price: type === 'support' ? 203.8 : 210.9,
-    type, touches: type === 'support' ? 14 : 16, successfulHolds: type === 'support' ? 6 : 7,
-    breaks: type === 'support' ? 8 : 9, lastTouchTime: Date.UTC(2026, 6, 22) / 1_000,
-    holdRate: type === 'support' ? 43 : 44, strength: 'moderate', tolerance: 0.75, interactions: [],
+    id: 'z', role: 'supply', origin: 'supply', rank: 1, low: 144.85, high: 150.59, mid: 147.72, distancePct: 6.96,
+    score: 82, strengthLabel: 'แข็งแรงมาก', touches: 7, heldCount: 5, brokenCount: 2, holdRatePct: 71.4,
+    lastTestedDate: '2026-12-03T00:00:00.000Z', createdDate: '2026-11-01T00:00:00.000Z',
+    confluences: ['OB', 'FVG', 'VPVR_HVN'], isFresh: false, isFlipped: false, mergedCount: 3,
+    scoreBreakdown: [{ id: 'base', label: 'คะแนนฐาน', points: 30 }],
+    ...overrides,
   };
 }
 
-function row(side: 'support' | 'resistance'): SupportResistanceRow {
-  const stats = statistics(side);
-  return { id: stats.id, label: stats.label, price: stats.price, side, distancePercent: side === 'support' ? -1.49 : 1.95, statistics: stats, confirmation: null };
+/** The NVDA example: a supply zone, a flipped support now overhead, and a fresh demand below. */
+const ZONES: SRZone[] = [
+  zone({ id: 'r2', rank: 2 }),
+  zone({
+    id: 'r1', rank: 1, origin: 'demand', low: 136.78, high: 139.11, mid: 137.95, distancePct: 1, score: 64,
+    strengthLabel: 'ปานกลาง', touches: 6, heldCount: 3, brokenCount: 3, holdRatePct: 50, isFlipped: true,
+    confluences: ['FLIP'], mergedCount: 1, lastTestedDate: '2026-12-09T00:00:00.000Z',
+  }),
+  zone({
+    id: 's1', role: 'demand', origin: 'demand', rank: 1, low: 132.4, high: 134.3, mid: 133.35, distancePct: -0.83,
+    score: 74, strengthLabel: 'แข็งแรง', touches: 0, heldCount: 0, brokenCount: 0, holdRatePct: null,
+    lastTestedDate: null, confluences: ['MAX_PAIN'], isFresh: true, mergedCount: 1,
+  }),
+];
+
+function mount() {
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  return {
+    host,
+    render: (node: React.ReactNode) => act(async () => root.render(
+      <EntitlementProvider tier="elite" authenticated trialOffer="used">{node}</EntitlementProvider>,
+    )),
+    unmount: () => act(async () => root.unmount()),
+  };
+}
+
+function panel(contextEntitled: boolean, extra: Partial<React.ComponentProps<typeof SupportResistancePanel>> = {}) {
+  return (
+    <SupportResistancePanel
+      rows={ZONES.map((item) => toSupplyDemandRow(item, contextEntitled))}
+      acceptedPrice={135.43}
+      priceLabel="header"
+      basisLabel="D1"
+      unavailableReason={null}
+      methodology="method"
+      currency="$"
+      contextEntitled={contextEntitled}
+      {...extra}
+    />
+  );
 }
 
 beforeEach(() => {
@@ -26,50 +68,133 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
-describe('SupportResistancePanel compact UI', () => {
-  it('uses compact support/resistance wording, the accepted price, and no question-mark controls', async () => {
-    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
-    await act(async () => root.render(<SupportResistancePanel rows={[row('resistance'), row('support')]} acceptedPrice={206.87} priceLabel="header" basisLabel="D1" nearest={{ label: 'S1', price: 203.8, distancePercent: -1.49 }} statisticsReason={null} levelsError={null} currency="$" contextEntitled />));
-    expect(host.querySelector('[data-testid="sr-level-R1-summary"]')?.textContent).toBe('ชน 16 · ต้านอยู่ 7 (44%) · ทะลุ 9');
-    expect(host.querySelector('[data-testid="sr-level-S1-summary"]')?.textContent).toBe('ชน 14 · รับอยู่ 6 (43%) · หลุด 8');
-    expect(host.querySelector('[data-testid="sr-level-R1"]')?.textContent).toContain('R1 แนวต้านที่ 1');
-    expect(host.querySelector('[data-testid="sr-level-S1"]')?.textContent).toContain('S1 แนวรับที่ 1');
-    expect(host.querySelector('[data-testid="sr-current-price"]')?.textContent).toContain('$206.87');
-    expect(host.querySelector('[data-testid="sr-nearest"]')?.textContent).toContain('S1 แนวรับที่ 1 $203.80 · ห่าง 1.49%');
-    expect([...host.querySelectorAll('button')].some((button) => button.textContent?.trim() === '?')).toBe(false);
-    await act(async () => root.unmount());
+describe('SupportResistancePanel — Supply / Demand zones', () => {
+  it('renders the new heading, ranges, statistics and tags top → price → bottom, with no strength score', async () => {
+    const view = mount();
+    await view.render(panel(true));
+    const { host } = view;
+    expect(host.textContent).toContain('โซนรับ–ต้าน (Supply / Demand)');
+
+    const ids = [...host.querySelectorAll<HTMLElement>('ol > li[data-testid]')].map((node) => node.dataset.testid);
+    expect(ids).toEqual(['sr-zone-supply-2', 'sr-zone-supply-1', 'sr-current-price', 'sr-zone-demand-1']);
+
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-range"]')?.textContent).toBe('$144.85 – $150.59');
+    // The 0–100 score showed no edge in the backtest, so it is never rendered.
+    expect(host.querySelector('[data-testid$="-score"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/\/100|แข็งแรง/);
+    expect(host.querySelector('[data-testid="sr-backtest-disclaimer"]')?.textContent).toContain('ไม่ใช่สัญญาณซื้อขาย');
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-summary"]')?.textContent).toMatch(/^ชน 7 · ต้านอยู่ 5 \(71%\) · ทะลุ 2 · ล่าสุด /);
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-tags"]')?.textContent).toContain('Order Block');
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-tags"]')?.textContent).toContain('ยุบรวม 3 โซน');
+
+    const flip = host.querySelector('[data-testid="sr-zone-supply-1"]')!;
+    expect(flip.textContent).toContain('โซนต้านที่ 1');
+    expect(flip.textContent).toContain('(Flip Zone)');
+    expect(flip.textContent).toContain('+1.00%');
+    expect(host.querySelector('[data-testid="sr-zone-supply-1-summary"]')?.textContent).toMatch(/^เคยเป็นแนวรับ · ชน 6/);
+    expect(host.querySelector('[data-testid="sr-zone-supply-1-tags"]')?.textContent).toContain('Broken Support');
+
+    const demand = host.querySelector('[data-testid="sr-zone-demand-1"]')!;
+    expect(demand.textContent).toContain('โซนรับที่ 1');
+    expect(demand.textContent).toContain('-0.83%');
+    expect(host.querySelector('[data-testid="sr-zone-demand-1-tags"]')?.textContent).toContain('Fresh');
+    expect(host.querySelector('[data-testid="sr-zone-demand-1-tags"]')?.textContent).toContain('ใกล้ Max Pain');
+
+    expect(host.querySelector('[data-testid="sr-nearest"]')?.textContent)
+      .toBe('🔔 ราคาใกล้เข้าโซนรับที่ 1 ($132.40 – $134.30) · ห่าง -0.83%');
+    await view.unmount();
   });
 
-  it('opens a compact detail dialog and closes it with Escape while returning focus', async () => {
-    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
-    await act(async () => root.render(<SupportResistancePanel rows={[row('support')]} acceptedPrice={206.87} priceLabel={null} basisLabel="D1" nearest={null} statisticsReason={null} levelsError={null} currency="$" contextEntitled />));
-    const trigger = host.querySelector('button[aria-label="ดูรายละเอียด S1 แนวรับที่ 1"]') as HTMLButtonElement;
-    await act(async () => trigger.click());
-    expect(host.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe('รายละเอียด S1 แนวรับที่ 1');
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('S1 แนวรับที่ 1 $203.80');
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('Tolerance');
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('รับอยู่');
-    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-    expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(trigger);
-    await act(async () => root.unmount());
+  it('never names a zone above the price as support in the alert', () => {
+    const rows = [ZONES[1]].map((item) => toSupplyDemandRow(item, true));
+    expect(zoneAlertText(rows, '$')).toBe('ราคาใกล้เข้าโซนต้านที่ 1 ($136.78 – $139.11) · ห่าง +1.00%');
+    const active = [zone({ id: 'a', role: 'active', origin: 'demand', low: 133.37, high: 136.2, distancePct: 0 })]
+      .map((item) => toSupplyDemandRow(item, true));
+    expect(zoneAlertText(active, '$')).toBe('ราคากำลังทดสอบโซนรับ ($133.37 – $136.20)');
   });
 
-  it('keeps Basic levels and prices but renders no S/R context values', async () => {
-    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
-    await act(async () => root.render(<SupportResistancePanel rows={[row('resistance'), row('support')]} acceptedPrice={206.87} priceLabel="header" basisLabel="D1" nearest={null} statisticsReason="premium diagnostic" levelsError={null} currency="$" contextEntitled={false} />));
+  it('toggles the chart highlight when a card is clicked, but not from its detail button', async () => {
+    const onSelectZone = vi.fn();
+    const view = mount();
+    await view.render(panel(true, { onSelectZone, highlightedId: null }));
+    const card = view.host.querySelector<HTMLElement>('[data-testid="sr-zone-supply-2"]')!;
+    await act(async () => card.click());
+    expect(onSelectZone).toHaveBeenLastCalledWith('r2');
 
-    expect(host.querySelector('[data-testid="sr-level-R1"]')?.textContent).toContain('$210.90');
-    expect(host.querySelector('[data-testid="sr-level-S1"]')?.textContent).toContain('$203.80');
-    expect(host.querySelector('[data-testid="sr-level-R1-summary"]')).toBeNull();
-    expect(host.querySelector('[data-testid="sr-level-S1-summary"]')).toBeNull();
-    expect(host.querySelector('[data-testid="sr-level-R1-locked"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="sr-level-S1-locked"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="sr-statistics-reason"]')).toBeNull();
-    expect(host.textContent).not.toContain('ชน 16');
-    expect(host.textContent).not.toContain('premium diagnostic');
-    expect(host.querySelector('button[aria-label="ดูรายละเอียด R1 แนวต้านที่ 1"]')).toBeNull();
+    const detail = view.host.querySelector<HTMLButtonElement>('button[aria-label="ดูรายละเอียด โซนต้านที่ 2"]')!;
+    await act(async () => detail.click());
+    expect(onSelectZone).toHaveBeenCalledTimes(1);
+    const dialog = view.host.querySelector('[role="dialog"]')?.textContent;
+    expect(dialog).toContain('ชนทั้งหมด');
+    expect(dialog).toContain('ไม่ใช่โอกาสที่จะรับ/ต้านได้ในครั้งหน้า');
+    expect(dialog).not.toMatch(/\/100|คะแนน/);
 
-    await act(async () => root.unmount());
+    await view.render(panel(true, { onSelectZone, highlightedId: 'r2' }));
+    expect(card.dataset.selected).toBe('true');
+    await act(async () => view.host.querySelector<HTMLElement>('[data-testid="sr-zone-supply-2"] button[aria-pressed]')!.click());
+    expect(onSelectZone).toHaveBeenLastCalledWith(null);
+    await view.unmount();
+  });
+
+  it('keeps Basic zone ranges but renders no S/R context values', async () => {
+    const view = mount();
+    await view.render(panel(false));
+    const { host } = view;
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-range"]')?.textContent).toBe('$144.85 – $150.59');
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-summary"]')).toBeNull();
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-score"]')).toBeNull();
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-locked"]')).not.toBeNull();
+    expect(host.textContent).not.toMatch(/ชน \d+|\/100|Order Block|รับอยู่|ต้านอยู่/);
+    expect(host.querySelector('button[aria-label^="ดูรายละเอียด"]')).toBeNull();
+    // The caveat is not S/R Context: Basic readers see it too.
+    expect(host.querySelector('[data-testid="sr-backtest-disclaimer"]')).not.toBeNull();
+    await view.unmount();
+  });
+
+  it('shows the zone trade plan with stop, targets, an RR warning and fixed-risk sizing', async () => {
+    const onTogglePlanOnChart = vi.fn();
+    const plan = buildZoneTradePlan(ZONES, 135.43, 2);
+    const view = mount();
+    await view.render(panel(true, { plan, onTogglePlanOnChart }));
+    const { host } = view;
+    // Entry at the top of the nearest demand, stop 0.1 ATR below its bottom.
+    expect(host.querySelector('[data-testid="sr-plan-entry"]')?.textContent).toContain('$134.30');
+    expect(host.querySelector('[data-testid="sr-plan-stop"]')?.textContent).toContain('$132.20');
+    // First target is the front edge of the nearest supply above the entry.
+    expect(host.querySelector('[data-testid="sr-plan-target-1"]')?.textContent).toContain('$136.78');
+    expect(host.querySelector('[data-testid="sr-plan-target-2"]')?.textContent).toContain('$144.85');
+    // 2.48 reward on 2.10 risk is below 1:2 — the plan says so.
+    expect(host.querySelector('[data-testid="sr-plan-rr"]')?.textContent).toContain('ต่ำกว่า 1:2');
+    // $1,000 at 1% risks $10 over a $2.10 stop.
+    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toContain('$10.00');
+    expect(host.querySelector('[data-testid="sr-plan-holder"]')?.textContent).toContain('$136.78');
+    expect(host.querySelector('[data-testid="sr-plan"]')?.textContent).toContain('ไม่ได้เพิ่มโอกาสชนะ');
+
+    const capital = host.querySelector<HTMLInputElement>('[data-testid="sr-plan-capital"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(capital, '5000');
+      capital.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toContain('$50.00');
+
+    await act(async () => host.querySelector<HTMLInputElement>('[data-testid="sr-plan-chart-toggle"]')!.click());
+    expect(onTogglePlanOnChart).toHaveBeenLastCalledWith(true);
+    await view.unmount();
+  });
+
+  it('never renders the plan without S/R Context', async () => {
+    const view = mount();
+    await view.render(panel(false, { plan: buildZoneTradePlan(ZONES, 135.43, 2) }));
+    expect(view.host.querySelector('[data-testid="sr-plan"]')).toBeNull();
+    await view.unmount();
+  });
+
+  it('shows the engine reason when no zone could be built', async () => {
+    const view = mount();
+    await view.render(panel(true, { rows: [], unavailableReason: 'ต้องมีแท่งเทียนที่ปิดแล้วอย่างน้อย 15 แท่ง' }));
+    expect(view.host.querySelector('[data-testid="sr-unavailable"]')?.textContent).toContain('15 แท่ง');
+    expect(view.host.querySelector('[data-testid="sr-nearest"]')).toBeNull();
+    expect(view.host.querySelector('[data-testid="sr-backtest-disclaimer"]')).toBeNull();
+    await view.unmount();
   });
 });

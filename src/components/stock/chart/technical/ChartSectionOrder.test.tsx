@@ -31,18 +31,6 @@ vi.mock('./TechnicalChartHost', () => ({
   TechnicalChartHost: () => React.createElement('div', { 'data-testid': 'technical-chart-host' }),
 }));
 
-vi.mock('./levels-client', () => ({
-  levelsRequestKey: (symbol: string, interval: string) => `chart-levels:${symbol}:${interval}`,
-  requestChartLevels: vi.fn(async () => {
-    calls.levels += 1;
-    return {
-      symbol: 'AAPL', basisInterval: '1D' as const, sourceTime: Date.UTC(2026, 6, 24) / 1_000, provider: 'yahoo',
-      pivot: 206.87, resistance: [210.9, 214.95, 218] as [number, number, number],
-      support: [203.8, 200.75, 196.7] as [number, number, number],
-    };
-  }),
-}));
-
 const EXPIRATION = '2026-08-21';
 const AS_OF = '2026-07-27T00:00:00.000Z';
 const STRIKES = [190, 195, 200, 205, 210, 215, 220, 225, 230];
@@ -96,11 +84,24 @@ import { TechnicalAnalysisChart } from './TechnicalAnalysisChart';
 
 const DAY = 86_400;
 const START = Date.UTC(2026, 0, 5) / 1_000;
-const prices: CanonicalBarInput[] = Array.from({ length: 60 }, (_, index) => ({
-  time: START + index * DAY,
-  open: 200 + index * 0.1, high: 203 + index * 0.1, low: 198 + index * 0.1, close: 201 + index * 0.1,
-  volume: 1_000 + index,
-}));
+// An oscillating series so the zone engine finds real swings on both sides of
+// the accepted price (a straight line has no swing pivots at all).
+const level = (index: number) => 205 + 8 * Math.sin(index / 5);
+const prices: CanonicalBarInput[] = Array.from({ length: 90 }, (_, index) => {
+  const close = level(index);
+  const open = close - (close - level(index - 1)) * 0.5;
+  return {
+    time: START + index * DAY,
+    open, high: Math.max(open, close) + 0.6, low: Math.min(open, close) - 0.6, close,
+    volume: 1_000 + index,
+  };
+});
+
+/** `$a – $b` from a zone row's range cell. */
+function zoneRange(row: Element): [number, number] {
+  const [low, high] = (row.querySelector('[data-testid$="-range"]')?.textContent ?? '').split('–').map((part) => Number(part.replace(/[^\d.]/g, '')));
+  return [low, high];
+}
 
 function props(overrides: Partial<React.ComponentProps<typeof TechnicalAnalysisChart>> = {}) {
   return {
@@ -147,11 +148,17 @@ beforeEach(() => {
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   calls.expirations = 0; calls.chain = 0; calls.levels = 0; calls.vpvr = 0;
+  // Zones are computed from the displayed bars; the classic-pivot endpoint
+  // (still served for the Stock Planner) must never be requested by the chart.
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    if (String(input).includes('/api/market/chart-levels')) calls.levels += 1;
+    return new Response('{}', { status: 404 });
+  }));
 });
 afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('Stock Detail → Chart section order', () => {
-  it('renders toolbar → chart → Options → แนวรับ–แนวต้าน in one DOM order for every viewport', async () => {
+  it('renders toolbar → chart → Options → โซนรับ–ต้าน in one DOM order for every viewport', async () => {
     const { host, root } = mount();
     await act(async () => root.render(<TechnicalAnalysisChart {...props()} />));
     await act(async () => { await Promise.resolve(); });
@@ -208,7 +215,7 @@ describe('Stock Detail → Chart section order', () => {
     await act(async () => root.unmount());
   });
 
-  it('shows Basic pivot prices without calculating VPVR or S/R context', async () => {
+  it('shows Basic zone ranges without calculating VPVR or rendering S/R context', async () => {
     const { host, root } = mount('basic');
     await act(async () => root.render(
       <TechnicalAnalysisChart {...props({
@@ -220,28 +227,37 @@ describe('Stock Detail → Chart section order', () => {
     expect(calls.vpvr).toBe(0);
     expect(calls.expirations).toBe(0);
     expect(calls.chain).toBe(0);
+    expect(calls.levels).toBe(0);
     expect(host.querySelector('[data-capability="chart.vpvr"]')).not.toBeNull();
     expect(host.querySelector('[data-capability="chart.sr.context"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="sr-level-R1"]')?.textContent).toContain('$210.90');
-    expect(host.querySelector('[data-testid="sr-level-S1"]')?.textContent).toContain('$203.80');
-    expect(host.querySelector('[data-testid="sr-level-R1-summary"]')).toBeNull();
-    expect(host.textContent).not.toMatch(/POC|VAH|VAL|ชน \d+|รับอยู่|ต้านอยู่|หลุด/);
+    const rows = host.querySelectorAll('[data-testid^="sr-zone-"][data-testid$="-range"]');
+    expect(rows.length).toBeGreaterThan(0);
+    expect(host.querySelector('[data-testid$="-summary"]')).toBeNull();
+    expect(host.textContent).not.toMatch(/POC|VAH|VAL|ชน \d+|รับอยู่|ต้านอยู่|หลุด|\/100/);
     await act(async () => root.unmount());
   });
 
-  it('keeps the S/R methodology unchanged: pivot levels, real touch statistics and no time estimate', async () => {
+  it('builds Supply/Demand zones from the displayed bars, sided by the accepted price, with no time estimate', async () => {
     const { host, root } = mount();
     await act(async () => root.render(<TechnicalAnalysisChart {...props()} />));
     await act(async () => { await Promise.resolve(); });
 
     const sr = host.querySelector('[data-testid="support-resistance-panel"]')!;
-    for (const id of ['R1', 'R2', 'R3', 'S1', 'S2', 'S3']) {
-      expect(sr.querySelector(`[data-testid="sr-level-${id}"]`), id).not.toBeNull();
-    }
-    expect(sr.querySelector('[data-testid="sr-level-R1"]')?.textContent).toContain('$210.90');
-    expect(sr.querySelector('[data-testid="sr-level-S1"]')?.textContent).toContain('$203.80');
+    expect(sr.textContent).toContain('โซนรับ–ต้าน (Supply / Demand)');
+    // The classic-pivot endpoint is not consulted by the chart.
+    expect(calls.levels).toBe(0);
+    const supply = [...sr.querySelectorAll('li[data-testid^="sr-zone-supply-"]')];
+    const demand = [...sr.querySelectorAll('li[data-testid^="sr-zone-demand-"]')];
+    expect(supply.length + demand.length).toBeGreaterThan(0);
+    expect(supply.length).toBeLessThanOrEqual(3);
+    expect(demand.length).toBeLessThanOrEqual(3);
+    supply.forEach((row) => expect(zoneRange(row)[0]).toBeGreaterThan(206.87));
+    demand.forEach((row) => expect(zoneRange(row)[1]).toBeLessThan(206.87));
     expect(sr.querySelector('[data-testid="sr-current-price"]')?.textContent).toContain('$206.87');
-    expect(sr.querySelector('[data-testid="sr-level-S1-summary"]')?.textContent).toMatch(/^(ชน \d+ · รับอยู่|ยังไม่มีประวัติทดสอบระดับนี้)/);
+    // No strength score on the card: the backtest found it carried no edge.
+    expect(sr.querySelector('[data-testid$="-score"]')).toBeNull();
+    expect(sr.textContent).not.toMatch(/\/100/);
+    expect(sr.querySelector('[data-testid="sr-backtest-disclaimer"]')).not.toBeNull();
     expect(sr.textContent).not.toMatch(/ETA|คาดว่าจะถึง|ภายใน \d+ วัน/);
     await act(async () => root.unmount());
   });

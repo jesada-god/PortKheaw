@@ -19,7 +19,12 @@ import {
   macdSeries,
   rsiSeries,
 } from '@/src/lib/analytics/chart-indicators';
-import { calculateLevelStatistics } from '@/src/lib/analytics/level-statistics';
+import {
+  buildZoneTradePlan,
+  classifySupplyDemandZones,
+  detectSupplyDemandZones,
+  type ZoneConfluenceInput,
+} from '@/src/lib/analytics/supply-demand';
 import {
   calculateVisibleRangeVolumeProfile,
   type VisibleRangeVolumeProfile,
@@ -33,18 +38,16 @@ import type { PriceAdjustmentMeta } from '@/src/lib/analytics/price-adjustment';
 import { MarketTracer } from '@/src/lib/market-data/realtime';
 import { mergeLiveCandleIntoBars } from '../../live-candle-bridge';
 import type { CanonicalLiveUpdateSink } from '../../useMarketSource';
-import type { OptionToolPivotLevels } from '../../option-tool-chart/pivot-levels';
 import { useOptionsSupportResistance } from '../useOptionsSupportResistance';
 import { useChartThemeColors } from '../useChartThemeColors';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
-import { levelsRequestKey, requestChartLevels } from './levels-client';
 import { buildPriceLineSpecs } from './level-lines';
 import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
 import { OptionsLevelsPanel } from './OptionsLevelsPanel';
 import { ChartAttribution } from '../ChartAttribution';
 import { TechnicalChartHost, type ChartPriceLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
-import { SupportResistancePanel, volumeProfileConfirmation, type SupportResistanceRow } from './SupportResistancePanel';
-import { assembleLevelRows, nearestLevel, toLevelInputs } from './level-rows';
+import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
+import { buildPlanOverlay, buildZoneOverlay } from './zone-overlay';
 
 const chartTracer = new MarketTracer();
 
@@ -55,10 +58,11 @@ const EMA_STYLES = [
   { key: 'ema200', period: 200, color: '#f472b6', label: 'EMA 200' },
 ] as const;
 
-interface LevelState {
-  key: string;
-  levels: OptionToolPivotLevels | null;
-  error: string | null;
+/** The zone basis is the displayed interval: zones and candles share one timeline. */
+function zoneBasisLabel(interval: CandleInterval): string {
+  if (interval === '1D') return 'D1';
+  if (interval === 'Week') return 'W1';
+  return interval;
 }
 
 export interface TechnicalAnalysisChartProps {
@@ -144,7 +148,8 @@ export function TechnicalAnalysisChart({
   const { can } = useEntitlement();
   const [visibleRange, setVisibleRange] = useState<VisibleLogicalRange | null>(null);
   const [tooltipBar, setTooltipBar] = useState<DisplayBar | null>(null);
-  const [levelState, setLevelState] = useState<LevelState>({ key: '', levels: null, error: null });
+  const [highlightedZone, setHighlightedZone] = useState<string | null>(null);
+  const [planOnChart, setPlanOnChart] = useState(false);
   const [actions, setActions] = useState<{ reset: () => void; fit: () => void } | null>(null);
   // The live sink folds ticks into a bar array the React tree also owns, so the
   // component keeps its own live copy rather than mutating props. The copy is
@@ -204,58 +209,6 @@ export function TechnicalAnalysisChart({
     [showVpvr, analysisBars, visibleRange],
   );
 
-  // ── S/R levels (existing classic-pivot engine) ─────────────────────────────
-  // Keyed on the pivot *basis*, not the interval or the range: the levels come
-  // from the last completed daily/weekly bar, so 6M → 12 เดือน → 5Y and 5m → 1h
-  // all reuse the same cached result instead of re-requesting an identical one.
-  const levelKey = levelsRequestKey(symbol, interval);
-  useEffect(() => {
-    let cancelled = false;
-    // Strict Mode runs setup/cleanup/setup once in development; deferring one
-    // microtask lets the throwaway setup drop out before any request is made.
-    queueMicrotask(() => {
-      if (cancelled) return;
-      void (async () => {
-        try {
-          const levels = await requestChartLevels({ symbol, interval });
-          if (!cancelled) setLevelState({ key: levelKey, levels, error: null });
-        } catch (cause) {
-          if (cancelled) return;
-          setLevelState({
-            key: levelKey,
-            levels: null,
-            error: cause instanceof Error ? cause.message : 'ยังไม่มีข้อมูลแนวรับ–แนวต้าน',
-          });
-        }
-      })();
-    });
-    return () => { cancelled = true; };
-  }, [levelKey, symbol, interval]);
-
-  const activeLevels = levelState.key === levelKey ? levelState.levels : null;
-  const levelsError = levelState.key === levelKey ? levelState.error : null;
-
-  // ── Touch / Hold / Break over the displayed canonical bars ─────────────────
-  // S/R Context — the touch/hold/break statistics and the VPVR confirmation —
-  // is the Pro half of this panel. Without `chart.sr.context` the statistics
-  // engine is never run, so the panel has no strength figures to withhold: the
-  // levels and their prices, which Basic includes, are all that exists.
-  const contextEntitled = can('chart.sr.context');
-  const statistics = useMemo(() => {
-    if (!activeLevels || !contextEntitled) return null;
-    return calculateLevelStatistics(analysisBars, toLevelInputs(activeLevels));
-  }, [activeLevels, analysisBars, contextEntitled]);
-
-  const srRows = useMemo<SupportResistanceRow[]>(() => {
-    if (!activeLevels) return [];
-    return assembleLevelRows(activeLevels, statistics?.levels ?? [], acceptedPrice).map((row) => ({
-      ...row,
-      // VPVR is a confirmation layer only — it never changes a level's price.
-      confirmation: showVpvr && contextEntitled ? volumeProfileConfirmation(visibleProfile, row.price) : null,
-    }));
-  }, [activeLevels, statistics, acceptedPrice, showVpvr, contextEntitled, visibleProfile]);
-  const nearest = useMemo(() => nearestLevel(srRows, acceptedPrice), [srRows, acceptedPrice]);
-
   // ── Options-driven levels (real open interest only) ────────────────────────
   // `optionsAvailable` is the instrument gate and it comes first: with it false
   // the hook is never enabled, so an instrument with no listed contracts issues
@@ -273,7 +226,66 @@ export function TechnicalAnalysisChart({
     [optionsSr.result, preferences.options, optionsTicker],
   );
 
+  // ── Supply / Demand zones over the displayed finalized bars ────────────────
+  // Geometry and touch history depend on the bars only, so a live tick or a
+  // pan never rebuilds them; the role (supply/demand/active), the flip tag and
+  // the confluence score are re-derived from the accepted price every time.
+  const zoneDetection = useMemo(
+    () => detectSupplyDemandZones(analysisBars.map((bar) => ({
+      time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+    }))),
+    [analysisBars],
+  );
+  // Confluence uses only what this surface already has: the visible VPVR when
+  // the reader has it on, and the Options walls when that section is loaded.
+  const zoneConfluence = useMemo<ZoneConfluenceInput>(() => {
+    const options = optionsSr.result;
+    return {
+      volumeProfile: visibleProfile?.status === 'available'
+        ? { poc: visibleProfile.poc, hvn: visibleProfile.hvn }
+        : null,
+      optionWalls: preferences.options && optionsTicker && options?.status === 'available'
+        ? { callWall: options.callWall?.price ?? null, putWall: options.putWall?.price ?? null, maxPain: options.maxPain?.price ?? null }
+        : null,
+    };
+  }, [visibleProfile, optionsSr.result, preferences.options, optionsTicker]);
+  const zoneResult = useMemo(
+    () => classifySupplyDemandZones(zoneDetection, acceptedPrice, zoneConfluence),
+    [zoneDetection, acceptedPrice, zoneConfluence],
+  );
+  const zones = useMemo(() => (zoneResult.status === 'available' ? zoneResult.zones : []), [zoneResult]);
+
+  // S/R Context — score, touch/hold/break and confluence tags — is the Pro half
+  // of this panel. Without `chart.sr.context` the rows and chart labels carry
+  // only each zone's range, role and distance; nothing withheld reaches the DOM.
+  const contextEntitled = can('chart.sr.context');
+  const srRows = useMemo<SupplyDemandRow[]>(
+    () => zones.map((zone) => toSupplyDemandRow(zone, contextEntitled)),
+    [zones, contextEntitled],
+  );
+  // The long plan (entry at Demand, stop below it, targets at Supply) is S/R
+  // Context too: without the capability it is neither computed nor drawn.
+  const zonePlan = useMemo(
+    () => (contextEntitled && zoneResult.status === 'available' && acceptedPrice != null
+      ? buildZoneTradePlan(zoneResult.zones, acceptedPrice, zoneResult.atr)
+      : null),
+    [contextEntitled, zoneResult, acceptedPrice],
+  );
+  // A highlight that no longer names a drawn zone simply stops applying.
+  const highlightedZoneId = zones.some((zone) => zone.id === highlightedZone) ? highlightedZone : null;
+
   // ── Overlays and price lines ───────────────────────────────────────────────
+  // Level and accepted-price colours come from the live appearance: the canvas
+  // needs literal values, and the light tokens are much darker than the dark ones.
+  const themeColors = useChartThemeColors();
+  const zoneOverlay = useMemo(() => (preferences.supportResistance
+    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, colors: themeColors })
+    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, themeColors]);
+
+  const planLines = useMemo(
+    () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, colors: themeColors }) : []),
+    [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, themeColors],
+  );
   const overlaySpec = useMemo(() => {
     const base = buildInstitutionalOverlaySpec({
       showZones: false,
@@ -283,21 +295,20 @@ export function TechnicalAnalysisChart({
       showVolumeProfileHistogram: showVpvr,
     });
     return {
-      bands: [...base.bands, ...optionsOverlay.bands],
-      lines: [...base.lines, ...optionsOverlay.lines],
+      // Zone boxes first so the Options wall lines paint over them.
+      bands: [...zoneOverlay.bands, ...base.bands, ...optionsOverlay.bands],
+      lines: [...base.lines, ...optionsOverlay.lines, ...zoneOverlay.labels, ...planLines],
       ...(base.histogram ? { histogram: base.histogram } : {}),
     };
-  }, [visibleProfile, showVpvr, optionsOverlay]);
+  }, [visibleProfile, showVpvr, optionsOverlay, zoneOverlay, planLines]);
 
-  // Level and accepted-price colours come from the live appearance: the canvas
-  // needs literal values, and the light tokens are much darker than the dark ones.
-  const themeColors = useChartThemeColors();
+  // Only the accepted price is a price line now; zones are boxes, not lines.
   const priceLines = useMemo<ChartPriceLineSpec[]>(() => buildPriceLineSpecs({
     acceptedPrice,
-    levels: activeLevels,
-    showLevels: preferences.supportResistance,
+    levels: null,
+    showLevels: false,
     colors: themeColors,
-  }), [acceptedPrice, preferences.supportResistance, activeLevels, themeColors]);
+  }), [acceptedPrice, themeColors]);
 
   // ── Live tick: candle and volume always move together ──────────────────────
   useEffect(() => {
@@ -476,12 +487,16 @@ export function TechnicalAnalysisChart({
         rows={srRows}
         acceptedPrice={acceptedPrice}
         priceLabel={priceProvenance ?? null}
-        basisLabel={activeLevels?.basisInterval === 'Week' ? 'W1' : 'D1'}
-        nearest={nearest}
-        statisticsReason={statistics?.status === 'unavailable' ? statistics.reason : null}
-        levelsError={levelsError}
+        basisLabel={zoneBasisLabel(interval)}
+        unavailableReason={zoneResult.status === 'unavailable' ? zoneResult.reason : null}
+        methodology={zoneResult.status === 'available' ? zoneResult.methodology : null}
         currency={currency}
         contextEntitled={contextEntitled}
+        highlightedId={highlightedZoneId}
+        onSelectZone={setHighlightedZone}
+        plan={zonePlan}
+        planOnChart={planOnChart}
+        onTogglePlanOnChart={setPlanOnChart}
       />
     </section>
   );

@@ -13,8 +13,14 @@ export interface BandSpec {
   high: number;
   fill: string;
   border: string;
+  /** Painted at the band's top-left; an empty label paints nothing. */
   label: string;
   labelColor: string;
+  /**
+   * Which edges get the 1px border. Defaults to `'all'` (a full rectangle);
+   * S/D zones stroke only the edge facing price so the contact line stays crisp.
+   */
+  edges?: 'all' | 'top' | 'bottom' | 'top-bottom';
 }
 
 /** Pane edge a label hugs. Callers choose the side for their collision column. */
