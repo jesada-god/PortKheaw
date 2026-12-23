@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -169,11 +169,17 @@ describe('production guard — no way around it', () => {
      * file wins, so the run is a dev run — and if the file were ever absent the
      * guard would then see the production value from the environment and refuse.
      */
-    const target = resolveDevSupabaseTarget('probe', {
+    const run = () => resolveDevSupabaseTarget('probe', {
       NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL,
       SUPABASE_SERVICE_ROLE_KEY: 'leftover',
     } as unknown as NodeJS.ProcessEnv);
-    expect(target.projectRef).not.toBe('jjmenqktnabmajpqxzhr');
+    // Either way the invariant holds: production is never the answer. With a
+    // dev file the file wins; without one (CI, a fresh clone) the guard refuses.
+    if (existsSync(resolve(process.cwd(), DEV_ENV_FILE))) {
+      expect(run().projectRef).not.toBe('jjmenqktnabmajpqxzhr');
+    } else {
+      expect(run).toThrow(ProductionTargetError);
+    }
   });
 
   it('refuses when only the environment names a target and it is production', () => {

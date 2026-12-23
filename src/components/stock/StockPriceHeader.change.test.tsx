@@ -505,7 +505,9 @@ describe('StockPriceHeader daily change display', () => {
 
   it('F: a connected socket on a closed market still reads ปิดตลาด', () => {
     render(baseProps(BASE_QUOTE, { connectionState: 'awaiting-data' }, { currentSession: 'CLOSED' }));
-    expect(container.textContent).toContain('เชื่อมต่อแล้ว · รอข้อมูลสด');
+    // Since 6fca50c a closed market shows no live-connection pill at all:
+    // there are no ticks to wait for, so "waiting for live data" would mislead.
+    expect(container.textContent).not.toContain('เชื่อมต่อแล้ว · รอข้อมูลสด');
     expect(container.textContent).toContain('ปิดตลาด');
     expect(container.querySelector('[data-testid="current-session-label"]')?.textContent)
       .not.toContain('ตลาดเปิด');
