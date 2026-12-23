@@ -6,6 +6,7 @@ import { AlphaVantageProvider } from './providers/alpha-vantage/provider';
 import { StooqHistoricalProvider } from './providers/stooq/provider';
 import { NasdaqHistoricalProvider } from './providers/nasdaq/provider';
 import { YahooHistoricalProvider } from './providers/yahoo/historical';
+import { YahooProfileProvider } from './providers/yahoo/profile';
 import { HistoricalMarketDataService, type HistoricalProvider } from './historical-service';
 import { SharedRequestCache } from '@/src/lib/shared-request-cache';
 import type { CompanyProfile, HistoricalPrices, HistoricalRange, MarketOverview, ProviderResult, Quote, SymbolSearchResult } from './types';
@@ -103,6 +104,10 @@ export function getCompanyProfileService(): CompanyProfileService {
       secondaryKey
         ? new FinancialModelingPrepProfileProvider(secondaryKey)
         : null,
+      undefined,
+      undefined,
+      undefined,
+      new YahooProfileProvider(),
     );
   }
   return profileService;

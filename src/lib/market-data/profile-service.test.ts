@@ -338,3 +338,50 @@ describe('Company Profile database snapshot', () => {
     expect(primary.getCompanyProfile).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Company Profile last-resort provider', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'info').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('serves the keyless profile when every keyed provider fails', async () => {
+    const primary = provider('alpha-vantage', async () => {
+      throw new MarketDataError('rate-limited', 'quota', 45);
+    });
+    const lastResort = provider('yahoo-finance-profile', async (symbol) => result(symbol, 'yahoo-finance-profile'));
+    const service = new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, null, lastResort);
+
+    const resolved = await service.getCompanyProfile('AAPL');
+
+    expect(resolved.providerUsed).toBe('yahoo-finance-profile');
+    expect(resolved.data.name).toBe('AAPL Company');
+    expect(resolved.reasonCode).toContain('LAST_RESORT_USED');
+  });
+
+  it('does not call the last resort while the keyed chain succeeds', async () => {
+    const primary = provider('alpha-vantage', async (symbol) => result(symbol, 'alpha-vantage'));
+    const lastResort = provider('yahoo-finance-profile', async (symbol) => result(symbol, 'yahoo-finance-profile'));
+    const service = new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, null, lastResort);
+
+    await service.getCompanyProfile('AAPL');
+
+    expect(lastResort.getCompanyProfile).not.toHaveBeenCalled();
+  });
+
+  it('keeps the original error when the last resort also fails', async () => {
+    const primary = provider('alpha-vantage', async () => {
+      throw new MarketDataError('rate-limited', 'quota', 45);
+    });
+    const lastResort = provider('yahoo-finance-profile', async () => {
+      throw new MarketDataError('upstream-unavailable', 'down');
+    });
+    const service = new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, null, lastResort);
+
+    await expect(service.getCompanyProfile('AAPL')).rejects.toMatchObject({ code: 'upstream-unavailable' });
+  });
+});

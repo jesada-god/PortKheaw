@@ -312,6 +312,7 @@ export function resolveAssetPresentationPolicy(
 const PROFILE_SOURCE_NAMES: Record<string, string> = {
   'continuous-market': 'Yahoo Finance',
   'yahoo-finance-chart': 'Yahoo Finance',
+  'yahoo-finance-profile': 'Yahoo Finance',
   'financial-modeling-prep': 'Financial Modeling Prep',
   'alpha-vantage': 'Alpha Vantage',
   finnhub: 'Finnhub',

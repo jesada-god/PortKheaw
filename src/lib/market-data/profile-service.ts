@@ -216,6 +216,12 @@ export class CompanyProfileService {
      */
     private readonly snapshots: CompanyProfileSnapshotRepository | null
       = createCompanyProfileSnapshotRepository(),
+    /**
+     * A keyless source tried only after the keyed chain has failed outright.
+     * It is never asked for a logo, so it costs nothing while the keyed
+     * providers are healthy.
+     */
+    private readonly lastResort: CompanyProfileProvider | null = null,
   ) {}
 
   async getCompanyProfile(symbol: string): Promise<CompanyProfileResult> {
@@ -482,6 +488,26 @@ export class CompanyProfileService {
   }
 
   private async loadProviders(symbol: string): Promise<ProviderChainResult> {
+    try {
+      return await this.loadKeyedProviders(symbol);
+    } catch (cause) {
+      const chainError = marketError(cause);
+      if (!this.lastResort || chainError.code === 'invalid-request') throw chainError;
+      const chainReason = chainError.context?.reason ?? providerReason('PRIMARY', chainError);
+      try {
+        const result = await this.requestProvider(this.lastResort, symbol);
+        return {
+          ...result,
+          provider: result.provider ?? this.lastResort.id,
+          reasonCode: `${chainReason}; LAST_RESORT_USED`,
+        };
+      } catch {
+        throw chainError;
+      }
+    }
+  }
+
+  private async loadKeyedProviders(symbol: string): Promise<ProviderChainResult> {
     let primaryError: MarketDataError;
     try {
       const result = await this.requestProvider(this.primary, symbol);
