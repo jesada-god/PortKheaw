@@ -214,7 +214,7 @@ export function TransactionHistoryClient({
       <button
         type="button"
         onClick={toggleVisibility}
-        aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงินชั่วคราว'}
+        aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงิน'}
         className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-400 hover:text-white"
       >
         {showBalances ? <EyeOff size={19} /> : <Eye size={19} />}

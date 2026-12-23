@@ -13,13 +13,13 @@ describe('settings preferences contract', () => {
     expect(device).not.toContain('Data Saver');
   });
 
-  it('uses a page-local reveal without disabling the persisted privacy preference', () => {
+  it('remembers the eye button both ways, as the same saved preference as settings', () => {
     const hook = read('src/hooks/usePortfolioPrivacy.ts');
     const runtime = read('src/components/layout/AppRuntime.tsx');
     const store = read('src/store/useStore.ts');
-    expect(hook).toContain('temporarilyRevealed');
-    expect(hook).toContain('DEVICE_PREFERENCES_SYNC_EVENT');
-    expect(hook).not.toContain('setPrivacyMode(false)');
+    // No page-local reveal any more: showing is saved exactly like hiding.
+    expect(hook).not.toContain('temporarilyRevealed');
+    expect(hook).toContain('setPrivacyMode(!privacyMode)');
     expect(runtime).toContain("event.key === 'nexora-ai-storage'");
     expect(store).toContain('privacyMode: true');
     expect(read('src/lib/privacy.ts')).toContain("'••••••'");

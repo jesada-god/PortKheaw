@@ -63,6 +63,7 @@ import { OptionPositionCard } from './tracker/OptionPositionCard';
 import { PositionToolAction } from './PositionToolAction';
 import { PortfolioSummaryCard } from './tracker/PortfolioSummaryCard';
 import { PortfolioValueHistory } from './tracker/PortfolioValueHistory';
+import { PortfolioMoodKheaw } from './PortfolioMoodKheaw';
 import {
   AccountingDetails,
   EmptyAssets,
@@ -594,7 +595,7 @@ export function PortfolioClient({
   const privacyButton = <button
     type="button"
     onClick={toggleVisibility}
-    aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงินชั่วคราว'}
+    aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงิน'}
     aria-pressed={!showBalances}
     className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
   >{showBalances ? <EyeOff size={19} /> : <Eye size={19} />}</button>;
@@ -667,6 +668,7 @@ export function PortfolioClient({
       onEditValue={onEdit}
       editDisabled={!isOnline || Boolean(portfolio.archivedAt)}
       allocation={slices}
+      mascot={<PortfolioMoodKheaw summary={target} visible={showBalances} testId="portfolio-hero-kheaw" />}
       notes={<>
         {missingPriceNote}
         {target.cycleStartedAt && <p className="mt-3 rounded-[var(--radius-control)] bg-[var(--surface-hover)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]" data-testid="portfolio-cycle-note">
