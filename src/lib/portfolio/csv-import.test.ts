@@ -48,3 +48,36 @@ describe('CSV import', () => {
     expect(result.rows[0].error).not.toBeNull();
   });
 });
+
+describe('broker exports', () => {
+  const PORTFOLIO_ID = '6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+  it('reads a Webull order history: fills only, Avg Price, US dates, New York time', () => {
+    const text = [
+      'Name,Symbol,Side,Status,Filled,Total Qty,Price,Avg Price,Time-in-Force,Placed Time,Filled Time',
+      'Apple,AAPL,Buy,Filled,5,5,@MKT,180.50,DAY,01/15/2026 09:30:00 EST,01/15/2026 09:31:05 EST',
+      'Apple,AAPL,Sell,Cancelled,0,5,200.00,,GTC,01/16/2026 10:00:00 EST,',
+    ].join('\n');
+    const { rows, fileError } = previewCsvImport({ text, portfolioId: PORTFOLIO_ID, timezone: 'Asia/Bangkok' });
+    expect(fileError).toBeNull();
+    expect(rows[0]).toMatchObject({ type: 'acquisition', symbol: 'AAPL', quantity: '5', price: '180.50', error: null });
+    expect(rows[0].occurredAt.startsWith('2026-01-15T21:31')).toBe(true);
+    expect(rows[1].error).toBeNull();
+    expect(rows[1].skipped).toContain('Cancelled');
+  });
+
+  it('reads an Interactive Brokers trade list with signed quantity and fees', () => {
+    const text = [
+      'Symbol,Buy/Sell,TradeDate,Quantity,TradePrice,IBCommission',
+      'MSFT,SELL,20260210,-3,410.25,-1.05',
+    ].join('\n');
+    const { rows } = previewCsvImport({ text, portfolioId: PORTFOLIO_ID, timezone: 'Asia/Bangkok' });
+    expect(rows[0]).toMatchObject({ type: 'disposal', symbol: 'MSFT', quantity: '3', price: '410.25', fee: '1.05' });
+    expect(rows[0].occurredAt.startsWith('2026-02-10')).toBe(true);
+  });
+
+  it('still reads day-first Thai dates', () => {
+    const text = 'date,type,amount\n13/02/2026,deposit,100\n03/04/2026,deposit,100';
+    const { rows } = previewCsvImport({ text, portfolioId: PORTFOLIO_ID, timezone: 'Asia/Bangkok' });
+    expect(rows.map((row) => row.occurredAt.slice(0, 10))).toEqual(['2026-02-13', '2026-04-03']);
+  });
+});

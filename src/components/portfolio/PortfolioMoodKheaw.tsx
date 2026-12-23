@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  portfolioAssetCount,
-  portfolioEmptyMascotState,
-  portfolioTodayState,
-  resolvePortfolioMascotState,
-  type PortfolioMascotState,
-} from '@/src/lib/portfolio/goal-card';
+import { portfolioSummaryMascotState, type PortfolioMascotState } from '@/src/lib/portfolio/goal-card';
 import type { PortfolioSummary } from '@/src/lib/portfolio/types';
 import { PortfolioGoalMascot } from './PortfolioGoalMascot';
 
@@ -19,25 +13,8 @@ const MASKED_STATE: PortfolioMascotState = {
   message: '',
 };
 
-/**
- * The same mood the goal card computes, read off any summary — so the Overview
- * card, the tracker hero and the goal card can never show three different
- * Kheaws for one portfolio.
- */
-export function portfolioMoodState(summary: PortfolioSummary): PortfolioMascotState {
-  if (portfolioAssetCount(summary) === 0) {
-    // Sold out but with a result to show (a cycle that ended in profit or loss
-    // and still holds the cash) keeps its mood; truly empty gets the laptop.
-    if (summary.totalGain === null || summary.totalGain === 0 || summary.cashBalance <= 0) {
-      return portfolioEmptyMascotState();
-    }
-  }
-  return resolvePortfolioMascotState({
-    todayReturnPct: summary.todayChangePercent,
-    totalReturnPct: summary.totalGainPercent,
-    todayDataComplete: portfolioTodayState(summary).kind === 'ready',
-  });
-}
+/** The shared rule, so the Home card and the tracker hero never disagree. */
+export const portfolioMoodState = portfolioSummaryMascotState;
 
 /**
  * น้องเขียวตามอารมณ์พอร์ต, sized to sit beside a headline figure.

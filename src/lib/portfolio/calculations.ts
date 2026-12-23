@@ -14,7 +14,16 @@ import {
   resolveDayChangeBasis,
   type DayChangeBasis,
 } from './day-change';
-import type { HoldingLot, HoldingSummary, MarketPriceInput, PortfolioSummary, PortfolioTransaction } from './types';
+import type {
+  HoldingLot,
+  HoldingSummary,
+  MarketPriceInput,
+  PortfolioCycle,
+  PortfolioSummary,
+  PortfolioTransaction,
+  RealizedYear,
+} from './types';
+import { isWithholdingTax } from './dividend-tax';
 
 function ordered(transactions: PortfolioTransaction[]) {
   return [...transactions].sort((left, right) =>
@@ -180,6 +189,24 @@ export function calculatePortfolio(
   let previousCyclesGain = 0n;
   let cycleStartedAt: string | null = null;
   const CYCLE_FLAT_CASH = decimal('0.01');
+  /** Cycles already closed off, oldest first — the "ประวัติรอบการลงทุน" list. */
+  const cycles: PortfolioCycle[] = [];
+
+  /*
+    Realized money by calendar year (the ledger's own date, Bangkok calendar as
+    entered): what was locked in by selling, paid out as dividends, charged as
+    fees, and withheld as dividend tax. Options are added after the replay.
+  */
+  const realizedYears = new Map<string, { trades: Fixed; options: Fixed; dividends: Fixed; fees: Fixed; withholdingTax: Fixed }>();
+  const yearOf = (transaction: PortfolioTransaction) => (transaction.occurredAt ?? '').slice(0, 4);
+  const realizedYear = (year: string) => {
+    let entry = realizedYears.get(year);
+    if (!entry) {
+      entry = { trades: 0n, options: 0n, dividends: 0n, fees: 0n, withholdingTax: 0n };
+      realizedYears.set(year, entry);
+    }
+    return entry;
+  };
 
   const isCashOutflow = (transaction: PortfolioTransaction) =>
     transaction.type === 'withdrawal'
@@ -205,6 +232,14 @@ export function calculatePortfolio(
         openContracts = prefix.positions.some((position) => position.status === 'open');
       }
       if (!openContracts && totalCash <= CYCLE_FLAT_CASH) {
+        const endedAt = transaction.occurredAtTime ?? transaction.occurredAt;
+        const first = orderedTransactions[0];
+        cycles.push({
+          startedAt: cycleStartedAt ?? (first.occurredAtTime ?? first.occurredAt),
+          endedAt,
+          gain: number(totalCash - netInvested - previousCyclesGain),
+          peak: number(cyclePeak),
+        });
         previousCyclesGain = totalCash - netInvested;
         resetInvested = netInvested;
         resetCash = totalCash;
@@ -228,9 +263,13 @@ export function calculatePortfolio(
     } else if (transaction.type === 'dividend') {
       cash += amount;
       otherRealized += amount;
+      realizedYear(yearOf(transaction)).dividends += amount;
     } else if (transaction.type === 'fee') {
       cash -= amount;
       otherRealized -= amount;
+      const year = realizedYear(yearOf(transaction));
+      if (isWithholdingTax(transaction)) year.withholdingTax += amount;
+      else year.fees += amount;
     } else if (transaction.type === 'adjustment') {
       cash += amount;
       netDeposited += amount;
@@ -331,6 +370,7 @@ export function calculatePortfolio(
       state.quantity -= event.quantity;
       state.costBasis -= removedCost;
       state.realizedGain += proceeds - removedCost;
+      realizedYear(yearOf(transaction)).trades += proceeds - removedCost;
       cash += proceeds;
     }
     states.set(event.symbol, state);
@@ -338,6 +378,30 @@ export function calculatePortfolio(
 
   const optionLedger = calculateOptionLedger(transactions, optionQuotes, today, session);
   cash += decimal(optionLedger.cashFlow);
+  /*
+    A contract's realized gain is booked to the year of its last transaction.
+    A position partly closed in one year and finished in the next is therefore
+    counted wholly in the later one — the options ledger keeps one running
+    figure per contract, not one per close.
+  */
+  for (const position of optionLedger.positions) {
+    if (position.realizedGain === 0 || position.transactions.length === 0) continue;
+    const last = position.transactions.reduce((latest, item) =>
+      (item.occurredAtTime ?? item.occurredAt) > (latest.occurredAtTime ?? latest.occurredAt) ? item : latest);
+    realizedYear(yearOf(last)).options += decimal(position.realizedGain);
+  }
+  const realizedByYear: RealizedYear[] = [...realizedYears.entries()]
+    .filter(([year]) => /^\d{4}$/.test(year))
+    .sort(([left], [right]) => right.localeCompare(left))
+    .map(([year, entry]) => ({
+      year,
+      trades: number(entry.trades),
+      options: number(entry.options),
+      dividends: number(entry.dividends),
+      fees: number(entry.fees),
+      withholdingTax: number(entry.withholdingTax),
+      total: number(entry.trades + entry.options + entry.dividends - entry.fees - entry.withholdingTax),
+    }));
 
   let totalMarketValue = 0n;
   let totalTodayChange = 0n;
@@ -488,6 +552,8 @@ export function calculatePortfolio(
     returnBasis: number(cyclePeak),
     previousCyclesGain: number(previousCyclesGain),
     cycleStartedAt,
+    cycles,
+    realizedByYear,
     todayChange: totalToday === null ? null : number(totalToday),
     todayChangePercent: totalToday === null || previousValue === null ? null : number(fixedPercent(totalToday, previousValue)),
     /*

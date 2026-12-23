@@ -56,8 +56,9 @@ export function CsvImportSheet({
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
 
-  const valid = preview?.rows.filter((row) => row.error === null) ?? [];
+  const valid = preview?.rows.filter((row) => row.error === null && !row.skipped) ?? [];
   const invalid = preview?.rows.filter((row) => row.error !== null) ?? [];
+  const skipped = preview?.rows.filter((row) => row.error === null && row.skipped) ?? [];
 
   function load(next: string, nextPortfolioId = portfolioId) {
     setText(next);
@@ -146,6 +147,7 @@ export function CsvImportSheet({
           <p className="text-xs leading-5 text-[var(--text-muted)]">
             แถวแรกเป็นหัวตาราง ต้องมี <b>date</b> และ <b>type</b> ส่วนคอลัมน์อื่นใส่เท่าที่มี:
             symbol, quantity, price, fee, amount (หัวตารางภาษาไทยก็ได้ เช่น วันที่ ประเภท จำนวน ราคา)
+            {' '}ไฟล์ประวัติคำสั่งจาก Webull และรายการเทรดจาก Interactive Brokers ใช้ได้เลยโดยไม่ต้องแก้หัวตาราง
             ประเภทที่รับ: buy/ซื้อ, sell/ขาย, deposit/ฝาก, withdraw/ถอน, dividend/ปันผล, fee/ค่าธรรมเนียม · ตัวเลขเป็น USD
           </p>
           <pre className="overflow-x-auto rounded-[var(--radius-mark)] bg-[var(--surface-hover)] p-2 text-[11px] leading-4 text-[var(--text-secondary)]">{CSV_IMPORT_TEMPLATE}</pre>
@@ -168,12 +170,15 @@ export function CsvImportSheet({
         <p className="text-sm font-semibold text-[var(--text)]">
           พร้อมนำเข้า {valid.length} รายการ
           {invalid.length > 0 && <span className="text-[var(--warning)]"> · มีปัญหา {invalid.length} แถว (ต้องแก้ก่อนนำเข้า)</span>}
+          {skipped.length > 0 && <span className="font-normal text-[var(--text-muted)]"> · ข้าม {skipped.length} แถวที่ไม่ได้จับคู่</span>}
         </p>
         <ul className="max-h-64 divide-y divide-[var(--border)] overflow-y-auto rounded-[var(--radius-control)] border border-[var(--border)] text-xs">
-          {[...invalid, ...valid].slice(0, 100).map((row) => <li key={row.line} className="flex min-w-0 items-baseline gap-2 px-3 py-2">
+          {[...invalid, ...valid, ...skipped].slice(0, 100).map((row) => <li key={row.line} className="flex min-w-0 items-baseline gap-2 px-3 py-2">
             <span className="w-10 shrink-0 text-[var(--text-muted)]">#{row.line}</span>
             {row.error
               ? <span className="min-w-0 text-[var(--warning)]">{row.error}</span>
+              : row.skipped
+              ? <span className="min-w-0 text-[var(--text-muted)]">{row.skipped}</span>
               : <span className="min-w-0 text-[var(--text-secondary)]">
                 <b className="text-[var(--text)]">{CSV_IMPORT_TYPE_LABELS[row.type!]}</b>
                 {' '}{row.occurredAt.slice(0, 10)}

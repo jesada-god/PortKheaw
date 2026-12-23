@@ -35,6 +35,11 @@ export interface TransactionFormState {
   expirationDate: string;
   multiplier: string;
   idempotencyKey: string;
+  /**
+   * Dividend only, new rows only: the tax withheld before the dividend landed.
+   * Saved as a second `fee` row — see `dividend-tax.ts`.
+   */
+  withholdingTax?: string;
 }
 
 /**
@@ -197,8 +202,25 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
         {form.type === 'initial_position' && <Field label={`เงินสดตั้งต้น (${form.originalCurrency})`} error={errors.amount} helper="ใส่ 0 ได้ หากต้องการนำเข้าเฉพาะสถานะหุ้น">
           <DecimalInput value={form.amount} onChange={(value) => onChange('amount', value)} placeholder="0.00" />
         </Field>}
-      </div> : <Field label={`จำนวนเงิน (${form.originalCurrency})`} error={errors.amount}>
+      </div> : <Field label={form.type === 'dividend' ? `ปันผลก่อนหักภาษี (${form.originalCurrency})` : `จำนวนเงิน (${form.originalCurrency})`} error={errors.amount}>
         <DecimalInput value={form.amount} onChange={(value) => onChange('amount', value)} signed={signedAmount} />
+      </Field>}
+      {form.type === 'dividend' && !editing && <Field
+        label={`ภาษีหัก ณ ที่จ่าย (${form.originalCurrency}) ไม่บังคับ`}
+        error={errors.withholdingTax}
+        helper="หุ้นสหรัฐฯ มักหักภาษีปันผล 15% สำหรับผู้ถือที่อยู่ไทย ใส่ไว้แล้วเงินสดจะตรงกับที่เข้าบัญชีจริง"
+      >
+        <div className="flex gap-2">
+          <DecimalInput value={form.withholdingTax ?? ''} onChange={(value) => onChange('withholdingTax', value)} placeholder="0.00" />
+          <button
+            type="button"
+            className="min-h-11 shrink-0 rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+            disabled={!(Number(form.amount) > 0)}
+            onClick={() => onChange('withholdingTax', (Math.round(Number(form.amount) * 15) / 100).toFixed(2))}
+          >
+            15%
+          </button>
+        </div>
       </Field>}
 
       <div className="grid gap-4 sm:grid-cols-2">

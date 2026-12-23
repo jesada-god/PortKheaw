@@ -189,7 +189,7 @@ export function PortfolioValueHistory({
               <p className="text-[var(--text-muted)]">{shortDate(active.date)} · ทุนสุทธิ {money(active.invested)}</p>
             </div>}
           </div>
-          {history?.optionsExcluded && <p className="mt-2 text-[11px] text-[var(--text-muted)]">ไม่รวมมูลค่าออปชันที่เปิดอยู่ เพราะไม่มีราคาย้อนหลังของสัญญา</p>}
+          {history?.optionsAtCost && <p className="mt-2 text-[11px] text-[var(--text-muted)]">ออปชันที่เปิดอยู่คิดที่ราคาทุน เพราะไม่มีราคาย้อนหลังของสัญญา</p>}
           {valued.length >= 2 && <button
             type="button"
             onClick={() => setTableOpen((current) => !current)}

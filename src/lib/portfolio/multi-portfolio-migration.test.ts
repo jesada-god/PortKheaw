@@ -90,7 +90,7 @@ describe('multi-portfolio migration and RPC integration', () => {
     } finally {
       await db.close();
     }
-  }, 10_000);
+  }, 30_000); // boots PGlite and applies every migration; 10s timed out under a full parallel run
 
   it('extends the existing model with atomic limits, owner RLS and restrict-only ledger ownership', () => {
     expect(sql).toContain("portfolio_type in ('stock', 'option', 'legacy')");

@@ -1,6 +1,6 @@
 import { fixed, fixedPercent, fixedToNumber, type Fixed } from '../money/fixed';
 import { combineDayChangeSources } from './day-change';
-import type { GoalProgress, PortfolioGoal, PortfolioSummary } from './types';
+import type { GoalProgress, PortfolioGoal, PortfolioSummary, RealizedYear } from './types';
 
 export interface PortfolioValuationCoverage {
   pricedAssets: number;
@@ -10,6 +10,26 @@ export interface PortfolioValuationCoverage {
 
 function sum(values: number[]): number {
   return fixedToNumber(values.reduce<Fixed>((total, value) => total + fixed(value), 0n));
+}
+
+/** Year-by-year realized money, added up across portfolios. */
+function combineRealizedYears(summaries: readonly PortfolioSummary[]): RealizedYear[] {
+  const years = new Map<string, RealizedYear[]>();
+  for (const summary of summaries) {
+    for (const entry of summary.realizedByYear ?? []) years.set(entry.year, [...(years.get(entry.year) ?? []), entry]);
+  }
+  const field = (entries: RealizedYear[], key: Exclude<keyof RealizedYear, 'year'>) => sum(entries.map((entry) => entry[key]));
+  return [...years.entries()]
+    .sort(([left], [right]) => right.localeCompare(left))
+    .map(([year, entries]) => ({
+      year,
+      trades: field(entries, 'trades'),
+      options: field(entries, 'options'),
+      dividends: field(entries, 'dividends'),
+      fees: field(entries, 'fees'),
+      withholdingTax: field(entries, 'withholdingTax'),
+      total: field(entries, 'total'),
+    }));
 }
 
 function sumNullable(values: Array<number | null>): number | null {
@@ -57,6 +77,9 @@ export function aggregatePortfolioSummaries(summaries: readonly PortfolioSummary
     previousCyclesGain,
     cycleStartedAt: summaries.map((summary) => summary.cycleStartedAt ?? null)
       .filter((value): value is string => value !== null).sort().at(-1) ?? null,
+    // Cycles belong to one portfolio's own history; there is no combined list.
+    cycles: summaries.length === 1 ? summaries[0].cycles : undefined,
+    realizedByYear: combineRealizedYears(summaries),
     todayChange,
     todayChangePercent: todayChange === null || previousValue === null
       ? null

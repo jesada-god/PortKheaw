@@ -19,6 +19,8 @@ import { rememberInstrumentLogo } from '@/src/components/instruments/InstrumentL
 import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
 import { useToast } from '@/src/components/ui/Toast';
 import { calculatePortfolio } from '@/src/lib/portfolio/calculations';
+import { listSymbols, portfolioPriceHealth } from '@/src/lib/portfolio/price-health';
+import { dividendTaxKey, withholdingTaxNote } from '@/src/lib/portfolio/dividend-tax';
 import { aggregatePortfolioSummaries, calculateGoalProgress } from '@/src/lib/portfolio/aggregate';
 import { addAssetDestinationId, portfolioAcceptsAsset } from '@/src/lib/portfolio/add-asset';
 import { assetCategoryForSymbol, buildAssetCategories, type AssetCategoryKey } from '@/src/lib/portfolio/asset-categories';
@@ -378,15 +380,25 @@ export function PortfolioClient({
    * just written, through the same guarded action the ledger's delete uses, so
    * an undo that would leave a negative position is refused the same way.
    */
-  function undoTransaction(transactionId: string | undefined) {
-    if (!transactionId) return undefined;
+  function undoTransaction(transactionIds: string | undefined | readonly (string | undefined)[]) {
+    const ids = (Array.isArray(transactionIds) ? transactionIds : [transactionIds])
+      .filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (ids.length === 0) return undefined;
     return {
       label: 'ย้อนกลับ',
       onClick: () => startTransition(async () => {
-        const result = await deletePortfolioTransactionAction(transactionId);
-        addToast(result.ok
+        // Newest first, so a pair (a dividend and its tax) comes off in reverse.
+        let failure: string | null = null;
+        for (const id of [...ids].reverse()) {
+          const result = await deletePortfolioTransactionAction(id);
+          if (!result.ok) {
+            failure = result.message;
+            break;
+          }
+        }
+        addToast(failure === null
           ? { title: 'ย้อนกลับแล้ว', message: 'ลบรายการที่เพิ่งบันทึกออกจาก Ledger แล้ว', type: 'info' }
-          : { title: 'ย้อนกลับไม่สำเร็จ', message: result.message, type: 'error' });
+          : { title: 'ย้อนกลับไม่สำเร็จ', message: failure, type: 'error' });
         router.refresh();
       }),
     };
@@ -467,12 +479,39 @@ export function PortfolioClient({
       setErrors((current) => ({ ...current, occurredAt: dateTime.message }));
       return;
     }
+    const tax = form.type === 'dividend' ? (form.withholdingTax ?? '').trim() : '';
+    if (tax !== '' && !(/^\d+(?:\.\d{1,8})?$/.test(tax) && Number(tax) > 0)) {
+      setErrors((current) => ({ ...current, withholdingTax: 'ใส่จำนวนภาษีมากกว่า 0 หรือเว้นว่างไว้' }));
+      return;
+    }
+    if (tax !== '' && Number(tax) >= Number(form.amount)) {
+      setErrors((current) => ({ ...current, withholdingTax: 'ภาษีต้องน้อยกว่ายอดปันผลก่อนหักภาษี' }));
+      return;
+    }
     startTransition(async () => {
       const result = await createPortfolioTransactionAction(form);
       if (!result.ok) {
         setErrors(result.fields ?? {});
         addToast({ title: 'บันทึกไม่สำเร็จ', message: result.message, type: 'error' });
         return;
+      }
+      let taxId: string | undefined;
+      if (tax !== '') {
+        const taxResult = await createPortfolioTransactionAction({
+          ...form,
+          type: 'fee',
+          amount: tax,
+          symbol: '',
+          note: withholdingTaxNote(form.symbol),
+          idempotencyKey: dividendTaxKey(form.idempotencyKey),
+        });
+        if (!taxResult.ok) {
+          closeForm();
+          addToast({ title: 'บันทึกปันผลแล้ว แต่ภาษียังไม่ได้บันทึก', message: `${taxResult.message} เพิ่มเป็นรายการค่าธรรมเนียมภายหลังได้`, type: 'error' });
+          router.refresh();
+          return;
+        }
+        taxId = taxResult.transactionId;
       }
       closeForm();
       /*
@@ -485,7 +524,7 @@ export function PortfolioClient({
         title: 'เพิ่มรายการแล้ว',
         message: 'พอร์ตจะคำนวณใหม่จาก Ledger ทั้งหมด',
         type: 'success',
-        action: undoTransaction(result.transactionId),
+        action: undoTransaction([result.transactionId, taxId]),
       });
       router.refresh();
     });
@@ -637,9 +676,25 @@ export function PortfolioClient({
     return item.type !== 'OPTION';
   });
 
-  const missingPriceNote = aggregateSummary.hasMissingPrices
-    ? <p className="mt-3 text-xs text-[var(--warning)]">มูลค่ารวมแสดง “—” เพราะมีสินทรัพย์ที่ยังไม่มีราคาจริง ระบบไม่แทนราคาด้วย 0</p>
-    : null;
+  /*
+   * One line at the top when the prices under the total are not trustworthy:
+   * which symbols have no price (the total reads "—"), and which are being
+   * valued from an old saved quote because the provider is not answering.
+   * Read off the hero's own summary, so a detail screen speaks for its own
+   * portfolio and not for all of them.
+   */
+  function priceNote(target: PortfolioSummary) {
+    const health = portfolioPriceHealth(target);
+    return <>
+      {health.missing.length > 0 && <p className="mt-3 text-xs leading-5 text-[var(--warning)]" data-testid="portfolio-price-missing">
+        มูลค่ารวมแสดง “—” เพราะยังไม่มีราคาของ {listSymbols(health.missing)} ระบบไม่แทนราคาด้วย 0
+      </p>}
+      {health.stale.length > 0 && <p className="mt-3 rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] px-3 py-2 text-xs leading-5 text-[var(--warning)]" data-testid="portfolio-price-stale">
+        ดึงราคาล่าสุดของ {listSymbols(health.stale)} ไม่ได้ ตอนนี้ใช้ราคาที่บันทึกไว้
+        {health.oldestAsOf ? ` เมื่อ ${transactionDate(health.oldestAsOf, timezone)}` : ''} ตัวเลขอาจไม่ตรงกับตลาดตอนนี้
+      </p>}
+    </>;
+  }
 
   function heroFor(
     target: PortfolioSummary,
@@ -670,7 +725,7 @@ export function PortfolioClient({
       allocation={slices}
       mascot={<PortfolioMoodKheaw summary={target} visible={showBalances} testId="portfolio-hero-kheaw" />}
       notes={<>
-        {missingPriceNote}
+        {priceNote(target)}
         {target.cycleStartedAt && <p className="mt-3 rounded-[var(--radius-control)] bg-[var(--surface-hover)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]" data-testid="portfolio-cycle-note">
           เริ่มนับรอบใหม่เมื่อ {transactionDate(target.cycleStartedAt, timezone)} (ขายหมดและถอนเงินออกแล้ว)
           {target.previousCyclesGain ? <> · กำไร/ขาดทุนรอบก่อน <span className="figure font-semibold">{signed(target.previousCyclesGain)}</span></> : null}
