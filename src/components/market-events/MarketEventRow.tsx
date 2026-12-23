@@ -1,7 +1,11 @@
 import type { FeedItem } from '@/src/lib/market-events/feed';
 import type { EventFigureView } from '@/src/lib/market-events/figures';
 import type { EventReactionView } from '@/src/lib/market-events/reactions';
-import type { ReleaseFigureView } from '@/src/lib/market-events/release-figures';
+import {
+  OUTLOOK_DISCLAIMER_TH,
+  type ReleaseOutlook,
+  type ReleaseView,
+} from '@/src/lib/market-events/release-outlook';
 import type { MarketEventImportance } from '@/src/lib/market-events/types';
 
 /**
@@ -107,7 +111,7 @@ export function MarketEventRow({
    */
   figure?: EventFigureView | null;
   /** Actual, forecast and previous. Null in the feed, which never shows numbers. */
-  release?: ReleaseFigureView | null;
+  release?: ReleaseView | null;
   /**
    * Why this is a prop: the panel and the feed can both be on screen showing
    * the same day, and two elements answering to `market-events-item-cpi` would
@@ -164,7 +168,7 @@ export function MarketEventRow({
  * The comparison is in a neutral colour on purpose. Above forecast is good news
  * for payrolls and bad news for inflation, so green or red would be an opinion.
  */
-function ReleaseBlock({ release, testId }: { release: ReleaseFigureView; testId: string }) {
+function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: string }) {
   return (
     <div
       className="mt-2 min-w-0 basis-full rounded-lg bg-[var(--surface-elevated)] px-3 py-2"
@@ -199,7 +203,50 @@ function ReleaseBlock({ release, testId }: { release: ReleaseFigureView; testId:
           )}
         </div>
       </dl>
+      {release.outlook && <OutlookBlock outlook={release.outlook} testId={`${testId}-outlook`} />}
     </div>
+  );
+}
+
+/**
+ * What the number tends to mean for US stocks and gold.
+ *
+ * The leans are words in neutral chips, for the reason the comparison above is
+ * neutral, and so that nothing rests on telling two colours apart.
+ */
+function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: string }) {
+  return (
+    <div className="mt-2 border-t border-[var(--hairline)] pt-2" data-testid={testId}>
+      <h4 className="text-xs font-semibold leading-5 text-[var(--text)]">{outlook.headingTh}</h4>
+      {outlook.introTh && (
+        <p className="text-xs leading-5 text-[var(--text-secondary)]">{outlook.introTh}</p>
+      )}
+      {outlook.cases.length > 0 && (
+        <>
+          <ul className="mt-1.5 space-y-2.5">
+            {outlook.cases.map((item) => (
+              <li key={item.id} data-testid={`${testId}-${item.id}`}>
+                <p className="text-xs font-medium leading-5 text-[var(--text)]">{item.titleTh}</p>
+                <p className="mt-0.5 flex flex-wrap gap-1.5">
+                  <LeanChip asset="หุ้น" lean={item.stocks} />
+                  <LeanChip asset="ทอง" lean={item.gold} />
+                </p>
+                <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">{item.bodyTh}</p>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[11px] leading-4 text-[var(--text-muted)]">{OUTLOOK_DISCLAIMER_TH}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function LeanChip({ asset, lean }: { asset: string; lean: string }) {
+  return (
+    <span className="whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+      {asset}: <span className="font-medium text-[var(--text)]">{lean}</span>
+    </span>
   );
 }
 

@@ -43,9 +43,51 @@ export interface ReleaseFigureView {
   forecastLabel: string;
   previousLabel: string;
   previousRevised: boolean;
-  comparisonTh: 'สูงกว่าคาด' | 'ต่ำกว่าคาด' | 'ตามคาด' | null;
+  comparisonTh: ComparisonLabel | null;
   /** False when biquote had no row for this release and every slot is a placeholder. */
   hasSource: boolean;
+}
+
+export type ForecastCase = 'high' | 'near' | 'low';
+export type ComparisonLabel =
+  | 'สูงกว่าคาด' | 'สูงกว่าคาดเล็กน้อย' | 'ตามคาด' | 'ต่ำกว่าคาดเล็กน้อย' | 'ต่ำกว่าคาด';
+
+/**
+ * HOW FAR FROM THE FORECAST STILL COUNTS AS NEAR IT, edges included.
+ *
+ * The app's own choice, not a market standard. Kinds not listed must match at
+ * the precision printed: a tenth of a point on inflation is news.
+ *
+ * `size` is in displayed units (5 = 5K) and holds only for `multiplier`; a row
+ * that arrives in another scale falls back to an exact match.
+ */
+export const NEAR_BANDS: Partial<Record<MarketEventKind, { size: number; multiplier: string }>> = {
+  JOBLESS_CLAIMS: { size: 5, multiplier: 'thousands' },
+  NFP: { size: 25, multiplier: 'thousands' },
+  GDP: { size: 0.2, multiplier: 'none' },
+};
+
+/** 4.5 − 4.3 is 0.2000000000000002, which must still count as 0.2. */
+const FLOAT_SLACK = 1e-9;
+
+/**
+ * The one verdict on actual against forecast. The label under the number and
+ * the explanation below it both read this, so they cannot disagree.
+ */
+export function compareWithForecast(
+  kind: MarketEventKind,
+  row: ReleaseRow,
+): { id: ForecastCase; labelTh: ComparisonLabel } | null {
+  if (row.actual === null || row.forecast === null) return null;
+  if (formatReleaseValue(row.actual, row) === formatReleaseValue(row.forecast, row)) {
+    return { id: 'near', labelTh: 'ตามคาด' };
+  }
+  const gap = displayValue(row.actual, row) - displayValue(row.forecast, row);
+  const band = NEAR_BANDS[kind];
+  if (band && band.multiplier === row.multiplier && Math.abs(gap) <= band.size + FLOAT_SLACK) {
+    return { id: 'near', labelTh: gap > 0 ? 'สูงกว่าคาดเล็กน้อย' : 'ต่ำกว่าคาดเล็กน้อย' };
+  }
+  return gap > 0 ? { id: 'high', labelTh: 'สูงกว่าคาด' } : { id: 'low', labelTh: 'ต่ำกว่าคาด' };
 }
 
 export const NO_VALUE = '—';
@@ -77,7 +119,6 @@ export function toReleaseFigure(
   const print = (value: number | null) =>
     (value === null || !row ? NO_VALUE : formatReleaseValue(value, row));
   const actual = row?.actual ?? null;
-  const forecast = row?.forecast ?? null;
   const revised = row?.revisedPrevious ?? null;
   const pending = actual === null && new Date(now).valueOf() < new Date(event.at).valueOf();
 
@@ -85,14 +126,10 @@ export function toReleaseFigure(
     metricLabel: series.label,
     actualLabel: pending ? PENDING_TH : print(actual),
     actualPending: pending,
-    forecastLabel: print(forecast),
+    forecastLabel: print(row?.forecast ?? null),
     previousLabel: print(revised ?? row?.previous ?? null),
     previousRevised: revised !== null,
-    comparisonTh: actual === null || forecast === null
-      ? null
-      : print(actual) === print(forecast)
-        ? 'ตามคาด'
-        : actual > forecast ? 'สูงกว่าคาด' : 'ต่ำกว่าคาด',
+    comparisonTh: row ? compareWithForecast(event.kind, row)?.labelTh ?? null : null,
     hasSource: row !== null,
   };
 }
@@ -109,13 +146,16 @@ const MULTIPLIER_SUFFIX: Record<string, string> = { thousands: 'K', millions: 'M
  */
 const FULL_COUNT_FLOOR = 100_000;
 
+/** The number as printed, before its K, M or B. */
+export function displayValue(value: number, { multiplier }: Pick<ReleaseRow, 'multiplier'>): number {
+  return multiplier === 'thousands' && Math.abs(value) >= FULL_COUNT_FLOOR ? value / 1_000 : value;
+}
+
 export function formatReleaseValue(
   value: number,
   { unit, multiplier, digits }: Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>,
 ): string {
-  const scaled = multiplier === 'thousands' && Math.abs(value) >= FULL_COUNT_FLOOR
-    ? value / 1_000
-    : value;
+  const scaled = displayValue(value, { multiplier });
   const magnitude = Math.abs(scaled).toLocaleString('en-US', {
     minimumFractionDigits: digits,
     // Never round away precision the feed did send.

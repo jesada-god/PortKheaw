@@ -12,7 +12,7 @@ import {
 import { buildMarketEventsMonthView } from '@/src/lib/market-events/month-view';
 import type { ReactionRow } from '@/src/lib/market-events/reactions';
 import type { FigureRow } from '@/src/lib/market-events/figures';
-import type { ReleaseFigureView } from '@/src/lib/market-events/release-figures';
+import type { ReleaseView } from '@/src/lib/market-events/release-outlook';
 import { BLS_SERIES } from '@/src/lib/market-events/bls-series';
 import type { ReleaseTiming } from '@/src/lib/market-events/release-timing';
 import type { MarketEvent } from '@/src/lib/market-events/types';
@@ -156,11 +156,12 @@ function render(
     figureRows?: FigureRow[];
   } = {},
   events: MarketEvent[] = EVENTS,
-  releases?: Record<string, ReleaseFigureView>,
+  releases?: Record<string, ReleaseView>,
+  sameTimeNotes?: string[],
 ) {
   const view = buildMarketEventsMonthView({ now, events, ...params });
   if (!view) throw new Error('the view should build for a valid instant');
-  act(() => root.render(<MonthCalendar view={view} releases={releases} />));
+  act(() => root.render(<MonthCalendar view={view} releases={releases} sameTimeNotes={sameTimeNotes} />));
   return view;
 }
 
@@ -732,9 +733,9 @@ describe('the published figures in the day panel', () => {
 });
 
 describe('actual, forecast and previous in the day panel', () => {
-  const RELEASE: ReleaseFigureView = {
+  const RELEASE: ReleaseView = {
     metricLabel: 'CPI YoY', actualLabel: '3.7%', actualPending: false, forecastLabel: '3.5%',
-    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true,
+    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true, outlook: null,
   };
   const slot = (name: string) => at(`[data-testid="market-events-panel-release-cpi-dec${name}"]`);
 
@@ -753,6 +754,25 @@ describe('actual, forecast and previous in the day panel', () => {
   it('gives the comparison no good-or-bad colour', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
     expect(slot('')?.outerHTML).not.toMatch(/--positive|--negative/);
+  });
+
+  it('prints each lean in words, with the reason, the warning and the disclaimer', () => {
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, {
+      'cpi-dec': {
+        ...RELEASE,
+        outlook: {
+          headingTh: 'ตัวเลขแบบนี้มัก...',
+          introTh: null,
+          cases: [{ id: 'high', titleTh: 'สูงกว่าคาด', stocks: 'มักกด', gold: 'มักกด', bodyTh: 'เพราะดอกเบี้ย' }],
+        },
+      },
+    }, ['CPI กับ GDP ออกเวลาเดียวกัน ผลอาจหักล้างกัน']);
+    const block = slot('-outlook');
+    for (const part of ['ตัวเลขแบบนี้มัก...', 'หุ้น: มักกด', 'ทอง: มักกด', 'เพราะดอกเบี้ย', 'ไม่ใช่คำแนะนำการลงทุน']) {
+      expect(block?.textContent).toContain(part);
+    }
+    expect(block?.outerHTML).not.toMatch(/--positive|--negative/);
+    expect(at('[data-testid="market-events-same-time-note"]')?.textContent).toContain('หักล้างกัน');
   });
 
   it('never shows two sources under one release', () => {

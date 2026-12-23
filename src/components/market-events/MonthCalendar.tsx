@@ -5,7 +5,7 @@ import type {
   MonthViewCell,
 } from '@/src/lib/market-events/month-view';
 import { MARK_LEGEND_TH } from '@/src/lib/market-events/month-view';
-import type { ReleaseFigureView } from '@/src/lib/market-events/release-figures';
+import type { ReleaseView } from '@/src/lib/market-events/release-outlook';
 import { IMPORTANCE_MARK_STYLE, MarketEventRow } from './MarketEventRow';
 import {
   dayCellBody,
@@ -67,10 +67,13 @@ import {
 export function MonthCalendar({
   view,
   releases = {},
+  sameTimeNotes = [],
 }: {
   view: MarketEventsMonthView;
   /** Actual, forecast and previous by event id, for the selected day only. */
-  releases?: Record<string, ReleaseFigureView>;
+  releases?: Record<string, ReleaseView>;
+  /** Warnings that releases sharing an instant can cancel each other out. */
+  sameTimeNotes?: readonly string[];
 }) {
   const covered = view.coverage === 'covered';
 
@@ -154,7 +157,7 @@ export function MonthCalendar({
         </ul>
       )}
 
-      <SelectedDayPanel view={view} releases={releases} />
+      <SelectedDayPanel view={view} releases={releases} sameTimeNotes={sameTimeNotes} />
     </section>
   );
 }
@@ -363,9 +366,11 @@ function DayCell({
 function SelectedDayPanel({
   view,
   releases,
+  sameTimeNotes,
 }: {
   view: MarketEventsMonthView;
-  releases: Record<string, ReleaseFigureView>;
+  releases: Record<string, ReleaseView>;
+  sameTimeNotes: readonly string[];
 }) {
   const day = view.selected;
   if (!day) return null;
@@ -394,6 +399,16 @@ function SelectedDayPanel({
           {day.count} รายการ
         </span>
       </div>
+
+      {sameTimeNotes.map((note) => (
+        <p
+          key={note}
+          className="px-3.5 pb-3 text-xs leading-5 text-[var(--text-secondary)] sm:px-4"
+          data-testid="market-events-same-time-note"
+        >
+          {note}
+        </p>
+      ))}
 
       {day.count === 0 ? (
         <p
