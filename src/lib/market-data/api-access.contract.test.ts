@@ -37,7 +37,6 @@ const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'market/search': '/search — the symbol lookup',
   'market/candles': '/stock/{symbol} — the price chart',
   'market/history/[symbol]': '/stock/{symbol} — the historical series',
-  'market/chart-levels': '/stock/{symbol} — support/resistance overlay',
   'analytics/analyst-target/[symbol]': '/stock/{symbol} — the analyst consensus card',
   'analytics/key-statistics/[symbol]': '/stock/{symbol} — the key statistics card',
   'news/summary/[symbol]': '/stock/{symbol} — the News tab',

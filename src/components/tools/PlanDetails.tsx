@@ -22,7 +22,8 @@ import {
  * live here.
  *
  * **Reference levels the app already computes.** Support and resistance come from
- * `/api/market/chart-levels`, the same classic-pivot service the charts read.
+ * `/api/market/chart-levels`, the session-guarded classic-pivot service (the
+ * stock chart now draws Supply/Demand zones instead and no longer calls it).
  * They are fetched only when the section is actually opened, so a reader who
  * never expands it costs nothing, and they are omitted entirely when the service
  * has nothing — an absent level is left absent rather than filled in with a

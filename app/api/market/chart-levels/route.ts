@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access';
 import { getCandleMarketDataService } from '@/src/lib/market-data/candles';
 import { candleIntervalSchema } from '@/src/lib/market-data/candles/contracts';
 import { MarketDataError } from '@/src/lib/market-data/errors';
@@ -12,7 +13,18 @@ const querySchema = z.object({
   timeframe: candleIntervalSchema,
 });
 
+/**
+ * Classic pivot levels for the Stock Planner.
+ *
+ * The stock page used to call this for its S/R overlay; it now builds
+ * Supply/Demand zones from the bars it already has, so the planner — reachable
+ * only with a session and `planner.stock` — is the one caller left. By the
+ * public-surface rule (an endpoint is public only when a signed-out page needs
+ * it) it therefore requires a session.
+ */
 export async function GET(request: NextRequest) {
+  const access = await guardAuthenticatedMarketRoute(request, 'chart-levels');
+  if (access.refusal) return access.refusal;
   return gatewayRouteResponse(request, async () => {
     const query = querySchema.parse({
       symbol: request.nextUrl.searchParams.get('symbol'),
