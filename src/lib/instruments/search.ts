@@ -6,6 +6,7 @@ import type { Database } from '@/src/types/database';
 import type { ProviderResult, SymbolSearchResult } from '@/src/lib/market-data/types';
 import type { InstrumentAssetType } from './types';
 import { normalizeLogoUrl } from './logo-policy';
+import { servedLogoUrl } from './logo-service';
 
 export interface InstrumentSearchOptions {
   assetType?: InstrumentAssetType;
@@ -20,6 +21,15 @@ export interface InstrumentSearchOutcome {
 }
 
 const CACHE_SECONDS = 30;
+
+/**
+ * How many hits of one search may have a logo fetched for them. A lookup spends
+ * the logo provider's monthly credits, and typing walks through a long tail of
+ * tickers nobody will open; the closest matches are the ones worth it. A logo
+ * already stored is shown whatever its position.
+ */
+const SEARCH_LOGO_FETCH_LIMIT = 5;
+
 const cache = new Map<string, { expiresAt: number; outcome: InstrumentSearchOutcome }>();
 
 /**
@@ -40,8 +50,10 @@ async function readPersistedLogos(
     .select('symbol,logo_url')
     .in('symbol', [...new Set(symbols)]);
   if (error) return logos;
+  const closest = new Set(symbols.slice(0, SEARCH_LOGO_FETCH_LIMIT));
   for (const row of (data ?? []) as unknown as Array<{ symbol: string; logo_url: string | null }>) {
-    logos.set(row.symbol, normalizeLogoUrl(row.logo_url));
+    const persisted = normalizeLogoUrl(row.logo_url);
+    logos.set(row.symbol, closest.has(row.symbol) ? servedLogoUrl(row.symbol, persisted) : persisted);
   }
   return logos;
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Header from '@/src/components/layout/Header';
 import { LegalFooterLinks } from '@/src/components/legal/LegalFooterLinks';
+import { LOGO_ATTRIBUTION } from '@/src/lib/legal/logo-attribution';
 import { OPEN_SOURCE_PAGE, openSourceNotices } from '@/src/lib/legal/open-source';
 
 /*
@@ -76,6 +77,17 @@ export default function OpenSourcePage() {
               </div>
             </section>
           ))}
+
+          <section
+            data-testid="logo-attribution"
+            className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow)]"
+          >
+            <h2 className="text-base font-semibold text-[var(--text)]">{LOGO_ATTRIBUTION.title}</h2>
+            <p className="text-sm leading-7">
+              <a href={LOGO_ATTRIBUTION.href} className={LINK}>{LOGO_ATTRIBUTION.label}</a>
+            </p>
+            <p className="max-w-[65ch] text-sm leading-7 text-[var(--text-muted)]">{LOGO_ATTRIBUTION.note}</p>
+          </section>
 
           <LegalFooterLinks />
         </article>

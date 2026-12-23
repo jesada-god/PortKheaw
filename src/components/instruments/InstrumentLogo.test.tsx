@@ -44,7 +44,7 @@ describe('InstrumentLogo', () => {
       root.render(<InstrumentLogo symbol="NVDA" companyName="NVIDIA" logoUrl={null} size={44} />);
     });
     const fallback = container.querySelector('[role="img"]') as HTMLElement;
-    expect(fallback.textContent).toBe('NVD');
+    expect(fallback.textContent).toBe('N');
     expect(fallback.style.width).toBe('44px');
     expect(fallback.style.getPropertyValue('--instrument-logo-desktop-size')).toBe('44px');
     expect(fallback.style.getPropertyValue('--instrument-logo-mobile-size')).toBe('44px');
@@ -52,7 +52,7 @@ describe('InstrumentLogo', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 
-  it('renders a responsive plain logo without a nested frame or image padding', () => {
+  it('gives every logo the same circular tile, whatever appearance a caller asks for', () => {
     act(() => {
       root.render(
         <InstrumentLogo
@@ -70,10 +70,23 @@ describe('InstrumentLogo', () => {
     expect(logo.style.width).toBe('40px');
     expect(logo.style.getPropertyValue('--instrument-logo-desktop-size')).toBe('44px');
     expect(logo.style.getPropertyValue('--instrument-logo-mobile-size')).toBe('40px');
-    expect(logo.className).toContain('bg-transparent');
-    expect(logo.className).not.toContain('border');
+    for (const token of ['rounded-full', 'bg-white', 'overflow-hidden', 'shrink-0']) {
+      expect(logo.className).toContain(token);
+    }
+    // Unknown artwork is inset so the circle never cuts its corners.
     expect(image.className).toContain('object-contain');
-    expect(image.className).not.toContain('p-1');
+    expect(image.className).toContain('p-[14.6%]');
+  });
+
+  it('draws our own prepared file edge to edge and falls back without reporting it', () => {
+    act(() => {
+      root.render(<InstrumentLogo symbol="IREN" companyName="IREN" logoUrl="/api/instruments/logo/IREN?v=1" />);
+    });
+    const image = container.querySelector('img') as HTMLImageElement;
+    expect(image.getAttribute('src')).toBe('/api/instruments/logo/IREN?v=1');
+    expect(image.className).not.toContain('p-[14.6%]');
+    act(() => image.dispatchEvent(new Event('error')));
+    expect(container.querySelector('[role="img"]')?.textContent).toBe('I');
   });
 
   it('does not priority-preload an external provider logo', () => {
@@ -124,7 +137,7 @@ describe('InstrumentLogo', () => {
     expect(image).not.toBeNull();
     act(() => image!.dispatchEvent(new Event('error')));
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('[role="img"]')?.textContent).toBe('AAP');
+    expect(container.querySelector('[role="img"]')?.textContent).toBe('A');
   });
 
   it('draws the logo the page resolved when the caller has none in scope', () => {
@@ -158,7 +171,7 @@ describe('InstrumentLogo', () => {
     act(() => {
       root.render(<InstrumentLogo symbol="AEVA" companyName="Aeva" logoUrl={null} />);
     });
-    expect(container.querySelector('[role="img"]')?.textContent).toBe('AEV');
+    expect(container.querySelector('[role="img"]')?.textContent).toBe('A');
 
     // The add mutation comes back with the URL it resolved and persisted.
     act(() => rememberInstrumentLogo('aeva', 'https://images.example.test/aeva.png'));
@@ -196,7 +209,7 @@ describe('InstrumentLogo', () => {
       root.render(<InstrumentLogo symbol="NVTS" companyName="Navitas" logoUrl={broken} />);
     });
     act(() => container.querySelector('img')!.dispatchEvent(new Event('error')));
-    expect(container.querySelector('[role="img"]')?.textContent).toBe('NVT');
+    expect(container.querySelector('[role="img"]')?.textContent).toBe('N');
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('/api/instruments/logo-invalidate');
     expect(calls[0]).toContain('NVTS');

@@ -60,6 +60,7 @@ export function parseServerEnv(input: Record<string, unknown>) {
       GEMINI_NEWS_MODEL: read('GEMINI_NEWS_MODEL', optionalSecret, undefined),
       ALPHA_VANTAGE_API_KEY: read('ALPHA_VANTAGE_API_KEY', optionalSecret, undefined),
       FMP_API_KEY: read('FMP_API_KEY', optionalSecret, undefined),
+      LOGO_DEV_SECRET_KEY: read('LOGO_DEV_SECRET_KEY', optionalSecret, undefined),
       FINNHUB_API_KEY: read('FINNHUB_API_KEY', optionalSecret, undefined),
       SEC_USER_AGENT: read('SEC_USER_AGENT', optionalSecret, undefined),
       POLYGON_API_KEY: read('POLYGON_API_KEY', optionalSecret, undefined),
