@@ -2,11 +2,11 @@
 
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import FloatingDock from './FloatingDock';
-import { LONG_PRESS_MS, MOVE_SLOP, RELEASE_SLACK } from './dock-gesture';
+import FloatingDock, { CANCEL_PX, HOLD_MS, SLOP_PX } from './FloatingDock';
 import { isNavItemActive, primaryNavItems } from '@/src/config/navigation';
 
 const pathname = vi.hoisted(() => ({ current: '/' }));
@@ -28,20 +28,6 @@ let container: HTMLDivElement;
 let root: Root;
 
 /**
- * Every query this component asks — the pointer-device test and, through
- * AppRuntime, reduced motion — has to answer something. `matches` is what a
- * handset reports: no fine pointer, so no magnification.
- */
-function stubMatchMedia(matches: boolean) {
-  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-    matches,
-    media: query,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-  })));
-}
-
-/**
  * Signed in unless a case says otherwise: that is the state every existing
  * gesture and geometry case was written against, and it must keep behaving
  * exactly as it did.
@@ -54,45 +40,25 @@ async function render(path: string, authenticated = true) {
 const links = () => Array.from(container.querySelectorAll('a'));
 const slots = () => Array.from(container.querySelectorAll<HTMLElement>('li.dock__slot'));
 const dockEl = () => container.querySelector<HTMLElement>('nav.dock')!;
-const dragTip = () => container.querySelector('.dock__drag-tip');
+const pill = () => container.querySelector<HTMLElement>('.dock__pill')!;
+/** The slot the pill is drawn over; fractional while it is between two. */
+const pillAt = () => Number(/translateX\((-?[\d.e-]+)%\)/.exec(pill().style.transform)![1]) / 100;
+const tints = () => links().map((link) => Number(link.style.getPropertyValue('--p')));
 
-/* --------------------------------------------------------------------------
- * Pointer plumbing
- *
- * jsdom has neither a layout engine nor pointer capture, so both are supplied
- * here: a 296px capsule laid out as it is at 320px, and capture methods that
- * record what the component asked for. Everything the gesture decides is read
- * from these numbers, which is what makes the decisions assertable at all.
- * ------------------------------------------------------------------------ */
-
-const DOCK_BOX = { left: 12, top: 646, width: 296, height: 62 };
-const SLOT_WIDTH = 54.4;
-const SLOT_GAP = 3;
+/* jsdom has no layout engine, so the row is given the box it has at 320px. */
+const ROW = { left: 24, top: 640, width: 272, height: 70 };
 
 function layOutDock() {
-  const dock = dockEl();
-  const rect = (left: number, top: number, width: number, height: number) => ({
-    left, top, width, height, right: left + width, bottom: top + height, x: left, y: top,
+  container.querySelector<HTMLElement>('.dock__list')!.getBoundingClientRect = () => ({
+    ...ROW, x: ROW.left, y: ROW.top, right: ROW.left + ROW.width, bottom: ROW.top + ROW.height,
     toJSON: () => ({}),
-  }) as DOMRect;
-
-  dock.getBoundingClientRect = () => rect(DOCK_BOX.left, DOCK_BOX.top, DOCK_BOX.width, DOCK_BOX.height);
-  slots().forEach((slot, index) => {
-    const left = DOCK_BOX.left + 6 + index * (SLOT_WIDTH + SLOT_GAP);
-    slot.getBoundingClientRect = () => rect(left, DOCK_BOX.top + 6, SLOT_WIDTH, DOCK_BOX.height - 12);
   });
-
-  const captured = new Set<number>();
-  dock.setPointerCapture = (id: number) => { captured.add(id); };
-  dock.releasePointerCapture = (id: number) => { captured.delete(id); };
-  dock.hasPointerCapture = (id: number) => captured.has(id);
-  return captured;
 }
 
-/** Centre of slot `index`, in the coordinates `layOutDock` establishes. */
+/** Centre of slot `index` (fractions allowed), in the coordinates above. */
 const slotCenter = (index: number) => ({
-  x: DOCK_BOX.left + 6 + index * (SLOT_WIDTH + SLOT_GAP) + SLOT_WIDTH / 2,
-  y: DOCK_BOX.top + DOCK_BOX.height / 2,
+  x: ROW.left + ((index + 0.5) * ROW.width) / links().length,
+  y: ROW.top + ROW.height / 2,
 });
 
 /**
@@ -120,7 +86,6 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
-  stubMatchMedia(false);
   push.mockClear();
 });
 
@@ -138,10 +103,7 @@ describe('FloatingDock navigation', () => {
     expect(links().map((link) => link.getAttribute('href')))
       .toEqual(['/', '/watchlist', '/search', '/portfolio', '/tools']);
     expect(links().map((link) => link.textContent))
-      .toEqual(['ภาพรวมภาพรวม', 'ติดตามรายการติดตาม', 'ค้นหาค้นหา', 'พอร์ตพอร์ต', 'เครื่องมือเครื่องมือ']);
-    // The visible label and the tooltip are the same string, and the tooltip is
-    // the copy that is hidden from assistive technology.
-    expect(container.querySelectorAll('.dock__tip[aria-hidden="true"]')).toHaveLength(5);
+      .toEqual(['ภาพรวม', 'ติดตาม', 'ค้นหา', 'พอร์ต', 'เครื่องมือ']);
     expect(primaryNavItems).toHaveLength(5);
   });
 
@@ -177,56 +139,16 @@ describe('FloatingDock navigation', () => {
       expect(link.getAttribute('onclick')).toBeNull();
     }
   });
-
-  it('leaves icons unmagnified without a fine pointer', async () => {
-    await render('/');
-    for (const bubble of container.querySelectorAll<HTMLElement>('.dock__bubble')) {
-      // No inline size: the stylesheet owns the resting size, and nothing on a
-      // touch screen can leave an icon stuck at its hover size.
-      expect(bubble.style.width).toBe('');
-      expect(bubble.style.height).toBe('');
-    }
-  });
-
-  it('leaves icons unmagnified when the reader asks for reduced motion', async () => {
-    stubMatchMedia(true);
-    document.documentElement.setAttribute('data-reduce-motion', '');
-    await render('/');
-    for (const bubble of container.querySelectorAll<HTMLElement>('.dock__bubble')) {
-      expect(bubble.style.width).toBe('');
-    }
-  });
 });
 
 /* Regression 1 — the reported handset defect. */
 describe('the active item is the same size as every other item', () => {
   const styles = readFileSync(resolve('app/globals.css'), 'utf8');
 
-  it('gives no slot a width of its own, on any route', async () => {
-    for (const path of ['/', '/watchlist', '/tools/monte-carlo']) {
-      await render(path);
-      const marked = slots().filter((slot) => slot.dataset.active === 'true');
-      expect(marked).toHaveLength(1);
-      // Nothing sizes a slot inline, so all five take the identical flex share.
-      for (const slot of slots()) expect(slot.getAttribute('style')).toBeNull();
-    }
-  });
-
-  it('never widens the current slot in the stylesheet either', () => {
-    // The rule that made the active destination a wide pill. It is gone, and
-    // the equal share that replaced it is what every slot now gets.
-    expect(styles).not.toContain('.dock__slot[data-active="true"] {');
+  it('gives every slot the same share, whatever the route', async () => {
+    await render('/watchlist');
+    for (const slot of slots()) expect(slot.getAttribute('style')).toBeNull();
     expect(styles).toMatch(/\.dock__slot\s*\{[^}]*flex:\s*1 1 0;/);
-  });
-
-  it('marks the current destination with colour alone, never with size', () => {
-    const rule = styles.slice(styles.indexOf('.dock__item[aria-current="page"] .dock__bubble'));
-    const body = rule.slice(0, rule.indexOf('}'));
-    expect(body).toContain('background:');
-    expect(body).toContain('box-shadow: inset');
-    // A transform is how the icon used to grow when it became current.
-    expect(body).not.toContain('transform');
-    expect(body).not.toContain('width');
   });
 
   it('paints a name under every icon while the link keeps the full name', async () => {
@@ -239,217 +161,182 @@ describe('the active item is the same size as every other item', () => {
   });
 });
 
-/* Regression 3, 4, 5 — the press-and-drag gesture. */
+describe('the highlight follows the route', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  const settle = () => act(async () => { vi.advanceTimersByTime(2000); });
+
+  it('starts on the current page, on the server and after mount', async () => {
+    pathname.current = '/portfolio';
+    const html = renderToString(<FloatingDock authenticated />);
+    expect(html).toContain('translateX(300%)');
+    await render('/portfolio');
+    expect(pillAt()).toBe(3);
+    expect(tints()).toEqual([0, 0, 0, 1, 0]);
+  });
+
+  it('springs to a route changed from outside, such as Back', async () => {
+    await render('/portfolio');
+    await render('/watchlist');
+    await act(async () => { vi.advanceTimersByTime(60); });
+    // Under way, not teleported and not finished.
+    expect(pillAt()).toBeLessThan(3);
+    expect(pillAt()).toBeGreaterThan(1);
+    await settle();
+    expect(pillAt()).toBe(1);
+    expect(tints()).toEqual([0, 1, 0, 0, 0]);
+  });
+
+  it('highlights nothing on a page outside every destination', async () => {
+    await render('/settings');
+    expect(pill().style.opacity).toBe('0');
+    expect(tints()).toEqual([0, 0, 0, 0, 0]);
+    // And appears in place, rather than sliding in from the first slot.
+    await render('/tools');
+    await act(async () => { vi.advanceTimersByTime(20); });
+    expect(pillAt()).toBe(4);
+    await settle();
+    expect(pill().style.opacity).toBe('1');
+  });
+
+  it('jumps without a frame of motion when the reader asks for reduced motion', async () => {
+    document.documentElement.setAttribute('data-reduce-motion', '');
+    await render('/');
+    await render('/tools');
+    expect(pillAt()).toBe(4);
+    expect(pill().style.transform).toContain('scale(1, 1)');
+  });
+
+  it('returns to the real page when a navigation goes nowhere', async () => {
+    await render('/');
+    // `push` is a stub, so the route never changes.
+    await fire(links()[3], clickEvent());
+    await settle();
+    expect(push).toHaveBeenCalledWith('/portfolio');
+    expect(pillAt()).toBe(0);
+  });
+});
+
 describe('press-and-drag selection', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-  });
+  beforeEach(() => { vi.useFakeTimers(); });
 
-  async function pressAt(index: number, pointerId = 1) {
-    const dock = dockEl();
-    const captured = layOutDock();
-    const start = slotCenter(index);
-    await fire(dock, pointer('pointerdown', { ...start, pointerId }));
-    return { dock, captured, start };
-  }
-
-  async function hold() {
-    await act(async () => { vi.advanceTimersByTime(LONG_PRESS_MS); });
-  }
-
-  it('navigates once, immediately, on an ordinary tap', async () => {
-    await render('/');
-    const { dock } = await pressAt(3);
-    const target = links()[3];
-
-    // Released well inside the press window: nothing has engaged, so the link's
-    // own click is what navigates and the component adds nothing to it.
-    await fire(dock, pointer('pointerup', slotCenter(3)));
-    expect(dragTip()).toBeNull();
-    expect(push).not.toHaveBeenCalled();
-
-    const click = clickEvent();
-    await fire(target, click);
-    // Not prevented: the browser follows the href exactly as it always did.
-    expect(click.defaultPrevented).toBe(false);
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('does not make a tap wait for the long-press timer', async () => {
-    await render('/');
-    const { dock } = await pressAt(1);
-    const press = pointer('pointerdown', slotCenter(1));
-    // The press itself is never consumed, so the browser is free to raise its
-    // click at once rather than after LONG_PRESS_MS.
-    await fire(dock, press);
-    expect(press.defaultPrevented).toBe(false);
-    expect(dragTip()).toBeNull();
-  });
-
-  it('shows a tooltip and highlights the icon once the hold is recognised', async () => {
-    await render('/');
-    const { captured } = await pressAt(0);
-    expect(dragTip()).toBeNull();
-
-    await hold();
-    expect(dragTip()?.textContent).toBe(primaryNavItems[0].name);
-    expect(slots()[0].dataset.pressed).toBe('true');
-    expect(dockEl().dataset.pressing).toBe('true');
-    // Capture is taken only now, never on the press that might still be a tap.
-    expect(captured.has(1)).toBe(true);
-  });
-
-  it('follows the drag across icons, then navigates once on release', async () => {
-    await render('/');
-    const { dock } = await pressAt(0);
-    await hold();
-
-    await fire(dock, pointer('pointermove', slotCenter(2)));
-    expect(dragTip()?.textContent).toBe(primaryNavItems[2].name);
-    expect(slots().map((slot) => slot.dataset.pressed)).toEqual([undefined, undefined, 'true', undefined, undefined]);
-
-    await fire(dock, pointer('pointermove', slotCenter(4)));
-    expect(dragTip()?.textContent).toBe(primaryNavItems[4].name);
-
-    await fire(dock, pointer('pointerup', slotCenter(4)));
-    expect(push).toHaveBeenCalledTimes(1);
-    expect(push).toHaveBeenCalledWith(primaryNavItems[4].href);
-    // The gesture leaves nothing on screen.
-    expect(dragTip()).toBeNull();
-    expect(dockEl().dataset.pressing).toBeUndefined();
-  });
-
-  it('swallows the click the browser raises after the gesture, so nothing goes twice', async () => {
-    await render('/');
-    const { dock } = await pressAt(1);
-    await hold();
-    await fire(dock, pointer('pointerup', slotCenter(1)));
-    expect(push).toHaveBeenCalledTimes(1);
-
-    const click = clickEvent();
-    await fire(links()[1], click);
-    expect(click.defaultPrevented).toBe(true);
-    expect(push).toHaveBeenCalledTimes(1);
-  });
-
-  it('releases capture when the gesture ends', async () => {
-    await render('/');
-    const { dock, captured } = await pressAt(2);
-    await hold();
-    expect(captured.has(1)).toBe(true);
-    await fire(dock, pointer('pointerup', slotCenter(2)));
-    expect(captured.size).toBe(0);
-  });
-
-  it('abandons the gesture when the reader scrolls vertically instead', async () => {
-    await render('/');
-    const { dock, start } = await pressAt(2);
-    // Movement past the slop before the hold is recognised — a scroll, not a press.
-    await fire(dock, pointer('pointermove', { x: start.x, y: start.y - (MOVE_SLOP + 5) }));
-    await hold();
-
-    expect(dragTip()).toBeNull();
-    await fire(dock, pointer('pointerup', { x: start.x, y: start.y - (MOVE_SLOP + 5) }));
-    expect(push).not.toHaveBeenCalled();
-
-    // And the tap path is still intact afterwards.
-    const click = clickEvent();
-    await fire(links()[2], click);
-    expect(click.defaultPrevented).toBe(false);
-  });
-
-  it('cancels without navigating when the pointer is taken away', async () => {
-    await render('/');
-    const { dock, captured } = await pressAt(3);
-    await hold();
-    expect(dragTip()).not.toBeNull();
-
-    await fire(dock, pointer('pointercancel', slotCenter(3)));
-    expect(push).not.toHaveBeenCalled();
-    expect(dragTip()).toBeNull();
-    expect(captured.size).toBe(0);
-  });
-
-  it('cancels without navigating when the release lands off the dock', async () => {
-    await render('/');
-    const { dock } = await pressAt(1);
-    await hold();
-
-    const away = { x: slotCenter(1).x, y: DOCK_BOX.top - RELEASE_SLACK - 30 };
-    await fire(dock, pointer('pointermove', away));
-    // The highlight drops too, so it is visible that releasing here does nothing.
-    expect(dragTip()).toBeNull();
-    expect(slots().every((slot) => slot.dataset.pressed === undefined)).toBe(true);
-
-    await fire(dock, pointer('pointerup', away));
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('drops a mouse press that is released somewhere else entirely', async () => {
-    await render('/');
-    // No implicit capture for a mouse, so nothing about this release comes back
-    // to the capsule. Without the window-level net the pending timer would go on
-    // to open a selection for a button that is no longer held.
-    await pressAt(2, 7);
-    await act(async () => {
-      window.dispatchEvent(pointer('pointerup', { x: 5, y: 5, pointerId: 7, pointerType: 'mouse' }));
-    });
-    await hold();
-
-    expect(dragTip()).toBeNull();
-    expect(dockEl().dataset.pressing).toBeUndefined();
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('drops a mouse press that is dragged off the capsule before it engages', async () => {
-    await render('/');
-    const { start } = await pressAt(2, 9);
-    await act(async () => {
-      window.dispatchEvent(pointer('pointermove', {
-        x: start.x, y: start.y - 400, pointerId: 9, pointerType: 'mouse',
-      }));
-    });
-    await hold();
-    expect(dragTip()).toBeNull();
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('ignores a secondary button, which belongs to the platform', async () => {
-    await render('/');
+  const advance = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+  async function pressAt(index: number, init = {}) {
     layOutDock();
-    await fire(dockEl(), pointer('pointerdown', { ...slotCenter(0), button: 2, pointerType: 'mouse' }));
-    await hold();
-    expect(dragTip()).toBeNull();
+    await fire(dockEl(), pointer('pointerdown', { ...slotCenter(index), ...init }));
+  }
+  const move = (at: { x: number; y: number }, init = {}) => fire(dockEl(), pointer('pointermove', { ...at, ...init }));
+  const release = (at: { x: number; y: number }, init = {}) => fire(dockEl(), pointer('pointerup', { ...at, ...init }));
+
+  it('selects once, at once, on a tap', async () => {
+    await render('/');
+    await pressAt(3);
+    await release(slotCenter(3));
+    expect(push).not.toHaveBeenCalled();
+    await fire(links()[3], clickEvent());
+    expect(push.mock.calls).toEqual([['/portfolio']]);
+  });
+
+  it('starts following after the hold, and not before', async () => {
+    await render('/');
+    await pressAt(2);
+    await advance(HOLD_MS - 1);
+    expect(pillAt()).toBe(0);
+    await advance(300);
+    expect(pillAt()).toBeGreaterThan(1.5);
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('runs the same gesture for a mouse and a stylus', async () => {
-    for (const pointerType of ['mouse', 'pen'] as const) {
-      await render('/');
-      const dock = dockEl();
-      layOutDock();
-      await fire(dock, pointer('pointerdown', { ...slotCenter(0), pointerType }));
-      await hold();
-      await fire(dock, pointer('pointermove', { ...slotCenter(3), pointerType }));
-      expect(dragTip()?.textContent).toBe(primaryNavItems[3].name);
-      await fire(dock, pointer('pointerup', { ...slotCenter(3), pointerType }));
-      expect(push).toHaveBeenLastCalledWith(primaryNavItems[3].href);
-      push.mockClear();
-    }
+  it('starts following at once when moved past the slop', async () => {
+    await render('/');
+    await pressAt(0);
+    const from = slotCenter(0);
+    await move({ x: from.x + SLOP_PX, y: from.y });
+    await advance(50);
+    expect(pillAt()).toBe(0);
+    await move(slotCenter(1.4));
+    await advance(100);
+    expect(pillAt()).toBeGreaterThan(0.5);
   });
 
-  it('does not let a stray press flag swallow a keyboard activation', async () => {
+  it('goes to the nearest destination on release, exactly once', async () => {
     await render('/');
-    const { dock } = await pressAt(0);
-    await hold();
-    await fire(dock, pointer('pointerup', slotCenter(0)));
-    push.mockClear();
+    await pressAt(0);
+    await move(slotCenter(2.6));
+    await release(slotCenter(2.6));
+    expect(push.mock.calls).toEqual([['/portfolio']]);
+    // The click the browser raises afterwards is not a second selection.
+    const ghost = clickEvent();
+    await fire(links()[3], ghost);
+    expect(ghost.defaultPrevented).toBe(true);
+    // Enter on a focused link never follows a drag, so it always counts.
+    await fire(links()[1], clickEvent(0));
+    expect(push.mock.calls).toEqual([['/portfolio'], ['/watchlist']]);
+  });
 
-    // `detail: 0` is how a browser reports Enter on a focused link. It has no
-    // press behind it and must always reach the link.
-    const keyboardClick = clickEvent(0);
-    await fire(links()[2], keyboardClick);
-    expect(keyboardClick.defaultPrevented).toBe(false);
+  it('stays within the row past either end', async () => {
+    await render('/');
+    await pressAt(3);
+    await move({ x: 2000, y: slotCenter(0).y });
+    await release({ x: 2000, y: slotCenter(0).y });
+    expect(push.mock.calls).toEqual([['/tools']]);
+  });
+
+  it('cancels when released too far above, and the pill goes home first', async () => {
+    await render('/');
+    await pressAt(3);
+    const near = { x: slotCenter(3).x, y: slotCenter(3).y - CANCEL_PX };
+    await move(near);
+    await advance(1000);
+    expect(pillAt()).toBeCloseTo(3);
+    const away = { ...near, y: near.y - 1 };
+    await move(away);
+    await advance(2000);
+    expect(pillAt()).toBe(0);
+    await release(away);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('cancels when the pointer is taken away', async () => {
+    await render('/');
+    await pressAt(3);
+    await advance(HOLD_MS);
+    await fire(dockEl(), pointer('pointercancel', slotCenter(3)));
+    await advance(2000);
+    expect(push).not.toHaveBeenCalled();
+    expect(pillAt()).toBe(0);
+  });
+
+  it('hears a mouse that is released outside the bar', async () => {
+    await render('/');
+    await pressAt(2);
+    act(() => { window.dispatchEvent(pointer('pointerup', { x: 5, y: 5 })); });
+    await advance(1000);
+    // The hold timer died with the press: nothing is following anybody.
+    expect(pillAt()).toBe(0);
+  });
+
+  it('ignores a second finger and a secondary button', async () => {
+    await render('/');
+    await pressAt(1, { button: 2 });
+    await move(slotCenter(4));
+    expect(push).not.toHaveBeenCalled();
+    await pressAt(0);
+    await pressAt(4, { pointerId: 2 });
+    await release(slotCenter(4), { pointerId: 2 });
+    await move(slotCenter(1));
+    await release(slotCenter(1));
+    expect(push.mock.calls).toEqual([['/watchlist']]);
+  });
+
+  it('leaves nothing running after an unmount mid-drag', async () => {
+    await render('/');
+    await pressAt(0);
+    await move(slotCenter(3));
+    const at = slotCenter(3);
+    act(() => root.render(null));
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => { window.dispatchEvent(pointer('pointerup', at)); });
+    expect(push).not.toHaveBeenCalled();
   });
 });
 
@@ -466,13 +353,17 @@ describe('keyboard operation', () => {
     expect(document.activeElement).toBe(links()[1]);
   });
 
-  it('leaves an activated link to navigate itself, with no gesture in the way', async () => {
+  it('navigates on Enter, and leaves a modified click to the browser', async () => {
     await render('/');
-    links()[4].focus();
-    const activation = clickEvent(0);
-    await fire(links()[4], activation);
-    expect(activation.defaultPrevented).toBe(false);
-    expect(push).not.toHaveBeenCalled();
+    await fire(links()[4], clickEvent(0));
+    expect(push.mock.calls).toEqual([['/tools']]);
+    const newTab = new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ctrlKey: true });
+    // Read before jsdom is asked to follow the link itself.
+    let prevented = true;
+    window.addEventListener('click', (event) => { prevented = event.defaultPrevented; event.preventDefault(); }, { once: true });
+    await fire(links()[4], newTab);
+    expect(prevented).toBe(false);
+    expect(push).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -517,10 +408,6 @@ describe('the shell it replaces', () => {
     const body = dock.slice(0, dock.indexOf('}'));
     expect(body).toContain('background: var(--surface-elevated);');
     expect(body).not.toContain('backdrop-filter');
-    expect(styles).not.toContain('.dock__glow');
-    // Hover-only affordances are gated on a real pointer, so a tap cannot leave
-    // a tooltip stranded on a touch screen.
-    expect(styles).toContain('@media (hover: hover) and (pointer: fine) and (min-width: 1024px)');
   });
 
   it('declares no menu of its own', () => {
@@ -545,8 +432,7 @@ describe('dock placement and content clearance', () => {
     expect(body).toContain('left: 50%;');
     // Centred on the viewport and inset from both edges: it cannot overflow at
     // 320px any more than it can at 1440px.
-    expect(body).toContain('width: calc(100% - 24px);');
-    expect(body).toContain('max-width: 430px;');
+    expect(body).toContain('width: min(420px, calc(100% - 32px));');
   });
 
   it('reserves the dock exactly once, in the shell and nowhere else', () => {
@@ -569,22 +455,9 @@ describe('dock placement and content clearance', () => {
     expect(styles.match(/--dock-inset:/g)).toHaveLength(1);
   });
 
-  it('keeps a vertical swipe scrolling the page and a pinch zooming it', () => {
+  it('owns one-finger movement but leaves pinch zoom to the browser', () => {
     const rule = styles.slice(styles.indexOf('\n.dock {'));
-    expect(rule.slice(0, rule.indexOf('\n}'))).toContain('touch-action: pan-y pinch-zoom;');
-    // `none` would take page scrolling away from anyone whose thumb starts on
-    // the capsule, and would remove the zoom this app deliberately keeps.
-    expect(styles).not.toContain('.dock { touch-action: none');
-  });
-
-  it('keeps the drag tooltip above the capsule and out of the way', () => {
-    const rule = styles.slice(styles.indexOf('.dock__drag-tip {'));
-    const body = rule.slice(0, rule.indexOf('}'));
-    expect(body).toContain('bottom: calc(100% + 10px);');
-    expect(body).toContain('pointer-events: none;');
-    // Bounded, so a long Thai name cannot stretch it past the capsule it is
-    // clamped inside.
-    expect(body).toContain('max-width: min(60vw, 240px);');
+    expect(rule.slice(0, rule.indexOf('\n}'))).toContain('touch-action: pinch-zoom;');
   });
 });
 
@@ -605,7 +478,7 @@ describe('FloatingDock without a session', () => {
     expect(hrefs[0]).toBe('/search');
     expect(hrefs[1]).toMatch(/^\/auth\/sign-in\?next=/);
     // Named for the reader, not merely present: the accessible name is what a
-    // screen reader announces and what the drag tooltip shows.
+    // screen reader announces.
     expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(['ค้นหา', 'เข้าสู่ระบบ']);
   });
 
@@ -652,7 +525,7 @@ describe('FloatingDock without a session', () => {
     const dock = dockEl();
     layOutDock();
     await fire(dock, pointer('pointerdown', slotCenter(1)));
-    await act(async () => { vi.advanceTimersByTime(LONG_PRESS_MS); });
+    await act(async () => { vi.advanceTimersByTime(HOLD_MS); });
     await fire(dock, pointer('pointerup', slotCenter(1)));
 
     expect(push).toHaveBeenCalledTimes(1);
