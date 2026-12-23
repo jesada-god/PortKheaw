@@ -310,3 +310,15 @@ describe('the account with nothing in it', () => {
     expect(container.textContent).toContain('เริ่มบันทึกพอร์ตแรกของคุณ');
   });
 });
+
+describe('an empty portfolio', () => {
+  it('does not say it is waiting for closes when it holds nothing', () => {
+    const node = card({
+      holdings: [], marketValue: 0, totalValue: 0, costBasis: 0, equityMarketValue: 0,
+      unrealizedGain: 0, totalGain: 0, totalGainPercent: null, netDepositedCapital: 0,
+      todayChange: 0, todayChangePercent: 0,
+    });
+    expect(node.textContent).not.toContain('ยังไม่ได้ราคาปิด');
+    expect(node.textContent).toContain('เพิ่มหุ้นตัวแรกในพอร์ต');
+  });
+});

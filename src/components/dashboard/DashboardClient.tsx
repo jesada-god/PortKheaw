@@ -51,6 +51,7 @@ import { displayCompanyName } from '@/src/lib/instruments/display-name';
 import { isStrongMove, moveOf } from '@/src/lib/presentation/move';
 import { ServiceStatus } from './MarketInsights';
 import { PortfolioKheaw } from './PortfolioKheaw';
+import { portfolioAssetCount } from '@/src/lib/portfolio/goal-card';
 
 const NewsFeed = dynamic(
   () => import('@/src/components/news/NewsFeed').then((module) => module.NewsFeed),
@@ -439,7 +440,8 @@ function PortfolioSummaryLine({ data, usdThbRate }: {
           <p className="home-caption" data-testid="overview-portfolio-missing">
             รอราคาปิดบางตัว · คำนวณได้ {pricedAssets} จาก {totalAssets} สินทรัพย์
           </p>
-        ) : (
+        ) : portfolioAssetCount(summary) === 0 && !summary.totalValue ? null : (
+          /* An empty portfolio has no close to wait for, so no caption. */
           <p className="home-caption">{todayCopy.caption}</p>
         )}
       </div>
