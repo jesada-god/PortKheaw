@@ -287,7 +287,7 @@ describe('public value proposition', () => {
     // The dashboard is not replaced by the introduction — the live sections are
     // still rendered, and the introduction is only the first of them.
     expect(container.querySelector('#market-overview')).not.toBeNull();
-    const sections = [...container.querySelectorAll('main > section, main > div > section')];
+    const sections = [...container.querySelectorAll('[data-testid="home-stack"] > section, [data-testid="home-stack"] > div > section')];
     expect(sections[0]?.getAttribute('aria-labelledby')).toBe('portkheaw-intro');
   });
 });

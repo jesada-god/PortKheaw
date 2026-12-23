@@ -75,10 +75,11 @@ mkdirSync(OUT, { recursive: true });
  */
 const SECTIONS = [
   ['marketToday', '#market-overview'],
-  ['portfolio', '[data-testid="overview-portfolio-line"]'],
+  ['portfolio', '[data-testid="overview-portfolio-line"], [data-section="overview-portfolio-line"]'],
   ['whatChanged', '[data-testid="overview-changes"]'],
   ['watchlist', '[data-testid="overview-watchlist"]'],
   ['events', '[data-testid="overview-events"]'],
+  ['marketEvents', '[data-testid="next-events-card"]'],
   ['news', '[data-testid="overview-news"]'],
 ];
 
@@ -91,7 +92,6 @@ const STATE_MARKERS = [
   ['whatChanged.rows', '[data-testid="overview-changes-list"]'],
   ['whatChanged.empty', '[data-testid="overview-changes-empty"]'],
   ['watchlist.rows', '[data-testid="overview-watchlist-rows"]'],
-  ['watchlist.trend', '[data-testid^="overview-watchlist-trend-"]'],
   ['watchlist.alerts', '[data-testid^="overview-watchlist-alerts-"]'],
   ['events.rows', '[data-testid^="overview-event-"]'],
   ['events.empty', '[data-testid="overview-events-empty"]'],

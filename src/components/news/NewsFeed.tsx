@@ -82,9 +82,9 @@ function useMarketNewsSummary(enabled: boolean) {
   return summary;
 }
 
-function NewsCardSkeleton() {
+function NewsCardSkeleton({ home = false }: { home?: boolean }) {
   return (
-    <div className="space-y-2 rounded-xl border border-slate-800 bg-[#151B28] p-3">
+    <div className={home ? 'home-card space-y-2 p-4' : 'space-y-2 rounded-xl border border-slate-800 bg-[#151B28] p-3'}>
       <Skeleton className="h-4 w-full rounded" />
       <Skeleton className="h-4 w-4/5 rounded" />
       <Skeleton className="h-3 w-2/5 rounded" />
@@ -317,13 +317,13 @@ export function NewsFeed({
   if (state === 'loading') {
     // role="status": a bare <div> is role="generic", which prohibits both
     // aria-label and aria-busy, so axe rejected them and AT read nothing.
-    content = <div className="space-y-3" role="status" aria-label="กำลังโหลดข่าว" aria-busy="true">{[1, 2, 3].map((index) => <NewsCardSkeleton key={index} />)}</div>;
+    content = <div className="space-y-3" role="status" aria-label="กำลังโหลดข่าว" aria-busy="true">{[1, 2, 3].map((index) => <NewsCardSkeleton key={index} home={home} />)}</div>;
   } else if (state !== 'ready' && state !== 'empty') {
     content = (
-      <div className="rounded-xl border border-slate-800 bg-slate-900/30 p-6 text-center">
-        <Newspaper className="mx-auto mb-2 text-slate-500" />
-        <p className="text-sm text-slate-300">{newsErrorMessage(error?.code ?? '')}</p>
-        <button type="button" disabled={cooldown > 0} onClick={() => void fetchPage(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 py-2 text-xs text-white disabled:opacity-50">{cooldown ? `ลองใหม่ใน ${cooldown} วินาที` : 'ลองใหม่'}</button>
+      <div className={home ? 'home-card p-6 text-center' : 'rounded-xl border border-slate-800 bg-slate-900/30 p-6 text-center'}>
+        <Newspaper className={home ? 'mx-auto mb-2 text-[var(--text-muted)]' : 'mx-auto mb-2 text-slate-500'} />
+        <p className={home ? 'text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]' : 'text-sm text-slate-300'}>{newsErrorMessage(error?.code ?? '')}</p>
+        <button type="button" disabled={cooldown > 0} onClick={() => void fetchPage(true)} className={home ? 'mt-3 min-h-11 rounded-full bg-[var(--surface-hover)] px-4 text-[length:var(--text-caption)] font-semibold text-[var(--text)] disabled:opacity-50' : 'mt-3 min-h-11 rounded-lg border border-slate-700 px-3 py-2 text-xs text-white disabled:opacity-50'}>{cooldown ? `ลองใหม่ใน ${cooldown} วินาที` : 'ลองใหม่'}</button>
       </div>
     );
   } else if (state === 'empty' && home) {
@@ -333,10 +333,8 @@ export function NewsFeed({
       </p>
     );
   } else if (state === 'empty') {
-    content = <div className={home ? 'home-card p-6 text-center text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]' : 'rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400'} data-testid="news-empty">
-      {home
-        ? `ยังไม่มีข่าวใหม่ใน ${MARKET_NEWS_MAX_AGE_HOURS} ชั่วโมง`
-        : marketWide ? 'ยังไม่มีข่าวที่ผ่านเกณฑ์ผลกระทบต่อตลาดโดยรวม' : 'ยังไม่มีข่าวในขณะนี้'}
+    content = <div className="rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400">
+      {marketWide ? 'ยังไม่มีข่าวที่ผ่านเกณฑ์ผลกระทบต่อตลาดโดยรวม' : 'ยังไม่มีข่าวในขณะนี้'}
     </div>;
   } else if (withScopeFilter && scopedItems.length === 0) {
     /*
@@ -346,17 +344,23 @@ export function NewsFeed({
     */
     content = (
       <div
-        className="rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400"
+        className={home
+          ? 'home-card p-4 text-center text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]'
+          : 'rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400'}
         data-testid="news-scope-empty"
       >
         {`ยังไม่มีข่าวในหมวด${NEWS_SCOPE_LABEL_TH[scope]}`}
       </div>
     );
   } else if (home) {
-    content = listedItems.length === 0 ? null : (
+    /* Holdings first, then newest; the feed's own order is kept within each. */
+    const ranked = [...listedItems].sort((left, right) =>
+      Number(right.symbols.some((symbol) => portfolioSymbols.includes(symbol)))
+      - Number(left.symbols.some((symbol) => portfolioSymbols.includes(symbol))));
+    content = ranked.length === 0 ? null : (
       <div className="home-card px-4 py-1" data-testid="news-home-list">
         <ul className="divide-y divide-[var(--hairline)]">
-          {listedItems.map((article, index) => (
+          {ranked.map((article, index) => (
             <li key={article.id}>
               <a
                 href={article.url}
@@ -379,45 +383,6 @@ export function NewsFeed({
             aria-expanded={expanded}
             onClick={() => setExpandedFor(expanded ? null : feedKey)}
             className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-[var(--hairline)] text-[length:var(--text-caption)] font-semibold text-[var(--text-secondary)]"
-          >
-            {expanded ? <>แสดงน้อยลง <ChevronUp size={16} /></> : <>ดูเพิ่มเติม <ChevronDown size={16} /></>}
-          </button>
-        )}
-      </div>
-    );
-  } else if (home) {
-    /* Holdings first, then newest; the feed's own order is kept within each. */
-    const ranked = [...listedItems].sort((left, right) =>
-      Number(right.symbols.some((symbol) => portfolioSymbols.includes(symbol)))
-      - Number(left.symbols.some((symbol) => portfolioSymbols.includes(symbol))));
-    content = ranked.length === 0 ? null : (
-      <div className="home-card px-4 py-1" data-testid="news-home-list">
-        <ul className="divide-y divide-[var(--hairline)]">
-          {ranked.map((article) => (
-            <li key={article.id}>
-              <a
-                href={article.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex min-h-[var(--row-height)] gap-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">{article.title}</span>
-                  <span className="mt-0.5 block text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">
-                    {article.source} · {formatBangkokDateTime(article.publishedAt)}
-                    {article.symbols.length > 0 && ` · ${article.symbols.slice(0, 3).join(', ')}`}
-                  </span>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        {(withScopeFilter ? canExpandScopedNews(scopedItems.length) : canExpandNews(items.length)) && (
-          <button
-            type="button"
-            aria-expanded={expanded}
-            onClick={() => setExpandedFor(expanded ? null : feedKey)}
-            className="flex min-h-11 w-full items-center justify-center gap-1 text-[length:var(--text-caption)] font-semibold text-[var(--text-secondary)]"
           >
             {expanded ? <>แสดงน้อยลง <ChevronUp size={16} /></> : <>ดูเพิ่มเติม <ChevronDown size={16} /></>}
           </button>

@@ -235,7 +235,7 @@ export const PHASE2_FLAGS = [
     requires: [],
     forbids: [],
     requiresAuth: false,
-    markers: ['market-events-card'],
+    markers: ['next-events-card'],
     note: 'Costs no provider call in either state — the calendar is a static '
       + 'JSON import. Visible signed out. Also gates /market-events, which '
       + '404s while it is off.',

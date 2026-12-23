@@ -62,7 +62,7 @@ const NewsFeed = dynamic(
     loading: () => (
       <div className="space-y-3" role="status" aria-label="กำลังโหลดข่าว">
         {[1, 2, 3].map((item) => (
-          <div key={item} className="h-24 animate-pulse rounded-xl bg-[var(--surface-elevated)]" />
+          <div key={item} className="h-24 animate-pulse rounded-[var(--radius-panel)] bg-[var(--surface)] motion-reduce:animate-none" />
         ))}
       </div>
     ),
@@ -681,7 +681,7 @@ function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: numb
       href={stockDetailHref(item.symbol)}
       data-testid={`overview-watchlist-card-${item.symbol}`}
       data-strong={strong ? 'true' : undefined}
-      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] lg:grid-cols-[36px_minmax(0,1fr)_160px_7rem] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
     >
       <span className="block size-9 overflow-hidden rounded-full">
         <InstrumentLogo
@@ -928,7 +928,8 @@ export function DashboardClient({
   return (
     <div className="min-w-0">
       <Header variant="home" title="ภาพรวม" />
-      <main className="home-stack mx-auto w-full max-w-[1440px] px-[var(--page-gutter)] py-4 sm:py-6">
+      {/* A <div>: the app shell already provides the page's one <main>. */}
+      <div className="home-stack mx-auto w-full max-w-[1440px] px-[var(--page-gutter)] py-4 sm:py-6" data-testid="home-stack">
         <p className="sr-only" role="status" aria-live="polite">{retryNotice}</p>
         {!view.portfolio.authenticated && <><LandingFunnel /><PublicValueProposition /></>}
 
@@ -979,7 +980,7 @@ export function DashboardClient({
           did not answer, the reader learns which sections are affected.
         */}
         {view.serviceStatus.level !== 'ready' && <ServiceStatus data={view.serviceStatus} />}
-      </main>
+      </div>
     </div>
   );
 }

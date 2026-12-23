@@ -81,7 +81,7 @@ describe('Overview dashboard contracts', () => {
    */
   it('renders Home sections from the ordered list, with the portfolio leading', () => {
     const dashboard = read('src/components/dashboard/DashboardClient.tsx');
-    const body = dashboard.slice(dashboard.indexOf('<main className="home-stack mx-auto w-full max-w-[1440px]'));
+    const body = dashboard.slice(dashboard.indexOf('<div className="home-stack mx-auto w-full max-w-[1440px]'));
     const run = body.indexOf('{sections.map((key) => (');
     expect(run).toBeGreaterThan(-1);
     expect(dashboard).toContain('orderedOverviewSections({');
