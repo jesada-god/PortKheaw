@@ -7,6 +7,19 @@ import { applyAdjustment, normalizeCandles, validatedCandle } from '../../candle
 import { candleRangeBounds } from '../../candles/range';
 import { classifyUsEquitySession, US_EQUITY_TIMEZONE } from '../../session';
 import { toProviderSymbol } from '../../commodities';
+import {
+  activeContractSymbol,
+  closeCalendarFor,
+  dailyPreviousClose,
+  expectedPreviousDate,
+  lastRegularBarClose,
+  resolvePreviousClose,
+  closesAgree,
+  OFFICIAL_CLOSE_TOLERANCE,
+  type DatedClose,
+} from '../../previous-close';
+import { SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { captureServerError } from '@/src/lib/monitoring/report';
 import { selectExtendedHoursQuote, type ExtendedHoursQuoteData } from '../../extended-hours';
 import type { ProviderResult, Quote } from '../../types';
 import type { CandleInterval, CandleRequest, NormalizedCandleResult, NormalizedMarketDataProvider } from '../../candles/contracts';
@@ -23,6 +36,7 @@ const chartSchema = z.object({
     result: z.array(z.object({
       meta: z.object({
         symbol: z.string().optional(),
+        shortName: z.string().nullable().optional(),
         currency: z.string().nullable().optional(),
         priceHint: z.number().int().min(0).max(8).optional(),
         exchangeTimezoneName: z.string().optional(),
@@ -125,6 +139,35 @@ function quoteDate(timestamp: number, timeZone: string): string {
   }).format(new Date(timestamp * 1_000));
 }
 
+type ChartResult = NonNullable<z.infer<typeof chartSchema>['chart']['result']>[number];
+
+/** Every row the provider sent, INCLUDING the ones with no close: a hole is evidence. */
+function datedCloses(result: ChartResult): DatedClose[] {
+  const timeZone = result.meta.exchangeTimezoneName ?? 'UTC';
+  const closes = result.indicators.quote[0]?.close ?? [];
+  return result.timestamp.map((time, index) => ({
+    date: quoteDate(time, timeZone),
+    close: positiveNumber(closes[index]),
+  }));
+}
+
+function nextWeekday(date: string): string {
+  const next = new Date(`${date}T00:00:00Z`);
+  do next.setUTCDate(next.getUTCDate() + 1); while ([0, 6].includes(next.getUTCDay()));
+  return next.toISOString().slice(0, 10);
+}
+
+interface SettledClose {
+  value: number | null;
+  source: string | null;
+}
+
+const CLOSE_SOURCE_LABELS = {
+  'daily-close': 'yahoo-chart.previous-completed-daily-candle',
+  'provider-previous-close': 'yahoo-chart-meta.previousClose',
+  'last-regular-bar': 'yahoo-chart.last-regular-bar',
+} as const;
+
 export interface YahooQuoteResult extends ProviderResult<Quote> {
   diagnostics: {
     providerStatus: number;
@@ -146,6 +189,8 @@ function exchangePeriodKey(timestamp: number, timeZone: string, interval: '1D' |
 
 export class YahooCandleProvider implements NormalizedMarketDataProvider {
   readonly id = 'yahoo-finance-chart';
+  /** Second opinions on a previous close. It cannot change once the day is over. */
+  private readonly closeEvidence = new SharedRequestCache();
 
   constructor(
     private readonly http = new ProviderHttpClient(),
@@ -153,6 +198,152 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
   ) {}
 
   getCapabilities() { return YAHOO_CANDLE_CAPABILITIES; }
+
+  private async chart(
+    operation: string,
+    symbol: string,
+    requested: string,
+    params: Record<string, string>,
+  ): Promise<ChartResult | null> {
+    const url = new URL(`${BASE_URL}/${encodeURIComponent(requested)}`);
+    for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+    const payload = await this.http.json({
+      provider: this.id,
+      operation,
+      route: '/api/market/quote/[symbol]',
+      symbol,
+      url,
+      init: { cache: 'no-store' },
+      timeoutMs: 8_000,
+      maxAttempts: 1,
+    });
+    const parsed = chartSchema.parse(payload);
+    const result = parsed.chart.result?.[0];
+    if (!result || parsed.chart.error) return null;
+    const canonical = result.meta.symbol?.trim().toUpperCase();
+    return canonical && canonical !== requested.trim().toUpperCase() ? null : result;
+  }
+
+  /**
+   * The previous close, or null when it cannot be established.
+   *
+   * The daily rows of the quote payload answer almost every time and cost
+   * nothing. Only two cases ask again: the row for the expected date is missing,
+   * or the instrument is a future, whose daily history can belong to a
+   * different delivery month than its live price. See `previous-close.ts`.
+   */
+  private async settlePreviousClose(input: {
+    symbol: string;
+    requested: string;
+    result: ChartResult;
+    priceDate: string;
+    comparisonDate: string;
+  }): Promise<SettledClose> {
+    const { symbol, requested, result, priceDate, comparisonDate } = input;
+    const calendar = closeCalendarFor(requested, result.meta.exchangeTimezoneName);
+    const rows = datedCloses(result);
+    const expectedDate = expectedPreviousDate(calendar, comparisonDate);
+    const daily = dailyPreviousClose(rows, comparisonDate, calendar);
+    const isFuture = requested.endsWith('=F');
+    const ownDirect = comparisonDate === priceDate ? positiveNumber(result.meta.previousClose) : null;
+
+    let direct = ownDirect;
+    let lastBar: number | null = null;
+    if ((!daily || isFuture) && ownDirect === null) {
+      try {
+        const evidence = await this.closeEvidence.resolve(
+          `${requested}:${comparisonDate}`,
+          () => this.loadCloseEvidence(symbol, requested, comparisonDate, expectedDate),
+          // A future's session rolls over in the evening, inside one calendar date.
+          { freshMs: isFuture ? 10 * 60_000 : 6 * 60 * 60_000, staleMs: 60 * 60_000, errorMs: 60_000 },
+        );
+        ({ direct, lastBar } = evidence.value);
+      } catch {
+        // No second opinion. Whatever the daily rows proved still stands.
+      }
+    }
+
+    const settled = resolvePreviousClose({ expectedDate, daily: daily?.close ?? null, direct, lastBar });
+    if (settled.status === 'ok') return { value: settled.value, source: CLOSE_SOURCE_LABELS[settled.source] };
+
+    if (settled.status === 'conflict' && isFuture && direct !== null) {
+      const confirmed = await this.confirmContractClose(
+        symbol, activeContractSymbol(requested, result.meta.shortName), direct, priceDate, expectedDate,
+      );
+      if (confirmed) return { value: direct, source: 'yahoo-chart.active-contract-close' };
+    }
+    if (settled.status === 'conflict') {
+      captureServerError({
+        scope: 'market-data.previous-close',
+        level: 'warning',
+        message: 'Previous close sources disagree; percentage withheld',
+        context: { symbol, comparisonDate, daily: daily?.close ?? null, direct, lastBar },
+      });
+    }
+    return { value: null, source: null };
+  }
+
+  private async loadCloseEvidence(
+    symbol: string,
+    requested: string,
+    comparisonDate: string,
+    expectedDate: string | null,
+  ): Promise<{ direct: number | null; lastBar: number | null }> {
+    const nowSeconds = Math.floor(this.now().valueOf() / 1_000);
+    const result = await this.chart('previous-close-evidence', symbol, requested, {
+      interval: '5m',
+      // Reaches back over the longest holiday weekend to the last session.
+      period1: String(nowSeconds - 6 * 86_400),
+      period2: String(nowSeconds),
+      includePrePost: 'false',
+    });
+    const timeZone = result?.meta.exchangeTimezoneName ?? 'UTC';
+    const time = result?.meta.regularMarketTime;
+    // Yahoo's figure is "the close before ITS price", so it only answers this
+    // question when that price is from the day being compared.
+    const direct = result && time && quoteDate(time, timeZone) === comparisonDate
+      ? positiveNumber(result.meta.previousClose) : null;
+    const closes = result?.indicators.quote[0]?.close ?? [];
+    const lastBar = result && expectedDate && closeCalendarFor(requested, timeZone) === 'us-equity'
+      ? lastRegularBarClose(result.timestamp.flatMap((timestamp, index) => {
+        const close = positiveNumber(closes[index]);
+        return close === null ? [] : [{ timestamp, close }];
+      }), expectedDate)
+      : null;
+    if (direct === null && lastBar === null) {
+      throw new MarketDataError('insufficient-data', `No previous close evidence for ${symbol}`);
+    }
+    return { direct, lastBar };
+  }
+
+  /** Whether the delivery contract being priced really closed at `direct`. */
+  private async confirmContractClose(
+    symbol: string,
+    contract: string | null,
+    direct: number,
+    priceDate: string,
+    expectedDate: string | null,
+  ): Promise<boolean> {
+    if (!contract || !expectedDate) return false;
+    try {
+      const closes = await this.closeEvidence.resolve(
+        `contract:${contract}:${priceDate}`,
+        async () => {
+          const result = await this.chart('contract-close', symbol, contract, { interval: '1d', range: '1mo' });
+          if (!result) throw new MarketDataError('insufficient-data', `No contract history for ${symbol}`);
+          return datedCloses(result);
+        },
+        { freshMs: 10 * 60_000, staleMs: 60 * 60_000, errorMs: 60_000 },
+      );
+      // From 18:00 New York the session already belongs to the next trade date,
+      // so the close it is measured against is today's.
+      const dates = nextWeekday(expectedDate) === priceDate ? [expectedDate, priceDate] : [expectedDate];
+      return closes.value.some((row) => dates.includes(row.date) && row.close !== null
+        && closesAgree(direct, row.close, OFFICIAL_CLOSE_TOLERANCE));
+    } catch {
+      return false;
+    }
+  }
 
   /**
    * Server-side regular-session quote fallback built from the same validated
@@ -221,8 +412,6 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
       const quoteTimeZone = result.meta.exchangeTimezoneName ?? 'UTC';
       const priceDate = quoteDate(timestamp, quoteTimeZone);
       const comparisonDate = comparisonForTradingDay ?? priceDate;
-      const completedBeforePrice = normalizedRows.filter((row) =>
-        quoteDate(row.timestamp, quoteTimeZone) < comparisonDate);
       /*
        * THE session open.
        *
@@ -240,24 +429,11 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
        */
       const priceDayRow = normalizedRows.find((row) =>
         quoteDate(row.timestamp, quoteTimeZone) === priceDate);
-      const candlePreviousClose = completedBeforePrice.at(-1)?.close ?? null;
-      const comparisonMatchesYahooPrice = comparisonDate === priceDate;
-      const providerPreviousClose = comparisonMatchesYahooPrice
-        ? positiveNumber(result.meta.previousClose) : null;
-      const completedCandleClose = positiveNumber(candlePreviousClose);
-      const chartPreviousClose = comparisonMatchesYahooPrice
-        ? positiveNumber(result.meta.chartPreviousClose) : null;
-      // `chartPreviousClose` can represent the close before the requested chart
-      // range rather than the immediately previous session. Prefer the verified
-      // completed daily candle whenever the explicit `previousClose` is absent.
-      const previousRegularClose = providerPreviousClose
-        ?? completedCandleClose
-        ?? chartPreviousClose;
-      const previousCloseSource = providerPreviousClose !== null
-        ? 'yahoo-chart-meta.previousClose'
-        : completedCandleClose !== null
-          ? 'yahoo-chart.previous-completed-daily-candle'
-          : chartPreviousClose !== null ? 'yahoo-chart-meta.chartPreviousClose' : null;
+      // Never `chartPreviousClose`: on this request it is the close before the
+      // whole one-month window, which is not yesterday's.
+      const { value: previousRegularClose, source: previousCloseSource } = await this.settlePreviousClose({
+        symbol, requested, result, priceDate, comparisonDate,
+      });
       const change = previousRegularClose === null ? null : price - previousRegularClose;
       const changePercent = previousRegularClose === null
         ? null

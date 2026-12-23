@@ -3,6 +3,7 @@ import 'server-only';
 import { getCandleMarketDataService } from '@/src/lib/market-data/candles';
 import {
   lastCompletedSessionDate,
+  previousTradingDate,
   type MarketSession,
 } from '@/src/lib/market-data/market-session';
 import { MARKET_SIGNAL_STATUS, type StatusLevel } from '@/src/lib/presentation/status';
@@ -135,10 +136,15 @@ export function previousTrendLevelOf(signal: MarketSignalResult | null): StatusL
  * `price - change` is the close before that one, not the close the current
  * price should be compared against. The bar series already encodes which
  * session is which, in both states, without a branch on the session.
+ *
+ * The bar has to be the session IMMEDIATELY before the newest one. When the
+ * provider drops a day, the bar in its place is an older close, and a level
+ * crossed two days ago would be reported as crossed today.
  */
 function previousCloseOf(bars: readonly DailyBar[]): number | null {
   if (bars.length < 2) return null;
-  return bars[bars.length - 2]!.close;
+  const previous = bars[bars.length - 2]!;
+  return previous.date === previousTradingDate(bars[bars.length - 1]!.date) ? previous.close : null;
 }
 
 export interface WhatChangedSection {

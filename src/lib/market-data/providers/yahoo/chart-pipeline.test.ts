@@ -198,7 +198,7 @@ describe('Yahoo previous regular close priority', () => {
     expect(result.data.previousCloseSource).toBe('yahoo-chart.previous-completed-daily-candle');
   });
 
-  it('falls back to chartPreviousClose only when neither meta nor a completed candle exists', async () => {
+  it('never reads chartPreviousClose as the previous close: it belongs to the start of the window', async () => {
     const { provider } = providerFor({
       chart: {
         result: [{
@@ -222,11 +222,11 @@ describe('Yahoo previous regular close priority', () => {
     const result = await provider.getQuote('AAPL');
     expect(result.data).toMatchObject({
       price: 210,
-      previousRegularClose: 200,
-      previousCloseSource: 'yahoo-chart-meta.chartPreviousClose',
+      previousRegularClose: null,
+      changePercent: null,
+      previousCloseSource: null,
       session: 'regular',
     });
-    expect(result.data.change).toBeCloseTo(10);
   });
 
   it('classifies PRE, REGULAR, POST and CLOSED from the provider session, never local time', async () => {
