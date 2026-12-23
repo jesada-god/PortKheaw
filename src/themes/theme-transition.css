@@ -1,0 +1,37 @@
+/*
+ * Registering a token as a colour is what lets the browser interpolate it, so
+ * theme-transition.ts can fade the palette on <html> and everything reading a
+ * token follows in step. Unregistered, a custom property can only jump.
+ *
+ * The list mirrors THEME_COLOR_TOKENS. Status, session, plan and chart tokens
+ * are left out: they carry meaning and are not part of the fade.
+ */
+@property --bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface-elevated { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --surface-selected { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text-secondary { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --text-muted { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --border { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --border-strong { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-hover { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-active { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-soft { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --accent-fg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --focus-ring { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --input-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --dock-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --dock-border { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --brand-word { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --brand-word-deep { syntax: "<color>"; inherits: true; initial-value: transparent; }
+
+/*
+ * A control with its own colour transition would restart it on every frame of
+ * the fade and only catch up after everything around it had finished.
+ */
+html[data-theme-fading] *,
+html[data-theme-fading] *::before,
+html[data-theme-fading] *::after { transition-duration: 0s !important; }

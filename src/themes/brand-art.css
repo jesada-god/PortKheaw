@@ -1,0 +1,77 @@
+/* ==========================================================================
+ * Themed Kheaw (see components/brand/ThemeKheaw.tsx)
+ *
+ * The server cannot know which theme a reader saved, so the markup always
+ * carries PortKheaw's artwork and CSS decides, off the attribute the head
+ * script sets before first paint, whether that or the dyed one is shown. That
+ * is what keeps a green Kheaw from flashing on a violet page.
+ *
+ * `data-shown` pins one element to a theme. The component sets it so the old
+ * artwork stays put while the new file is still loading.
+ * ========================================================================== */
+html[data-theme="bitswap"],
+.theme-kheaw[data-shown="bitswap"] {
+  --kheaw-art-mark: url("/brand/themed/mark-bitswap.webp");
+  --kheaw-art-loading: url("/brand/themed/loading-bitswap.webp");
+  --kheaw-art-laptop: url("/brand/themed/laptop-bitswap.webp");
+}
+
+html[data-theme="dokturek"],
+.theme-kheaw[data-shown="dokturek"] {
+  --kheaw-art-mark: url("/brand/themed/mark-dokturek.webp");
+  --kheaw-art-loading: url("/brand/themed/loading-dokturek.webp");
+  --kheaw-art-laptop: url("/brand/themed/laptop-dokturek.webp");
+}
+
+html[data-theme="cosmic"],
+.theme-kheaw[data-shown="cosmic"] {
+  --kheaw-art-mark: url("/brand/themed/mark-cosmic.webp");
+  --kheaw-art-loading: url("/brand/themed/loading-cosmic.webp");
+  --kheaw-art-laptop: url("/brand/themed/laptop-cosmic.webp");
+}
+
+html[data-theme="orchid"],
+.theme-kheaw[data-shown="orchid"] {
+  --kheaw-art-mark: url("/brand/themed/mark-orchid.webp");
+  --kheaw-art-loading: url("/brand/themed/loading-orchid.webp");
+  --kheaw-art-laptop: url("/brand/themed/laptop-orchid.webp");
+}
+
+.theme-kheaw {
+  position: relative;
+  display: block;
+}
+
+.theme-kheaw__original {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.theme-kheaw__dyed,
+.theme-kheaw__layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.theme-kheaw__dyed {
+  display: none;
+  background: center / contain no-repeat;
+}
+
+.theme-kheaw[data-art="mark"] > .theme-kheaw__dyed { background-image: var(--kheaw-art-mark); }
+.theme-kheaw[data-art="loading"] > .theme-kheaw__dyed { background-image: var(--kheaw-art-loading); }
+.theme-kheaw[data-art="laptop"] > .theme-kheaw__dyed { background-image: var(--kheaw-art-laptop); }
+
+html:not([data-theme="portkheaw"]) .theme-kheaw:not([data-shown]) > .theme-kheaw__dyed,
+.theme-kheaw[data-shown]:not([data-shown="portkheaw"]) > .theme-kheaw__dyed { display: block; }
+
+/* Hidden, not removed: the original is what gives the box its size. */
+html:not([data-theme="portkheaw"]) .theme-kheaw:not([data-shown]) > .theme-kheaw__original,
+.theme-kheaw[data-shown]:not([data-shown="portkheaw"]) > .theme-kheaw__original { visibility: hidden; }
+
+/* The incoming artwork, added only while a change is playing. */
+.theme-kheaw__layer { object-fit: contain; }

@@ -78,6 +78,10 @@ html[data-theme="portkheaw"]:not([data-appearance]) {
    */
   --brand-green: #96DD5C;
   --brand-green-deep: #7ECB3C;
+  /* The logo wordmark: the brand green itself. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #96DD5C;
+  --brand-word-deep: #7ECB3C;
   /* Floating dock. A charcoal capsule one step above --surface, so it reads as
      an object over the page rather than a panel welded to its edge. */
   --dock-bg: #121A15;

@@ -54,6 +54,10 @@ html[data-theme="orchid"][data-appearance="light"] {
   --brand-mark-bg: #000000;
   --brand-green: #38771B;
   --brand-green-deep: #2B6212;
+  /* The logo wordmark: the theme's accent. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #85306F;
+  --brand-word-deep: #6E2A5C;
   --dock-bg: #FFFFFF;
   --dock-border: #EBDCE8;
   --dock-shadow: 0 20px 44px rgba(35, 18, 31, 0.16), 0 2px 8px rgba(35, 18, 31, 0.08);

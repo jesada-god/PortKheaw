@@ -99,6 +99,14 @@ describe.each(CASES)('%s · %s contrast', (theme, appearance) => {
     expect(failures).toEqual([]);
   });
 
+  it('keeps both ends of the logo wordmark at AA on every surface', () => {
+    for (const word of ['--brand-word', '--brand-word-deep']) {
+      for (const surface of SURFACES) {
+        expect(contrast(palette[word], palette[surface]), `${word} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it('keeps text on the accent fill at AA', () => {
     expect(contrast(palette['--accent-fg'], palette['--accent'])).toBeGreaterThanOrEqual(4.5);
   });

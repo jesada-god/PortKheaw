@@ -51,6 +51,10 @@ html[data-theme="dokturek"][data-appearance="light"] {
   --brand-mark-bg: #000000;
   --brand-green: #38771B;
   --brand-green-deep: #2B6212;
+  /* The logo wordmark: the theme's accent. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #6D28D9;
+  --brand-word-deep: #4C1D95;
   --dock-bg: #FFFFFF;
   --dock-border: #DED4EE;
   --dock-shadow: 0 20px 44px rgba(32, 18, 56, 0.16), 0 2px 8px rgba(32, 18, 56, 0.08);

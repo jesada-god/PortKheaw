@@ -1,4 +1,4 @@
-import Image from 'next/image';
+import { ThemeKheaw } from '@/src/components/brand/ThemeKheaw';
 import { cn } from '@/src/utils/cn';
 
 export function BrandMark({
@@ -9,15 +9,13 @@ export function BrandMark({
   priority?: boolean;
 }) {
   return (
-    <Image
-      src="/brand/kheaw-mark.png"
-      alt=""
-      aria-hidden="true"
+    <ThemeKheaw
+      art="mark"
       width={960}
       height={960}
       priority={priority}
       sizes="40px"
-      className={cn('block shrink-0 object-contain', className)}
+      className={cn('shrink-0', className)}
     />
   );
 }
