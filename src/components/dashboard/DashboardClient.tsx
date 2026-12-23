@@ -447,7 +447,7 @@ function PortfolioSummaryLine({ data, usdThbRate }: {
       </div>
       {totalGainLabel !== null && (
         <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">กำไร/ขาดทุนรวม</span>
+          <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{summary.cycleStartedAt ? 'กำไร/ขาดทุนรอบนี้' : 'กำไร/ขาดทุนรวม'}</span>
           <span
             className={`text-[length:var(--text-caption)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
               visible ? percentTone(summary.totalGainPercent ?? summary.totalGain) : 'text-[var(--text-muted)]'

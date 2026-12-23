@@ -48,6 +48,7 @@ export function TrackerHero({
   onEditValue,
   editDisabled = false,
   allocation = [],
+  mascot,
   notes,
   footer,
   children,
@@ -75,6 +76,8 @@ export function TrackerHero({
   onEditValue?: () => void;
   editDisabled?: boolean;
   allocation?: HeroAllocationSlice[];
+  /** น้องเขียว, beside the figures it reacts to. */
+  mascot?: ReactNode;
   notes?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
@@ -100,6 +103,8 @@ export function TrackerHero({
         </div>}
       </div>
 
+      <div className="flex min-w-0 items-start gap-3">
+      <div className="min-w-0 flex-1">
       <div className="mt-2 flex min-w-0 items-center gap-1">
         <h2 className="figure-hero min-w-0 break-all">{value}</h2>
         {onEditValue && <button
@@ -114,12 +119,17 @@ export function TrackerHero({
           type="button"
           className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
           onClick={onToggleBalances}
-          aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงินชั่วคราว'}
+          aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงิน'}
           aria-pressed={!showBalances}
         >{showBalances ? <EyeOff size={19} /> : <Eye size={19} />}</button>}
       </div>
 
       {updatedAtLabel && <p className="mt-1 text-xs text-[var(--text-muted)]">อัปเดต {updatedAtLabel}</p>}
+      </div>
+      {/* Beside the headline value only, so the two figures below keep the
+          card's full width on a phone instead of wrapping around Kheaw. */}
+      {mascot && <div className="shrink-0">{mascot}</div>}
+      </div>
 
       {/*
         Two figures, side by side at every width. Masking passes `null` to the
