@@ -59,7 +59,7 @@ describe('Kheaw beside the portfolio — a sentence from real holdings', () => {
     const html = renderToStaticMarkup(
       <PortfolioKheaw summary={summary([holding('ASTS', -8.3)], -4)} visible={false} />,
     );
-    expect(html).toContain('kheaw-mark.png');
+    expect(html).toContain('03_neutral.png');
     expect(html).not.toContain('ASTS');
     expect(html).not.toContain('05_loss_big');
     expect(html).toContain('data-mood="calm"');

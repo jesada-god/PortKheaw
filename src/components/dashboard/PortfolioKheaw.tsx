@@ -26,6 +26,9 @@ import type { PortfolioSummary } from '@/src/lib/portfolio/types';
 /** Below this, the biggest mover is not worth naming. */
 const QUIET_DAY_PERCENT = 0.5;
 
+/** The neutral sticker: the same for every portfolio, so it reveals nothing. */
+const MASKED_ASSET = '/brand/03_neutral.png';
+
 /** Same rule as the /portfolio goal card, so the two Kheaws never disagree. */
 export function portfolioKheawState(summary: PortfolioSummary): PortfolioMascotState {
   if (portfolioAssetCount(summary) === 0) return portfolioEmptyMascotState();
@@ -59,7 +62,7 @@ export function portfolioKheawLine(summary: PortfolioSummary): string | null {
 export function PortfolioKheaw({
   summary,
   visible,
-  size = 56,
+  size = 88,
 }: {
   summary: PortfolioSummary | null;
   /** False while balances are hidden: Kheaw's face would give the day away. */
@@ -70,17 +73,22 @@ export function PortfolioKheaw({
   const line = summary && visible ? portfolioKheawLine(summary) : null;
   const mood: KheawMood = state ? mascotMotion(state) : 'calm';
   return (
-    <div className="flex min-w-0 items-center gap-3" data-testid="portfolio-kheaw">
+    <div className="flex w-[6.5rem] shrink-0 flex-col items-center gap-1 text-center sm:w-[8.5rem]" data-testid="portfolio-kheaw">
       <KheawStage
         pose="mark"
-        src={state ? portfolioGoalMascotAsset(state) : undefined}
+        /*
+         * Hidden balances wear the plain neutral sticker, not the brand mark:
+         * the mark is framed larger than the mood stickers, so Kheaw used to
+         * jump in size every time the eye button was pressed.
+         */
+        src={state ? portfolioGoalMascotAsset(state) : MASKED_ASSET}
         mood={mood}
         size={size}
         className="shrink-0"
       />
       {line && (
         <p
-          className="min-w-0 text-sm leading-6 text-[var(--text-secondary)]"
+          className="min-w-0 text-xs leading-5 text-[var(--text-secondary)] sm:text-sm sm:leading-6"
           data-testid="portfolio-kheaw-line"
           data-mood-variant={state ? (state.emptyPortfolio ? 'emptyPortfolio' : state.specialEvent ?? state.mood) : undefined}
         >

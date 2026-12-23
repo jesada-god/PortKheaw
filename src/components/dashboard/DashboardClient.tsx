@@ -415,50 +415,52 @@ function PortfolioSummaryLine({ data, usdThbRate }: {
           </Link>
         </div>
       </div>
-      <p className="home-display mt-1 break-words" data-testid="overview-portfolio-total">
-        {!visible
-          ? SENSITIVE_VALUE_MASK
-          : total === null
-            ? 'ข้อมูลมูลค่ายังไม่ครบ'
-            : formatPortfolioMoney(total, baseCurrency, usdThbRate)}
-      </p>
-      <div className="mt-2 min-w-0" data-testid="overview-portfolio-today">
-        <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{todayCopy.label}</span>
-          {todayLabel !== null && (
-            <span
-              className={`text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
-                visible ? percentTone(summary.todayChangePercent ?? summary.todayChange) : 'text-[var(--text-muted)]'
-              }`}
-              data-status={level(summary.todayChangePercent, summary.todayChange)}
-            >
-              {todayLabel}
-            </span>
-          )}
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+        <p className="home-display mt-1 break-words" data-testid="overview-portfolio-total">
+          {!visible
+            ? SENSITIVE_VALUE_MASK
+            : total === null
+              ? 'ข้อมูลมูลค่ายังไม่ครบ'
+              : formatPortfolioMoney(total, baseCurrency, usdThbRate)}
         </p>
-        {summary.hasMissingPrices ? (
-          <p className="home-caption" data-testid="overview-portfolio-missing">
-            รอราคาปิดบางตัว · คำนวณได้ {pricedAssets} จาก {totalAssets} สินทรัพย์
+        <div className="mt-2 min-w-0" data-testid="overview-portfolio-today">
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{todayCopy.label}</span>
+            {todayLabel !== null && (
+              <span
+                className={`text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
+                  visible ? percentTone(summary.todayChangePercent ?? summary.todayChange) : 'text-[var(--text-muted)]'
+                }`}
+                data-status={level(summary.todayChangePercent, summary.todayChange)}
+              >
+                {todayLabel}
+              </span>
+            )}
           </p>
-        ) : portfolioAssetCount(summary) === 0 && !summary.totalValue ? null : (
-          /* An empty portfolio has no close to wait for, so no caption. */
-          <p className="home-caption">{todayCopy.caption}</p>
+          {summary.hasMissingPrices ? (
+            <p className="home-caption" data-testid="overview-portfolio-missing">
+              รอราคาปิดบางตัว · คำนวณได้ {pricedAssets} จาก {totalAssets} สินทรัพย์
+            </p>
+          ) : portfolioAssetCount(summary) === 0 && !summary.totalValue ? null : (
+            /* An empty portfolio has no close to wait for, so no caption. */
+            <p className="home-caption">{todayCopy.caption}</p>
+          )}
+        </div>
+        {totalGainLabel !== null && (
+          <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{summary.cycleStartedAt ? 'กำไร/ขาดทุนรอบนี้' : 'กำไร/ขาดทุนรวม'}</span>
+            <span
+              className={`text-[length:var(--text-caption)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
+                visible ? percentTone(summary.totalGainPercent ?? summary.totalGain) : 'text-[var(--text-muted)]'
+              }`}
+              data-status={level(summary.totalGainPercent, summary.totalGain)}
+            >
+              {totalGainLabel}
+            </span>
+          </p>
         )}
-      </div>
-      {totalGainLabel !== null && (
-        <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{summary.cycleStartedAt ? 'กำไร/ขาดทุนรอบนี้' : 'กำไร/ขาดทุนรวม'}</span>
-          <span
-            className={`text-[length:var(--text-caption)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
-              visible ? percentTone(summary.totalGainPercent ?? summary.totalGain) : 'text-[var(--text-muted)]'
-            }`}
-            data-status={level(summary.totalGainPercent, summary.totalGain)}
-          >
-            {totalGainLabel}
-          </span>
-        </p>
-      )}
-      <div className="mt-3">
+        </div>
         <PortfolioKheaw summary={summary} visible={visible} />
       </div>
     </section>
