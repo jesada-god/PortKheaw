@@ -120,10 +120,9 @@ export const NEVER_SAY = [
  * turn that into something the product did not measure.
  *
  * "ผิดคาด" and "ตรงคาด" are the pair this list exists for. Both compare the
- * published number against a FORECAST, and this feature has no forecasts —
- * there is no consensus estimate anywhere in this codebase, deliberately, and
- * a panel that said a number missed expectations would be inventing the
- * expectation it missed.
+ * published number against a FORECAST, and the BLS figures have none. The
+ * biquote block does have one, and says สูงกว่าคาด / ต่ำกว่าคาด / ตามคาด: where
+ * the number landed, not that somebody got it wrong.
  *
  * "มักจะ" and "เฉลี่ย" generalise. Two months is two months; averaging them, or
  * calling either one typical, implies they are samples of a repeatable quantity
@@ -135,7 +134,7 @@ export const NEVER_SAY = [
  * claim.
  */
 export const EVENT_FIGURE_MUST_NOT_SAY = [
-  // Compares against a forecast this product does not have.
+  // Compares against a forecast the BLS figures do not have.
   'ผิดคาด', 'ตรงคาด',
   // Turns two observations into a tendency.
   'มักจะ', 'เฉลี่ย',

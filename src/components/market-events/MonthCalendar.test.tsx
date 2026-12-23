@@ -12,6 +12,7 @@ import {
 import { buildMarketEventsMonthView } from '@/src/lib/market-events/month-view';
 import type { ReactionRow } from '@/src/lib/market-events/reactions';
 import type { FigureRow } from '@/src/lib/market-events/figures';
+import type { ReleaseFigureView } from '@/src/lib/market-events/release-figures';
 import { BLS_SERIES } from '@/src/lib/market-events/bls-series';
 import type { ReleaseTiming } from '@/src/lib/market-events/release-timing';
 import type { MarketEvent } from '@/src/lib/market-events/types';
@@ -155,10 +156,11 @@ function render(
     figureRows?: FigureRow[];
   } = {},
   events: MarketEvent[] = EVENTS,
+  releases?: Record<string, ReleaseFigureView>,
 ) {
   const view = buildMarketEventsMonthView({ now, events, ...params });
   if (!view) throw new Error('the view should build for a valid instant');
-  act(() => root.render(<MonthCalendar view={view} />));
+  act(() => root.render(<MonthCalendar view={view} releases={releases} />));
   return view;
 }
 
@@ -726,6 +728,43 @@ describe('the published figures in the day panel', () => {
     for (const phrase of EVENT_FIGURE_MUST_NOT_SAY) {
       expect(text(), `the panel must not say "${phrase}"`).not.toContain(phrase);
     }
+  });
+});
+
+describe('actual, forecast and previous in the day panel', () => {
+  const RELEASE: ReleaseFigureView = {
+    metricLabel: 'CPI YoY', actualLabel: '3.7%', actualPending: false, forecastLabel: '3.5%',
+    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true,
+  };
+  const slot = (name: string) => at(`[data-testid="market-events-panel-release-cpi-dec${name}"]`);
+
+  it('prints the three slots, the metric, the revision and the credit', () => {
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
+    expect(slot('')?.textContent).toContain('CPI YoY');
+    expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาด');
+    expect(slot('-forecast')?.textContent).toBe('คาดการณ์3.5%');
+    expect(slot('-previous')?.textContent).toBe('ครั้งก่อน3.4%ปรับแล้ว');
+    expect(at('[data-testid="market-events-release-credit"]')?.textContent).toBe('ข้อมูลตัวเลขจาก biquote');
+    // The day's other release was given no figures and draws no slots.
+    expect(at('[data-testid="market-events-panel-release-fomc-dec"]')).toBeNull();
+    expect(cell('2026-12-10')?.textContent).not.toContain('3.7');
+  });
+
+  it('gives the comparison no good-or-bad colour', () => {
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
+    expect(slot('')?.outerHTML).not.toMatch(/--positive|--negative/);
+  });
+
+  it('never shows two sources under one release', () => {
+    const bls = () => at('[data-testid="market-events-panel-figure-cpi-dec"]');
+    render('2026-12-10T04:00:00.000Z', { figureRows: FIGURES }, EVENTS, { 'cpi-dec': RELEASE });
+    expect(bls()).toBeNull();
+    render('2026-12-10T04:00:00.000Z', { figureRows: FIGURES }, EVENTS, {
+      'cpi-dec': { ...RELEASE, hasSource: false },
+    });
+    expect(bls()).not.toBeNull();
+    expect(slot('')).toBeNull();
+    expect(at('[data-testid="market-events-release-credit"]')).toBeNull();
   });
 });
 

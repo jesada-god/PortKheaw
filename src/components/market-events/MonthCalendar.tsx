@@ -5,6 +5,7 @@ import type {
   MonthViewCell,
 } from '@/src/lib/market-events/month-view';
 import { MARK_LEGEND_TH } from '@/src/lib/market-events/month-view';
+import type { ReleaseFigureView } from '@/src/lib/market-events/release-figures';
 import { IMPORTANCE_MARK_STYLE, MarketEventRow } from './MarketEventRow';
 import {
   dayCellBody,
@@ -63,7 +64,14 @@ import {
  * dimmed to say it is not speaking, and the cells stop being links — there is
  * no day behind them to open.
  */
-export function MonthCalendar({ view }: { view: MarketEventsMonthView }) {
+export function MonthCalendar({
+  view,
+  releases = {},
+}: {
+  view: MarketEventsMonthView;
+  /** Actual, forecast and previous by event id, for the selected day only. */
+  releases?: Record<string, ReleaseFigureView>;
+}) {
   const covered = view.coverage === 'covered';
 
   return (
@@ -146,7 +154,7 @@ export function MonthCalendar({ view }: { view: MarketEventsMonthView }) {
         </ul>
       )}
 
-      <SelectedDayPanel view={view} />
+      <SelectedDayPanel view={view} releases={releases} />
     </section>
   );
 }
@@ -352,7 +360,13 @@ function DayCell({
  * month holds nothing or that the calendar does not reach it — and in the
  * second case the coverage note above has already said so.
  */
-function SelectedDayPanel({ view }: { view: MarketEventsMonthView }) {
+function SelectedDayPanel({
+  view,
+  releases,
+}: {
+  view: MarketEventsMonthView;
+  releases: Record<string, ReleaseFigureView>;
+}) {
   const day = view.selected;
   if (!day) return null;
 
@@ -396,10 +410,22 @@ function SelectedDayPanel({ view }: { view: MarketEventsMonthView }) {
               item={item}
               reaction={item.reaction}
               figure={item.figure}
+              release={releases[item.id] ?? null}
               testIdPrefix="market-events-panel"
             />
           ))}
         </ul>
+      )}
+      {day.items.some((item) => releases[item.id]?.hasSource) && (
+        <p
+          className="px-3.5 pb-2.5 text-[10px] leading-4 text-[var(--text-muted)] sm:px-4"
+          data-testid="market-events-release-credit"
+        >
+          ข้อมูลตัวเลขจาก{' '}
+          <a href="https://biquote.io" target="_blank" rel="noopener noreferrer" className="underline">
+            biquote
+          </a>
+        </p>
       )}
     </div>
   );
