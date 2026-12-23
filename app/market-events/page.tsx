@@ -7,7 +7,7 @@ import { buildEventFeed, exposureNoteTh, splitFeedForPanel } from '@/src/lib/mar
 import { buildMarketEventsMonthView } from '@/src/lib/market-events/month-view';
 import { MARKET_EVENTS } from '@/src/lib/market-events/calendar';
 import { loadReleaseFigures } from '@/src/lib/market-events/release-figures-service';
-import { sameTimeNotesTh } from '@/src/lib/market-events/release-outlook';
+import { sameTimeViews } from '@/src/lib/market-events/release-outlook';
 import { createClient } from '@/src/lib/supabase/server';
 import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 
@@ -89,7 +89,7 @@ export default async function MarketEventsPage({
   }
 
   const releases = await releasesPending;
-  const sameTimeNotes = sameTimeNotesTh(MARKET_EVENTS, releases);
+  const sameTime = sameTimeViews(MARKET_EVENTS, releases);
   /*
    * THE PANEL AND THE FEED MUST NOT BOTH DRAW THE SAME DAY.
    *
@@ -128,7 +128,7 @@ export default async function MarketEventsPage({
           which is not a state worth an error panel — the feed below still
           renders and still answers the reader's question.
         */}
-        {month && <MonthCalendar view={month} releases={releases} sameTimeNotes={sameTimeNotes} />}
+        {month && <MonthCalendar view={month} releases={releases} sameTime={sameTime} />}
         <MarketEventsFeed
           days={days}
           hiddenDayKey={hiddenDayKey}

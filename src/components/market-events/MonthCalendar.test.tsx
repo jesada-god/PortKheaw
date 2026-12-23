@@ -12,7 +12,7 @@ import {
 import { buildMarketEventsMonthView } from '@/src/lib/market-events/month-view';
 import type { ReactionRow } from '@/src/lib/market-events/reactions';
 import type { FigureRow } from '@/src/lib/market-events/figures';
-import type { ReleaseView } from '@/src/lib/market-events/release-outlook';
+import type { ReleaseView, SameTimeView } from '@/src/lib/market-events/release-outlook';
 import { BLS_SERIES } from '@/src/lib/market-events/bls-series';
 import type { ReleaseTiming } from '@/src/lib/market-events/release-timing';
 import type { MarketEvent } from '@/src/lib/market-events/types';
@@ -157,11 +157,11 @@ function render(
   } = {},
   events: MarketEvent[] = EVENTS,
   releases?: Record<string, ReleaseView>,
-  sameTimeNotes?: string[],
+  sameTime?: SameTimeView[],
 ) {
   const view = buildMarketEventsMonthView({ now, events, ...params });
   if (!view) throw new Error('the view should build for a valid instant');
-  act(() => root.render(<MonthCalendar view={view} releases={releases} sameTimeNotes={sameTimeNotes} />));
+  act(() => root.render(<MonthCalendar view={view} releases={releases} sameTime={sameTime} />));
   return view;
 }
 
@@ -756,23 +756,43 @@ describe('actual, forecast and previous in the day panel', () => {
     expect(slot('')?.outerHTML).not.toMatch(/--positive|--negative/);
   });
 
-  it('prints each lean in words, with the reason, the warning and the disclaimer', () => {
+  it('prints the three cases before a release, with the reason, the warning and the disclaimer', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, {
       'cpi-dec': {
         ...RELEASE,
         outlook: {
-          headingTh: 'ตัวเลขแบบนี้มัก...',
-          introTh: null,
-          cases: [{ id: 'high', titleTh: 'สูงกว่าคาด', stocks: 'มักกด', gold: 'มักกด', bodyTh: 'เพราะดอกเบี้ย' }],
+          headingTh: 'ถ้าตัวเลขออกมา...', statusTh: 'รอตัวเลขอัปเดต', introTh: null, summary: null, revisionTh: null,
+          cases: [{ id: 'high', titleTh: 'สูงกว่าคาด', stocks: 'มีโอกาสลง', gold: 'มีโอกาสลง', bodyTh: 'เพราะดอกเบี้ย' }],
         },
       },
-    }, ['CPI กับ GDP ออกเวลาเดียวกัน ผลอาจหักล้างกัน']);
-    const block = slot('-outlook');
-    for (const part of ['ตัวเลขแบบนี้มัก...', 'หุ้น: มักกด', 'ทอง: มักกด', 'เพราะดอกเบี้ย', 'ไม่ใช่คำแนะนำการลงทุน']) {
-      expect(block?.textContent).toContain(part);
+    }, [{ noteTh: 'CPI กับ GDP ออกเวลาเดียวกัน ผลอาจหักล้างกัน', overall: null }]);
+    for (const part of ['ถ้าตัวเลขออกมา...', 'รอตัวเลขอัปเดต', 'หุ้น: มีโอกาสลง', 'ทอง: มีโอกาสลง', 'เพราะดอกเบี้ย', 'ไม่ใช่คำแนะนำการลงทุน']) {
+      expect(slot('-outlook')?.textContent).toContain(part);
     }
-    expect(block?.outerHTML).not.toMatch(/--positive|--negative/);
+    expect(slot('-outlook')?.outerHTML).not.toMatch(/--positive|--negative/);
     expect(at('[data-testid="market-events-same-time-note"]')?.textContent).toContain('หักล้างกัน');
+  });
+
+  it('prints one summary after a release, and the combined one above it', () => {
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, {
+      'cpi-dec': {
+        ...RELEASE,
+        outlook: {
+          headingTh: 'สูงกว่าคาด 0.2 จุดเปอร์เซ็นต์: หุ้นและทองมีโอกาสลง', statusTh: null, introTh: null, cases: [],
+          summary: { resultTh: 'สูงกว่าคาด', stocks: 'มีโอกาสลง', gold: 'มีโอกาสลง', bodyTh: 'เนื้อความ', watchTh: 'บอนด์ยีลด์' },
+          revisionTh: 'ครั้งก่อนถูกปรับจาก 3.3% เป็น 3.4%',
+        },
+      },
+    }, [{ noteTh: null, overall: { headingTh: 'ภาพรวม CPI กับ GDP', stocks: 'ไปได้สองทาง', gold: 'มีโอกาสลง', bodyTh: 'เอนไปทาง CPI' } }]);
+    for (const part of ['0.2 จุดเปอร์เซ็นต์', 'หุ้น: มีโอกาสลง', 'เนื้อความ', 'ดูต่อ: บอนด์ยีลด์', '3.3% เป็น 3.4%', 'ไม่ใช่คำแนะนำการลงทุน']) {
+      expect(slot('-outlook')?.textContent).toContain(part);
+    }
+    expect(slot('-outlook')?.querySelectorAll('li')).toHaveLength(0);
+    const overall = at('[data-testid="market-events-overall"]');
+    for (const part of ['ภาพรวม CPI กับ GDP', 'หุ้น: ไปได้สองทาง', 'เอนไปทาง CPI', 'ไม่ใช่คำแนะนำการลงทุน']) {
+      expect(overall?.textContent).toContain(part);
+    }
+    expect(at('[data-testid="market-events-same-time-note"]')).toBeNull();
   });
 
   it('never shows two sources under one release', () => {

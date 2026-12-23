@@ -151,6 +151,18 @@ export function displayValue(value: number, { multiplier }: Pick<ReleaseRow, 'mu
   return multiplier === 'thousands' && Math.abs(value) >= FULL_COUNT_FLOOR ? value / 1_000 : value;
 }
 
+/** The size of a gap, unsigned. Two percentages differ by POINTS, not by a percent. */
+export function formatReleaseGap(
+  actual: number,
+  forecast: number,
+  format: Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>,
+): string {
+  const gap = Math.abs(displayValue(actual, format) - displayValue(forecast, format));
+  // toFixed drops the float dust in 4.5 − 4.3.
+  const size = formatReleaseValue(Number(gap.toFixed(6)), { ...format, unit: 'none' });
+  return format.unit === 'percent' ? `${size} จุดเปอร์เซ็นต์` : size;
+}
+
 export function formatReleaseValue(
   value: number,
   { unit, multiplier, digits }: Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>,

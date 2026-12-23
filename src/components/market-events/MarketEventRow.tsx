@@ -3,6 +3,7 @@ import type { EventFigureView } from '@/src/lib/market-events/figures';
 import type { EventReactionView } from '@/src/lib/market-events/reactions';
 import {
   OUTLOOK_DISCLAIMER_TH,
+  type Leans,
   type ReleaseOutlook,
   type ReleaseView,
 } from '@/src/lib/market-events/release-outlook';
@@ -215,30 +216,53 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
  * neutral, and so that nothing rests on telling two colours apart.
  */
 function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: string }) {
+  const { cases, summary } = outlook;
   return (
-    <div className="mt-2 border-t border-[var(--hairline)] pt-2" data-testid={testId}>
-      <h4 className="text-xs font-semibold leading-5 text-[var(--text)]">{outlook.headingTh}</h4>
-      {outlook.introTh && (
-        <p className="text-xs leading-5 text-[var(--text-secondary)]">{outlook.introTh}</p>
+    <div
+      className="mt-2 border-t border-[var(--hairline)] pt-2 text-xs leading-5 text-[var(--text-secondary)]"
+      data-testid={testId}
+    >
+      <h4 className={`font-semibold text-[var(--text)] ${summary ? 'text-sm leading-6' : ''}`}>
+        {outlook.headingTh}
+      </h4>
+      {outlook.statusTh && <p className="font-medium text-[var(--text)]">{outlook.statusTh}</p>}
+      {outlook.introTh && <p>{outlook.introTh}</p>}
+      {cases.length > 0 && (
+        <ul className="mt-1.5 space-y-2.5">
+          {cases.map((item) => (
+            <li key={item.id} data-testid={`${testId}-${item.id}`}>
+              <p className="font-medium text-[var(--text)]">{item.titleTh}</p>
+              <LeanChips stocks={item.stocks} gold={item.gold} />
+              <p className="mt-1">{item.bodyTh}</p>
+            </li>
+          ))}
+        </ul>
       )}
-      {outlook.cases.length > 0 && (
-        <>
-          <ul className="mt-1.5 space-y-2.5">
-            {outlook.cases.map((item) => (
-              <li key={item.id} data-testid={`${testId}-${item.id}`}>
-                <p className="text-xs font-medium leading-5 text-[var(--text)]">{item.titleTh}</p>
-                <p className="mt-0.5 flex flex-wrap gap-1.5">
-                  <LeanChip asset="หุ้น" lean={item.stocks} />
-                  <LeanChip asset="ทอง" lean={item.gold} />
-                </p>
-                <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">{item.bodyTh}</p>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-[11px] leading-4 text-[var(--text-muted)]">{OUTLOOK_DISCLAIMER_TH}</p>
-        </>
+      {summary && (
+        <div data-testid={`${testId}-summary`}>
+          <LeanChips stocks={summary.stocks} gold={summary.gold} />
+          <p className="mt-1">{summary.bodyTh}</p>
+        </div>
+      )}
+      {outlook.revisionTh && <p className="mt-1">{outlook.revisionTh}</p>}
+      {summary && (
+        <p className="mt-1">
+          <span className="font-medium text-[var(--text)]">ดูต่อ:</span> {summary.watchTh}
+        </p>
+      )}
+      {(summary || cases.length > 0) && (
+        <p className="mt-2 text-[11px] leading-4 text-[var(--text-muted)]">{OUTLOOK_DISCLAIMER_TH}</p>
       )}
     </div>
+  );
+}
+
+export function LeanChips({ stocks, gold }: Leans) {
+  return (
+    <p className="mt-0.5 flex flex-wrap gap-1.5">
+      <LeanChip asset="หุ้น" lean={stocks} />
+      <LeanChip asset="ทอง" lean={gold} />
+    </p>
   );
 }
 
