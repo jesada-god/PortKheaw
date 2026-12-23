@@ -1,0 +1,439 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type {
+  MarketBreadth,
+  MarketIndexCard,
+  OverviewDashboardData,
+} from '@/src/lib/overview/types';
+import type { PortfolioSummary } from '@/src/lib/portfolio/types';
+
+/**
+ * The market-insights block, moved from Home to /tools: the industry section
+ * shows Kheaw — once — while its ranking is gathered and stops however that
+ * ends; breadth keeps its run details one tap away; both Info buttons behave.
+ */
+
+const navigations: string[] = [];
+
+vi.mock('next/link', () => ({
+  default: ({ href, children, ...rest }: {
+    href: string;
+    children: React.ReactNode;
+  } & React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
+    <a
+      href={href}
+      {...rest}
+      onClick={(event) => {
+        event.preventDefault();
+        navigations.push(href);
+        rest.onClick?.(event);
+      }}
+    >
+      {children}
+    </a>
+  ),
+}));
+vi.mock('@/src/components/news/NewsFeed', () => ({ NewsFeed: () => <div /> }));
+// The page chrome is not under test and expects a mounted app router.
+vi.mock('@/src/components/layout/Header', () => ({ default: () => <header /> }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: (href: string) => navigations.push(href), refresh: () => {} }),
+  usePathname: () => '/',
+  useSearchParams: () => new URLSearchParams(),
+}));
+vi.mock('@/src/hooks/usePortfolioPrivacy', () => ({
+  usePortfolioPrivacy: () => ({ visible: true, toggleVisibility: () => {} }),
+}));
+
+import { BreadthSection, IndustryRanking, MarketInsightsPanel } from './MarketInsights';
+
+(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function marketCard(symbol: string, name: string): MarketIndexCard {
+  return {
+    symbol,
+    name,
+    proxyLabel: 'ETF อ้างอิง',
+    subtitle: `${symbol} · ETF อ้างอิง`,
+    instrument: {
+      symbol,
+      companyName: name,
+      exchange: 'NYSE',
+      assetType: 'ETF',
+      currency: 'USD',
+      sector: null,
+      industry: null,
+      websiteDomain: null,
+      logoUrl: null,
+      metadataSource: 'test',
+      updatedAt: null,
+    },
+    price: 100,
+    currency: 'USD',
+    change: 1,
+    changePercent: 1,
+    session: 'REGULAR',
+    sessionLabel: 'ตลาดเปิด',
+    status: 'delayed',
+    asOf: '2026-08-06T14:00:00.000Z',
+    tradingDate: '2026-08-06',
+    extended: null,
+    freshness: null,
+    sparkline: [1, 2, 3],
+  };
+}
+
+function watchlistPrice(symbol: string, extendedChangePercent: number): MarketIndexCard {
+  return {
+    ...marketCard(symbol, `${symbol} Corp`),
+    extended: {
+      label: 'หลังตลาด',
+      price: 101,
+      change: extendedChangePercent,
+      changePercent: extendedChangePercent,
+      asOf: '2026-08-06T21:00:00.000Z',
+    },
+  };
+}
+
+function dashboardData(
+  industryState: OverviewDashboardData['industryData']['state'],
+): OverviewDashboardData {
+  return {
+    generatedAt: '2026-08-06T14:00:00.000Z',
+    serviceStatus: {
+      level: 'ready',
+      label: 'ข้อมูลตลาดพร้อมใช้งาน',
+      checkedAt: '2026-08-06T14:00:00.000Z',
+      affected: [],
+    },
+    portfolio: {
+      authenticated: false,
+      portfolioCount: 0,
+      totalPortfolioCount: 0,
+      portfolioName: null,
+      summary: null,
+      baseCurrency: 'USD',
+      targetValueUsd: null,
+      targetDate: null,
+      valuedAt: null,
+      todayExchangeDate: null,
+      coverage: null,
+      portfolios: [],
+    },
+    usdThbRate: null,
+    indices: [marketCard('SPY', 'S&P 500'), marketCard('BTC-USD', 'Bitcoin')],
+    industries: [],
+    watchlist: [],
+    breadth: null,
+    industryData: {
+      state: industryState,
+      classificationUpdatedAt: '2026-08-06T00:00:00.000Z',
+      quotesUpdatedAt: null,
+      candidateCount: 0,
+      completedCount: 0,
+      deadlineReached: false,
+    },
+    newsContext: { portfolioSymbols: [], watchlistSymbols: [], industryNames: [] },
+    marketEvents: null,
+    overviewV2: false,
+    limitations: [],
+  };
+}
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  navigations.length = 0;
+  container = document.createElement('div');
+  document.body.append(container);
+  root = createRoot(container);
+  vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+/** The two sections as /tools draws them, fed straight from a payload. */
+function render(data: OverviewDashboardData) {
+  act(() => root.render(
+    <>
+      <IndustryRanking
+        industries={data.industries}
+        industryData={data.industryData}
+        limitations={data.limitations}
+        retrying={false}
+        loading={false}
+        onRetry={() => {}}
+      />
+      <BreadthSection data={data.breadth} retrying={false} onRetry={() => {}} />
+    </>,
+  ));
+}
+
+/** The self-loading panel, which is what the reader actually gets on /tools. */
+function renderPanel() {
+  act(() => root.render(<MarketInsightsPanel />));
+}
+
+function marketCards(): HTMLAnchorElement[] {
+  return [...container.querySelectorAll('#market-overview a')] as HTMLAnchorElement[];
+}
+
+/**
+ * Runs the loader's timers to completion.
+ *
+ * Stepped rather than one long jump: each `act` flush advances the loading state
+ * machine by a single transition (armed → visible → leaving → hidden), so a
+ * single large advance would stop at the first one and read as "stuck".
+ */
+async function settleLoaders(steps = 6) {
+  for (let step = 0; step < steps; step += 1) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+  }
+}
+
+describe('อุตสาหกรรมเด่น loading', () => {
+  const industrySection = () => [...container.querySelectorAll('section')]
+    .find((section) => section.textContent?.includes('อุตสาหกรรมเด่นวันนี้'))!;
+  const kheaw = () => industrySection().querySelector('.kheaw-loader');
+  const skeletons = () => industrySection().querySelectorAll('.animate-pulse');
+
+  it('shows Kheaw — and nothing else — once the grace has elapsed', async () => {
+    vi.useFakeTimers();
+    renderPanel();
+
+    // Inside the grace: space is held, no mascot yet.
+    expect(kheaw()?.getAttribute('data-kheaw-loader')).toBe('pending');
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+
+    const loader = industrySection().querySelector('[role="status"]');
+    expect(loader?.textContent).toContain('กำลังรวบรวมราคาช่วงตลาดปกติ');
+    expect(skeletons()).toHaveLength(0);
+    /*
+     * The shared mascot, not a copy: `kheaw-loader` is the class the reduced
+     * motion rules in `app/globals.css` target, so this section inherits the
+     * still-mascot behaviour asserted in `KheawLoader.motion.test.ts`.
+     */
+    expect(loader?.className).toContain('kheaw-loader');
+    expect(loader?.querySelector('.kheaw-loader__mascot')).not.toBeNull();
+  });
+
+  it('never mounts the mascot for a section that is already ready', () => {
+    render(dashboardData('ready'));
+    expect(industrySection().querySelector('[role="status"]')).toBeNull();
+    expect(skeletons()).toHaveLength(0);
+  });
+
+  it('leaves the loader and shows the empty state when the request fails', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    renderPanel();
+
+    await settleLoaders();
+
+    expect(industrySection().querySelector('[role="status"]')).toBeNull();
+    expect(industrySection().textContent).toContain('ข้อมูลยังไม่เพียงพอสำหรับจัดอันดับ');
+  });
+
+  it('reserves the section height so the page does not jump', () => {
+    renderPanel();
+    const reserved = industrySection().querySelector('.min-h-\\[176px\\]');
+    expect(reserved).not.toBeNull();
+  });
+
+  it('requests the ranking once, not once per render', async () => {
+    vi.useFakeTimers();
+    renderPanel();
+    renderPanel();
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+
+    const industryCalls = (fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls
+      .filter(([url]) => String(url).includes('section=industries'));
+    expect(industryCalls).toHaveLength(1);
+  });
+});
+
+/**
+ * Market breadth run diagnostics belong to the run, not to the reader's first
+ * glance. They stay reachable — transparency about coverage is the point — but
+ * behind a disclosure rather than as a debug line on the home screen.
+ */
+describe('market breadth data health', () => {
+  function breadth(): MarketBreadth {
+    return {
+      advancing: 300,
+      declining: 200,
+      unchanged: 50,
+      validCount: 550,
+      universeCount: 578,
+      returnedCount: 560,
+      failedCount: 1,
+      staleCount: 210,
+      upDownRatio: 1.5,
+      breadthPercent: 54.5,
+      coveragePercent: 95.1,
+      aboveEma20Percent: null,
+      updatedAt: '2026-08-06T13:55:00.000Z',
+      evaluatedAt: '2026-08-06T14:00:00.000Z',
+      durationMs: 400,
+      tradingDate: '2026-08-06',
+      session: 'regular',
+      source: 'alpaca-multi-snapshot',
+      feed: 'delayed_sip',
+      status: 'ready',
+      universeDescription: 'หุ้นสหรัฐที่ระบบติดตาม',
+    };
+  }
+
+  /*
+   * Named rather than matched by copy: the breadth run-detail disclosure now
+   * sits inside the page-level "ข้อมูลเชิงลึก" disclosure, so a text match finds
+   * the outer one first and asserts against the wrong summary.
+   */
+  function disclosure(): HTMLDetailsElement | null {
+    return container.querySelector('details[data-testid="breadth-data-health"]');
+  }
+
+  it('leads with coverage and freshness, in plain Thai', () => {
+    render({ ...dashboardData('ready'), breadth: breadth() });
+    const summary = disclosure()?.querySelector('summary');
+    expect(summary?.textContent).toContain('ข้อมูลพร้อมใช้ 95.1%');
+    expect(summary?.textContent).toContain('อัปเดตเมื่อ');
+    expect(summary?.textContent).not.toContain('Failed');
+    expect(summary?.textContent).not.toContain('Stale');
+    expect(summary?.textContent).not.toContain('วินาที');
+  });
+
+  it('keeps every run detail, one tap away and closed by default', () => {
+    render({ ...dashboardData('ready'), breadth: breadth() });
+    const details = disclosure();
+    expect(details?.open).toBe(false);
+    expect(details?.textContent).toContain('ดึงข้อมูลไม่สำเร็จ 1');
+    expect(details?.textContent).toContain('ข้อมูลเก่ากว่ากำหนด 210');
+    expect(details?.textContent).toContain('0.4 วินาที');
+    expect(details?.textContent).toContain('550');
+    expect(details?.textContent).toContain('578');
+  });
+
+  /**
+   * Both section Info buttons used to be broken in opposite directions: the
+   * industry one was a `title` attribute on a decorative icon, so a tap on a
+   * phone did nothing at all, while this one was a permanently rendered panel
+   * shown by `group-hover`/`group-focus-within`, so it stuck open with no way
+   * to dismiss it. They now share one state-driven disclosure.
+   */
+  describe('section Info disclosures', () => {
+    const dataWithBreadth = () => ({ ...dashboardData('ready'), breadth: breadth() });
+    const infos = [
+      { testId: 'industry-info', label: 'ข้อมูลอุตสาหกรรมเด่นวันนี้' },
+      { testId: 'breadth-info', label: 'ข้อมูลภาพรวมแรงซื้อแรงขาย' },
+    ] as const;
+    const ids = infos.map((info) => info.testId);
+
+    const trigger = (testId: string) =>
+      container.querySelector<HTMLButtonElement>(`[data-testid="${testId}-trigger"]`)!;
+    const panel = (testId: string) =>
+      container.querySelector<HTMLElement>(`[data-testid="${testId}-panel"]`);
+    const click = (element: Element) => {
+      act(() => { element.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    };
+
+    it('renders each Info as a real button that starts closed', () => {
+      render(dataWithBreadth());
+      for (const { testId, label } of infos) {
+        const button = trigger(testId);
+        expect(button).toBeTruthy();
+        expect(button.tagName).toBe('BUTTON');
+        expect(button.getAttribute('type')).toBe('button');
+        expect(button.getAttribute('aria-label')).toBe(label);
+        expect(button.getAttribute('aria-expanded')).toBe('false');
+        expect(panel(testId)).toBeNull();
+      }
+      // The old hover-only affordances are gone: no `title` tooltip, and no
+      // panel parked in the DOM waiting for a CSS `:hover`.
+      expect(container.querySelector('[role="tooltip"]')).toBeNull();
+      expect(container.querySelector('[title*="เฉลี่ยแบบให้น้ำหนักเท่ากัน"]')).toBeNull();
+    });
+
+    it.each(ids)('opens %s on tap and closes it on a second tap', (testId) => {
+      render(dataWithBreadth());
+
+      click(trigger(testId));
+      expect(panel(testId)).not.toBeNull();
+      expect(trigger(testId).getAttribute('aria-expanded')).toBe('true');
+
+      click(trigger(testId));
+      expect(panel(testId)).toBeNull();
+      expect(trigger(testId).getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('explains each section in its own panel and keeps the two independent', () => {
+      render(dataWithBreadth());
+
+      click(trigger('industry-info'));
+      expect(panel('industry-info')!.textContent).toContain('อย่างน้อย 5 ตัวต่อกลุ่ม');
+      // Opening one must not open the other.
+      expect(panel('breadth-info')).toBeNull();
+
+      click(trigger('breadth-info'));
+      expect(panel('breadth-info')!.textContent).toContain('หุ้นสหรัฐที่ระบบติดตาม');
+    });
+
+    it.each(ids)('closes %s on an outside pointer press', (testId) => {
+      render(dataWithBreadth());
+      click(trigger(testId));
+      expect(panel(testId)).not.toBeNull();
+
+      act(() => {
+        document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      });
+      expect(panel(testId)).toBeNull();
+    });
+
+    it.each(ids)('keeps %s open when the press lands inside its own panel', (testId) => {
+      render(dataWithBreadth());
+      click(trigger(testId));
+
+      act(() => {
+        panel(testId)!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+      });
+      expect(panel(testId)).not.toBeNull();
+    });
+
+    it.each(ids)('closes %s on Escape and returns focus to the trigger', (testId) => {
+      render(dataWithBreadth());
+      click(trigger(testId));
+      expect(panel(testId)).not.toBeNull();
+
+      act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+      expect(panel(testId)).toBeNull();
+      expect(document.activeElement).toBe(trigger(testId));
+    });
+
+    it('stays closed across a re-render of the same section', () => {
+      const data = dataWithBreadth();
+      render(data);
+      render(data);
+      for (const testId of ids) expect(panel(testId)).toBeNull();
+    });
+  });
+});
+
+/**
+ * The portfolio card on Home.
+ *
+ * It collapsed the wrong figure: today's move — the one that is null whenever a
+ * single holding's quote arrives without a previous close — was kept, and the
+ * total return, which `/portfolio` had all along, was dropped. On a US market
+ * holiday the card read "ยังไม่มีข้อมูล (ยังไม่มีข้อมูล)" over a portfolio that
+ * was down 80%.
+ */

@@ -1,5 +1,6 @@
 'use client';
 import Header from '@/src/components/layout/Header';
+import { MarketInsightsPanel } from '@/src/components/dashboard/MarketInsights';
 import { ChevronRight, Lock } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
@@ -114,6 +115,8 @@ export default function ToolsPage() {
             </section>
           );
         })}
+        {/* Moved here from the Home page; see MarketInsights.tsx. */}
+        <MarketInsightsPanel />
       </div>
     </div>
   );

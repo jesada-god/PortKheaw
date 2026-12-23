@@ -99,7 +99,7 @@ afterEach(async () => {
 });
 
 describe('the market news block', () => {
-  it('puts the AI card above the articles and leaves every article in place', async () => {
+  it('puts the AI card above the articles and does not repeat the ones it cites', async () => {
     mockFetch({ summary: SUMMARY, stale: false });
     await mount(<NewsFeed marketWide />);
 
@@ -114,8 +114,13 @@ describe('the market news block', () => {
     const position = summaryCard!.compareDocumentPosition(articleCards()[0]!);
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    // The feed under it is the whole feed: no cited/others split on this surface.
-    expect(articleCards()).toHaveLength(ARTICLES.length);
+    // The three cited stories live in the card's numbered references; the
+    // list under it holds only what the summary did not cite.
+    expect(articleCards()).toHaveLength(ARTICLES.length - 3);
+    for (const link of articleCards()) {
+      expect(['https://publisher.com/story-0', 'https://publisher.com/story-1', 'https://publisher.com/story-2'])
+        .not.toContain(link.getAttribute('href'));
+    }
     expect(container.textContent).toContain('Fed decision headline 4');
   });
 
