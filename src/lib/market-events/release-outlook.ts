@@ -1,6 +1,8 @@
+import { SUMMARY_COPY, WATCH_COPY } from './release-summary-copy';
 import {
   compareWithForecast,
   displayValue,
+  formatReleaseGap,
   formatReleaseValue,
   NEAR_BANDS,
   utcDayOf,
@@ -11,7 +13,8 @@ import {
 import type { MarketEvent, MarketEventKind } from './types';
 
 /**
- * ก่อนตัวเลขออก — which way US stocks and gold tend to lean, and why.
+ * Which way US stocks and gold tend to lean, and why: three cases before a
+ * release, one summary of what happened after it.
  *
  * This is general economic knowledge, written and reviewed by hand. Nothing in
  * the app measured it, which is why it is the ONE place on the calendar allowed
@@ -19,11 +22,11 @@ import type { MarketEvent, MarketEventKind } from './types';
  * this block only; its limits are in `docs/market-events-figures.md`. The
  * banned-word lists still apply here in full.
  *
- * Every body reads correctly both before a release and after it, so there is
- * one set of sentences and the headings carry the numbers.
+ * The sentences below are the ones shown BEFORE. What is said afterwards is in
+ * `release-summary-copy.ts` and shares none of them.
  */
 
-export type Lean = 'มักหนุน' | 'มักกด' | 'ไปได้สองทาง' | 'มักขยับน้อย';
+export type Lean = 'มีโอกาสขึ้น' | 'มีโอกาสลง' | 'ไปได้สองทาง' | 'อาจขยับน้อย';
 
 interface CaseCopy {
   stocks: Lean;
@@ -34,11 +37,11 @@ interface CaseCopy {
 
 type KindCopy = Record<ForecastCase, CaseCopy>;
 
-const NEAR = { stocks: 'มักขยับน้อย', gold: 'มักขยับน้อย' } as const;
-const BOTH_DOWN = { stocks: 'มักกด', gold: 'มักกด' } as const;
-const BOTH_UP = { stocks: 'มักหนุน', gold: 'มักหนุน' } as const;
-const GOLD_DOWN = { stocks: 'ไปได้สองทาง', gold: 'มักกด' } as const;
-const GOLD_UP = { stocks: 'ไปได้สองทาง', gold: 'มักหนุน' } as const;
+const NEAR = { stocks: 'อาจขยับน้อย', gold: 'อาจขยับน้อย' } as const;
+const BOTH_DOWN = { stocks: 'มีโอกาสลง', gold: 'มีโอกาสลง' } as const;
+const BOTH_UP = { stocks: 'มีโอกาสขึ้น', gold: 'มีโอกาสขึ้น' } as const;
+const GOLD_DOWN = { stocks: 'ไปได้สองทาง', gold: 'มีโอกาสลง' } as const;
+const GOLD_UP = { stocks: 'ไปได้สองทาง', gold: 'มีโอกาสขึ้น' } as const;
 
 const INFLATION: KindCopy = {
   high: {
@@ -181,28 +184,41 @@ export const OUTLOOK_COPY: Partial<Record<MarketEventKind, KindCopy>> = {
 export const OUTLOOK_DISCLAIMER_TH =
   'เป็นแนวโน้มทั่วไป ไม่ใช่คำแนะนำการลงทุน ตลาดอาจตอบสนองต่างออกไป';
 
-export interface OutlookCaseView {
-  id: ForecastCase;
-  titleTh: string;
+export interface Leans {
   stocks: Lean;
   gold: Lean;
+}
+
+export interface OutlookCaseView extends Leans {
+  id: ForecastCase;
+  titleTh: string;
   bodyTh: string;
+}
+
+export interface OutlookSummary extends Leans {
+  /** The label under the number, reused when several releases are combined. */
+  resultTh: string;
+  bodyTh: string;
+  watchTh: string;
 }
 
 export interface ReleaseOutlook {
   headingTh: string;
-  /** Where the forecast sits against the previous number, or why there is none. */
+  /** "รอตัวเลขอัปเดต" while a due number has not arrived. */
+  statusTh: string | null;
   introTh: string | null;
-  /** Three before the release, one after it, none when the outcome cannot be placed. */
+  /** The three possibilities. Empty once the number is out. */
   cases: OutlookCaseView[];
+  /** What happened. Null until there is an actual AND a forecast to hold it to. */
+  summary: OutlookSummary | null;
+  revisionTh: string | null;
 }
 
 /** What the page is handed for one release: its numbers, and what they tend to mean. */
 export type ReleaseView = ReleaseFigureView & { outlook: ReleaseOutlook | null };
 
 const CASES: readonly ForecastCase[] = ['high', 'near', 'low'];
-const BEFORE_TH = 'ก่อนตัวเลขออก';
-const AFTER_TH = 'ตัวเลขแบบนี้มัก...';
+const BEFORE_TH = 'ถ้าตัวเลขออกมา...';
 const RESULT_TH = 'หลังตัวเลขออก';
 
 /** Past this, a number that never arrived is reported as missing, not awaited. */
@@ -232,38 +248,103 @@ export function buildReleaseOutlook(
 ): ReleaseOutlook | null {
   const copy = OUTLOOK_COPY[event.kind];
   if (!copy) return null;
-  const phrasing = phrasingIndex(event);
-  const caseView = (id: ForecastCase, titleTh: string): OutlookCaseView => ({
-    id, titleTh, stocks: copy[id].stocks, gold: copy[id].gold, bodyTh: copy[id].bodies[phrasing],
-  });
-
-  if (row && row.actual !== null) {
-    const result = compareWithForecast(event.kind, row);
-    return result
-      ? { headingTh: AFTER_TH, introTh: null, cases: [caseView(result.id, result.labelTh)] }
-      : {
-        headingTh: RESULT_TH,
-        introTh: 'ไม่มีตัวเลขคาดการณ์ จึงบอกไม่ได้ว่าสูงหรือต่ำกว่าคาด',
-        cases: [],
-      };
-  }
+  if (row && row.actual !== null) return afterRelease(event, row, row.actual, copy);
 
   const sinceRelease = new Date(now).valueOf() - Date.parse(event.at);
-  if (sinceRelease >= 0) {
-    if (sinceRelease < WAIT_MS) return { headingTh: RESULT_TH, introTh: 'รอตัวเลขอัปเดต', cases: [] };
-    return sourceAnswered
-      ? { headingTh: RESULT_TH, introTh: 'แหล่งข้อมูลไม่มีตัวเลขจริงของงวดนี้', cases: [] }
-      : null;
+  if (sinceRelease >= WAIT_MS) {
+    return sourceAnswered ? { ...EMPTY, introTh: 'แหล่งข้อมูลไม่มีตัวเลขจริงของงวดนี้' } : null;
   }
 
+  const phrasing = phrasingIndex(event);
   const titles = caseTitles(event.kind, row);
   return {
+    ...EMPTY,
     headingTh: BEFORE_TH,
+    statusTh: sinceRelease >= 0 ? 'รอตัวเลขอัปเดต' : null,
     introTh: row === null || row.forecast === null
       ? 'ยังไม่มีตัวเลขคาดการณ์จากแหล่งข้อมูล จึงอธิบายแบบกว้าง ๆ'
       : openingTh(row, row.forecast, phrasing),
-    cases: CASES.map((id) => caseView(id, titles[id])),
+    cases: CASES.map((id) => ({
+      id, titleTh: titles[id], stocks: copy[id].stocks, gold: copy[id].gold, bodyTh: copy[id].bodies[phrasing],
+    })),
   };
+}
+
+const EMPTY: ReleaseOutlook = {
+  headingTh: RESULT_TH, statusTh: null, introTh: null, cases: [], summary: null, revisionTh: null,
+};
+
+function afterRelease(
+  event: MarketEvent,
+  row: ReleaseRow,
+  actualValue: number,
+  copy: KindCopy,
+): ReleaseOutlook {
+  const revisionTh = revisionOf(row);
+  const result = compareWithForecast(event.kind, row);
+  if (!result || row.forecast === null || event.kind === 'FOMC') {
+    return { ...EMPTY, introTh: withoutForecastTh(row, actualValue), revisionTh };
+  }
+
+  const phrasing = phrasingIndex(event);
+  const { stocks, gold } = copy[result.id];
+  const forecast = formatReleaseValue(row.forecast, row);
+  const gap = formatReleaseGap(actualValue, row.forecast, row);
+  const exact = result.labelTh === 'ตามคาด';
+  const above = displayValue(actualValue, row) > displayValue(row.forecast, row);
+  const values: Record<string, string> = {
+    a: formatReleaseValue(actualValue, row),
+    f: forecast,
+    d: gap,
+    near: exact
+      ? 'เท่ากับที่ตลาดคาดไว้'
+      : `${above ? 'มากกว่า' : 'น้อยกว่า'}ที่คาดไว้ ${forecast} เพียง ${gap}`,
+  };
+  return {
+    ...EMPTY,
+    headingTh: `${result.labelTh}${exact ? '' : ` ${gap}`}: ${leansTh({ stocks, gold })}`,
+    summary: {
+      resultTh: result.labelTh,
+      stocks,
+      gold,
+      bodyTh: SUMMARY_COPY[event.kind][result.id][phrasing]
+        .replace(/\{(\w+)\}/g, (_match, key: string) => values[key]),
+      watchTh: WATCH_COPY[event.kind][phrasing],
+    },
+    revisionTh,
+  };
+}
+
+/** "ทองมีโอกาสขึ้น หุ้นยังไปได้สองทาง" — the clearer of the two is said first. */
+function leansTh({ stocks, gold }: Leans): string {
+  const say = (lean: Lean) => (lean === 'ไปได้สองทาง' ? `ยัง${lean}` : lean);
+  if (stocks === gold) return `หุ้นและทอง${say(gold)}`;
+  return stocks === 'ไปได้สองทาง'
+    ? `ทอง${say(gold)} หุ้น${say(stocks)}`
+    : `หุ้น${say(stocks)} ทอง${say(gold)}`;
+}
+
+/** States the change from last time and stops there: no forecast, no direction. */
+function withoutForecastTh(row: ReleaseRow, actualValue: number): string {
+  const actual = formatReleaseValue(actualValue, row);
+  // A rate can match its forecast and still come with a surprising statement.
+  const why = row.forecast === null
+    ? 'ไม่มีตัวเลขคาดการณ์ จึงเทียบกับที่ตลาดคาดไม่ได้'
+    : 'ตัวเลขอย่างเดียวบอกไม่ได้ว่า Fed เข้มหรือผ่อนกว่าที่ตลาดคิด';
+  const previousValue = row.revisedPrevious ?? row.previous;
+  if (previousValue === null) return `ออกมา ${actual} แต่ไม่มีตัวเลขครั้งก่อนให้เทียบ และ${why}`;
+  const previous = formatReleaseValue(previousValue, row);
+  const change = actual === previous
+    ? `เท่ากับครั้งก่อนที่ ${previous}`
+    : `${displayValue(actualValue, row) > displayValue(previousValue, row) ? 'เพิ่ม' : 'ลด'}จากครั้งก่อนที่ ${previous}`;
+  return `ออกมา ${actual} ${change} แต่${why}`;
+}
+
+function revisionOf(row: ReleaseRow): string | null {
+  if (row.previous === null || row.revisedPrevious === null) return null;
+  const from = formatReleaseValue(row.previous, row);
+  const to = formatReleaseValue(row.revisedPrevious, row);
+  return from === to ? null : `ครั้งก่อนถูกปรับจาก ${from} เป็น ${to}`;
 }
 
 function caseTitles(kind: MarketEventKind, row: ReleaseRow | null): Record<ForecastCase, string> {
@@ -273,26 +354,20 @@ function caseTitles(kind: MarketEventKind, row: ReleaseRow | null): Record<Forec
     };
   }
   const band = NEAR_BANDS[kind];
-  if (!row || row.forecast === null) {
-    return {
-      high: 'สูงกว่าที่ตลาดคาด',
-      near: band ? 'ใกล้เคียงที่ตลาดคาด' : 'เท่ากับที่ตลาดคาด',
-      low: 'ต่ำกว่าที่ตลาดคาด',
-    };
-  }
+  const near = band ? 'ใกล้เคียงคาด' : 'ตามคาด';
+  if (!row || row.forecast === null) return { high: 'สูงกว่าคาด', near, low: 'ต่ำกว่าคาด' };
+
   const print = (value: number) => formatReleaseValue(value, row);
   const middle = displayValue(row.forecast, row);
-  if (!band || band.multiplier !== row.multiplier) {
-    return { high: `สูงกว่า ${print(middle)}`, near: `เท่ากับ ${print(middle)}`, low: `ต่ำกว่า ${print(middle)}` };
-  }
-  const top = print(middle + band.size);
-  const bottom = print(middle - band.size);
+  const size = band && band.multiplier === row.multiplier ? band.size : 0;
+  const top = print(middle + size);
+  const bottom = print(middle - size);
   // A hyphen beside a minus sign is unreadable: "−19K-31K".
-  const joiner = middle - band.size < 0 ? ' ถึง ' : '-';
+  const joiner = middle - size < 0 ? ' ถึง ' : '-';
   return {
-    high: `สูงกว่า ${top}`,
-    near: `ใกล้ ${print(middle)} (${bottom}${joiner}${top})`,
-    low: `ต่ำกว่า ${bottom}`,
+    high: `สูงกว่าคาด (มากกว่า ${top})`,
+    near: size > 0 ? `${near} (${bottom}${joiner}${top})` : `ตามคาด (${print(middle)})`,
+    low: `ต่ำกว่าคาด (น้อยกว่า ${bottom})`,
   };
 }
 
@@ -310,22 +385,77 @@ function openingTh(row: ReleaseRow, forecastValue: number, phrasing: number): st
   ][phrasing];
 }
 
-/** One warning per instant that carries several releases, once a lean is on screen. */
-export function sameTimeNotesTh(
+export interface SameTimeView {
+  /** Shown until every release in the group has a summary of its own. */
+  noteTh: string | null;
+  overall: (Leans & { headingTh: string; bodyTh: string }) | null;
+}
+
+/** One view per instant that carries several releases. */
+export function sameTimeViews(
   events: readonly MarketEvent[],
   releases: Readonly<Record<string, ReleaseView>>,
-): string[] {
+): SameTimeView[] {
   const byInstant = new Map<string, MarketEvent[]>();
   for (const event of events) {
-    if (!releases[event.id]?.outlook) continue;
+    if (!releases[event.id]) continue;
     byInstant.set(event.at, [...(byInstant.get(event.at) ?? []), event]);
   }
-  return [...byInstant.values()]
-    .filter((group) => group.length > 1
-      && group.some((event) => (releases[event.id].outlook?.cases.length ?? 0) > 0))
-    .map((group) => {
-      const names = group.map((event) => (event.kind === 'JOBLESS_CLAIMS' ? 'ยอดว่างงาน' : event.kind));
-      const last = names.pop();
-      return `${names.join(', ')} กับ ${last} ออกเวลาเดียวกัน ผลอาจหักล้างกัน`;
+  return [...byInstant.values()].filter((group) => group.length > 1).flatMap((group): SameTimeView[] => {
+    const outlooks = group.map((event) => releases[event.id].outlook);
+    const results = group.flatMap((event, index) => {
+      const summary = outlooks[index]?.summary;
+      return summary ? [{ name: shortName(event), ...summary }] : [];
     });
+    if (results.length === group.length) return [{ noteTh: null, overall: combine(results) }];
+    const leaning = outlooks.some((outlook) => outlook && (outlook.summary || outlook.cases.length > 0));
+    return leaning
+      ? [{ noteTh: `${joinTh(group.map(shortName))} ออกเวลาเดียวกัน ผลอาจหักล้างกัน`, overall: null }]
+      : [];
+  });
+}
+
+const shortName = (event: MarketEvent) => (event.kind === 'JOBLESS_CLAIMS' ? 'ยอดว่างงาน' : event.kind);
+const joinTh = (names: readonly string[]) =>
+  (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} กับ ${names[names.length - 1]}`);
+
+type Result = Leans & { name: string; resultTh: string };
+
+function combine(results: readonly Result[]): NonNullable<SameTimeView['overall']> {
+  // A release near its forecast is quiet for both assets, so one list serves both.
+  const drivers = results.filter((result) => result.stocks !== 'อาจขยับน้อย' || result.gold !== 'อาจขยับน้อย');
+  const leans: Leans = {
+    stocks: combineLeans(drivers.map((result) => result.stocks)),
+    gold: combineLeans(drivers.map((result) => result.gold)),
+  };
+  const names = joinTh(results.map((result) => result.name));
+  const each = results.map((result) => `${result.name} ${result.resultTh}`);
+  const outcome = results.every((result) => result.resultTh === results[0].resultTh)
+    ? `${names} ${results[0].resultTh}เหมือนกัน`
+    : `${each.slice(0, -1).join(', ')} ส่วน ${each[each.length - 1]}`;
+  return {
+    ...leans,
+    headingTh: `ภาพรวม ${names}: ${leansTh(leans)}`,
+    bodyTh: `${outcome} ${becauseTh(drivers, leans)}`,
+  };
+}
+
+export function combineLeans(leans: readonly Lean[]): Lean {
+  const left = [...new Set(leans.filter((lean) => lean !== 'อาจขยับน้อย'))];
+  if (left.length === 0) return 'อาจขยับน้อย';
+  return left.length === 1 ? left[0] : 'ไปได้สองทาง';
+}
+
+function becauseTh(drivers: readonly Result[], leans: Leans): string {
+  if (drivers.length === 0) return 'ไม่มีตัวไหนต่างจากที่ตลาดคิดมาก ภาพรวมจึงอาจขยับน้อย';
+  if (drivers.length === 1) return `ภาพรวมจึงเอนไปทาง ${drivers[0].name}`;
+  const reason = (asset: 'stocks' | 'gold') => {
+    const naming = (lean: Lean) => joinTh(drivers.filter((item) => item[asset] === lean).map((item) => item.name));
+    const up = naming('มีโอกาสขึ้น');
+    const down = naming('มีโอกาสลง');
+    if (up && down) return `ไปได้สองทาง เพราะ ${up} เอนไปทางขึ้น แต่ ${down} เอนไปทางลง`;
+    if (leans[asset] === 'ไปได้สองทาง') return `ไปได้สองทาง เพราะ ${naming('ไปได้สองทาง')} ตีความได้ทั้งด้านเศรษฐกิจและด้านดอกเบี้ย`;
+    return `${leans[asset]} เพราะ ${up || down} ให้ภาพเดียวกัน`;
+  };
+  return `ฝั่งทอง${reason('gold')} ฝั่งหุ้น${reason('stocks')}`;
 }

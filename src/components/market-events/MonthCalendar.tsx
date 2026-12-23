@@ -5,8 +5,12 @@ import type {
   MonthViewCell,
 } from '@/src/lib/market-events/month-view';
 import { MARK_LEGEND_TH } from '@/src/lib/market-events/month-view';
-import type { ReleaseView } from '@/src/lib/market-events/release-outlook';
-import { IMPORTANCE_MARK_STYLE, MarketEventRow } from './MarketEventRow';
+import {
+  OUTLOOK_DISCLAIMER_TH,
+  type ReleaseView,
+  type SameTimeView,
+} from '@/src/lib/market-events/release-outlook';
+import { IMPORTANCE_MARK_STYLE, LeanChips, MarketEventRow } from './MarketEventRow';
 import {
   dayCellBody,
   dayCellFrame,
@@ -67,13 +71,13 @@ import {
 export function MonthCalendar({
   view,
   releases = {},
-  sameTimeNotes = [],
+  sameTime = [],
 }: {
   view: MarketEventsMonthView;
   /** Actual, forecast and previous by event id, for the selected day only. */
   releases?: Record<string, ReleaseView>;
-  /** Warnings that releases sharing an instant can cancel each other out. */
-  sameTimeNotes?: readonly string[];
+  /** For releases sharing an instant: a warning first, a combined summary after. */
+  sameTime?: readonly SameTimeView[];
 }) {
   const covered = view.coverage === 'covered';
 
@@ -157,7 +161,7 @@ export function MonthCalendar({
         </ul>
       )}
 
-      <SelectedDayPanel view={view} releases={releases} sameTimeNotes={sameTimeNotes} />
+      <SelectedDayPanel view={view} releases={releases} sameTime={sameTime} />
     </section>
   );
 }
@@ -366,11 +370,11 @@ function DayCell({
 function SelectedDayPanel({
   view,
   releases,
-  sameTimeNotes,
+  sameTime,
 }: {
   view: MarketEventsMonthView;
   releases: Record<string, ReleaseView>;
-  sameTimeNotes: readonly string[];
+  sameTime: readonly SameTimeView[];
 }) {
   const day = view.selected;
   if (!day) return null;
@@ -400,15 +404,26 @@ function SelectedDayPanel({
         </span>
       </div>
 
-      {sameTimeNotes.map((note) => (
+      {sameTime.map(({ noteTh, overall }) => (overall ? (
+        <div
+          key={overall.headingTh}
+          className="mx-3.5 mb-3 rounded-lg border border-[var(--border)] px-3 py-2 sm:mx-4"
+          data-testid="market-events-overall"
+        >
+          <h4 className="text-sm font-semibold leading-6 text-[var(--text)]">{overall.headingTh}</h4>
+          <LeanChips stocks={overall.stocks} gold={overall.gold} />
+          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">{overall.bodyTh}</p>
+          <p className="mt-1.5 text-[11px] leading-4 text-[var(--text-muted)]">{OUTLOOK_DISCLAIMER_TH}</p>
+        </div>
+      ) : (
         <p
-          key={note}
+          key={noteTh}
           className="px-3.5 pb-3 text-xs leading-5 text-[var(--text-secondary)] sm:px-4"
           data-testid="market-events-same-time-note"
         >
-          {note}
+          {noteTh}
         </p>
-      ))}
+      )))}
 
       {day.count === 0 ? (
         <p
