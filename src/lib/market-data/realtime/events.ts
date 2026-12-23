@@ -1,6 +1,13 @@
 import { z } from 'zod';
 
 /**
+ * What the live stream calls itself on the wire, in place of the supplier's
+ * name. Its presence on a trade also tells the browser that the gateway sends
+ * the matching candle separately.
+ */
+export const LIVE_FEED_ID = 'live-feed';
+
+/**
  * Transport-agnostic, normalized real-time market events.
  *
  * Every provider-specific wire shape (Finnhub in production, legacy adapters in tests)

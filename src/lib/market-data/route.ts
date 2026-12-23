@@ -2,6 +2,7 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
 import { MARKET_DATA_PROVIDER_ID } from './index';
+import { hideDataSources } from './public-source';
 import { fromZodError, MarketDataError } from './errors';
 import type {
   CompanyProfile,
@@ -84,14 +85,14 @@ export async function marketDataResponse<T>(
 ): Promise<NextResponse<MarketDataEnvelope<T>>> {
   try {
     const result = await operation();
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: result.data,
       meta: {
         provider: result.provider ?? MARKET_DATA_PROVIDER_ID,
         timestamp: new Date().toISOString(),
         freshness: result.freshness,
       },
-    });
+    }));
     applyFreshnessCacheHeaders(response, result.freshness, options.sharedCache === true);
     return response;
   } catch (cause) {
@@ -110,7 +111,7 @@ export async function marketDataResponse<T>(
       retryable: error.retryable,
       ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
     }));
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: null,
       error: error.toApiError(),
       meta: {
@@ -118,7 +119,7 @@ export async function marketDataResponse<T>(
         timestamp: new Date().toISOString(),
         freshness: unavailableFreshness,
       },
-    }, { status: error.status });
+    }), { status: error.status });
     response.headers.set('Cache-Control', 'no-store');
     if (error.retryAfterSeconds) {
       response.headers.set('Retry-After', String(error.retryAfterSeconds));
@@ -156,7 +157,6 @@ export async function observedMarketDataResponse<T>(
   }));
   response.headers.set('X-Request-Id', requestId);
   response.headers.set('X-Market-Data-Cache-Status', cacheStatus);
-  if (result?.provider) response.headers.set('X-Market-Data-Provider', result.provider);
   return response;
 }
 
@@ -166,7 +166,7 @@ export async function companyProfileMarketDataResponse(
 ): Promise<NextResponse> {
   try {
     const result = await operation();
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: result.data satisfies CompanyProfile,
       status: result.profileStatus,
       providerUsed: result.providerUsed,
@@ -179,7 +179,7 @@ export async function companyProfileMarketDataResponse(
         timestamp: new Date().toISOString(),
         freshness: result.freshness,
       },
-    });
+    }));
     applyFreshnessCacheHeaders(response, result.freshness, options.sharedCache === true);
     if (result.retryAfterSeconds > 0) {
       response.headers.set('Retry-After', String(result.retryAfterSeconds));
@@ -203,7 +203,7 @@ export async function companyProfileMarketDataResponse(
       ? 429
       : preservesOwnStatus ? error.status : 503;
     const retryAfterSeconds = error.retryAfterSeconds ?? 0;
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: null,
       status: 'unavailable',
       providerUsed: null,
@@ -217,7 +217,7 @@ export async function companyProfileMarketDataResponse(
         timestamp: new Date().toISOString(),
         freshness: unavailableFreshness,
       },
-    }, { status });
+    }), { status });
     response.headers.set('Cache-Control', 'no-store');
     if (retryAfterSeconds > 0) {
       response.headers.set('Retry-After', String(retryAfterSeconds));
@@ -232,14 +232,14 @@ export async function historicalMarketDataResponse(
 ): Promise<NextResponse<MarketDataEnvelope<HistoricalPrices | HistoricalUnavailableData>>> {
   try {
     const result = await operation();
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: result.data,
       meta: {
         provider: result.provider ?? MARKET_DATA_PROVIDER_ID,
         timestamp: new Date().toISOString(),
         freshness: result.freshness,
       },
-    });
+    }));
     applyFreshnessCacheHeaders(response, result.freshness, options.sharedCache === true);
     return response;
   } catch (cause) {
@@ -258,11 +258,11 @@ export async function historicalMarketDataResponse(
       retryAfterSeconds: error.retryAfterSeconds ?? 0,
       lastAvailableAt: error.context?.lastAvailableAt ?? null,
     };
-    const response = NextResponse.json({
+    const response = NextResponse.json(hideDataSources({
       data: unavailable,
       error: error.toApiError(),
       meta: { provider: null, timestamp: new Date().toISOString(), freshness: unavailableFreshness },
-    }, { status: error.status });
+    }), { status: error.status });
     response.headers.set('Cache-Control', 'no-store');
     if (error.retryAfterSeconds) response.headers.set('Retry-After', String(error.retryAfterSeconds));
     return response;

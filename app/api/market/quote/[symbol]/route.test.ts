@@ -97,9 +97,10 @@ describe('GET /api/market/quote/[symbol]', () => {
       price: 24.5,
       previousRegularClose: 24,
       change: 0.5,
-      previousCloseSource: 'yahoo-chart-meta.previousClose',
+      previousCloseSource: 'market-data.previousClose',
     });
-    expect(response.headers.get('X-Market-Data-Provenance')).toBe('yahoo-finance-chart');
+    expect(JSON.stringify(body)).not.toMatch(/yahoo|polygon/i);
+    expect(response.headers.get('X-Market-Data-Provenance')).toBeNull();
     expect(response.headers.get('X-Market-Quote-Provider')).toBe('yahoo-finance-chart');
     expect(response.headers.get('X-Market-Provider-Status')).toBe('403');
     expect(response.headers.get('X-Market-Failure-Kind')).toBe('upstream-entitlement');
@@ -114,6 +115,7 @@ describe('GET /api/market/quote/[symbol]', () => {
       expect(response.headers.get('X-Market-Quote-Provider')).toBeNull();
       expect(response.headers.get('X-Market-Provider-Status')).toBeNull();
       expect(response.headers.get('X-Market-Failure-Kind')).toBeNull();
+      expect(JSON.stringify([...response.headers])).not.toMatch(/yahoo|polygon/i);
     } finally {
       vi.unstubAllEnvs();
     }

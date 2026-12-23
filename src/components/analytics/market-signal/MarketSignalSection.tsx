@@ -1122,10 +1122,9 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
                 vocabulary ("Score:") and with the caveat attached only to one
                 of them. They are the first thing in this dialog now, with the
                 axis and the caveat both — so this block is back to what it is
-                for: which candles, when, from where, and which run. */}
+                for: which candles, when, and which run. */}
             <p>Timeframe: {result.timeframe} · Finalized candles: {result.dataPoints.finalized}</p>
             <p>Updated: {formatBangkokDateTime(result.calculatedAt)}</p>
-            <p>Source: {result.source ?? 'ไม่พร้อมใช้งาน'}</p>
             {/* The run every measured figure on this card came from, so a
                 reader who wants to check one has a name to ask about. */}
             <p>Calibration run: {MARKET_SIGNAL_MEASURED.runId}</p>

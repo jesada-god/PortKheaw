@@ -1,4 +1,5 @@
 import {
+  LIVE_FEED_ID,
   normalizeAlpacaMessage,
   normalizedTradeSchema,
   classifyUsEquityTimestamp,
@@ -88,7 +89,7 @@ export async function fetchFinnhubRestSnapshot(
       price: body.c,
       size: 0,
       timestampMs,
-      provider: 'finnhub',
+      provider: LIVE_FEED_ID,
       tradeId: `${upper}:rest:${timestampMs}:${body.c}`,
       session: classifyUsEquityTimestamp(timestampMs),
     });

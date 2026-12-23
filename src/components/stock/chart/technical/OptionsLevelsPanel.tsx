@@ -12,7 +12,6 @@ import type { OptionContract, OptionsChain } from '@/src/lib/market-data/options
 import {
   OPTIONS_EMPTY_MESSAGE,
   OPTIONS_FAILURE_MESSAGE,
-  optionsProviderLabel,
   presentOptionsProvenance,
   presentOptionsStatus,
   type OptionsStatusTone,
@@ -72,15 +71,9 @@ function contractMoneyness(contract: OptionContract, spot: number): 'ITM' | 'ATM
   return inTheMoney ? 'ITM' : 'OTM';
 }
 
-function marketSource(contract: OptionContract): string {
-  if (!contract.marketDataProvider) return 'Unavailable';
-  const provider = optionsProviderLabel(contract.marketDataProvider);
-  return contract.marketDataFeed ? `${provider} · ${contract.marketDataFeed}` : provider;
-}
-
 function valuationSource(contract: OptionContract): string {
   if (contract.valuationSource === 'nexora-derived') return 'คำนวณโดย PortKheaw';
-  if (contract.valuationSource === 'provider') return marketSource(contract);
+  if (contract.valuationSource === 'provider') return 'ข้อมูลตลาด';
   return 'Unavailable';
 }
 
@@ -202,13 +195,12 @@ export function OptionsLevelsPanel({
           Options
           <InfoHint term="optionsSection" />
           <DetailPopover
-            triggerLabel="ดูแหล่งที่มาของข้อมูลออปชัน"
-            title="ที่มาของข้อมูลออปชัน"
+            triggerLabel="ดูรายละเอียดข้อมูลออปชัน"
+            title="รายละเอียดข้อมูลออปชัน"
             testId="options-provenance-trigger"
             align="start"
           >
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]" data-testid="options-provenance-detail">
-              <dt className="text-slate-500">แหล่งข้อมูล</dt><dd className="text-right text-slate-200">{provenance.source}</dd>
               <dt className="text-slate-500">สถานะข้อมูล</dt><dd className="text-right text-slate-200">{provenance.dataStatus}</dd>
               <dt className="text-slate-500">ข้อมูล ณ</dt><dd className="text-right text-slate-200">{provenance.asOf ? formatMarketDataAsOf(provenance.asOf) : '—'}</dd>
               <dt className="text-slate-500">Open Interest</dt><dd className="text-right text-slate-200">{provenance.openInterest}</dd>
@@ -391,8 +383,7 @@ export function OptionsLevelsPanel({
 
                 <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-slate-800 pt-2 text-[10px]">
                   <dt className="text-slate-500">สถานะ</dt><dd className="text-right font-semibold text-slate-200">{contractMoneyness(selectedContract, chain.spot)}</dd>
-                  <dt className="text-slate-500">ราคา / Volume</dt><dd className="break-words text-right text-slate-300">{marketSource(selectedContract)}</dd>
-                  <dt className="text-slate-500">Open Interest</dt><dd className="break-words text-right text-slate-300">{optionsProviderLabel(selectedContract.provider)}{selectedContract.oiAsOf ? ` · ${selectedContract.oiAsOf}` : ''}</dd>
+                  <dt className="text-slate-500">Open Interest</dt><dd className="break-words text-right text-slate-300">{selectedContract.oiAsOf ?? '—'}</dd>
                   {greeksEntitled && <>
                     <dt className="text-slate-500">IV / Greeks</dt><dd className="break-words text-right text-slate-300">{valuationSource(selectedContract)}</dd>
                   </>}

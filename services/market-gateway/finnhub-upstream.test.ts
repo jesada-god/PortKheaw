@@ -54,7 +54,7 @@ describe('Finnhub UpstreamConnection', () => {
       { s: 'NVDA', p: 188, v: 10, t: Date.UTC(2026, 6, 24, 14, 0) },
     ] });
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ provider: 'finnhub', symbol: 'NVDA', price: 188 });
+    expect(events[0]).toMatchObject({ provider: 'live-feed', symbol: 'NVDA', price: 188 });
 
     sockets[0].emitClose();
     tasks.shift()?.();

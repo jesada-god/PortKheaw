@@ -6,7 +6,6 @@ import {
   displayFiscalYearEnd,
   formatMarketCapitalization,
   isCompanyProfileTranslationLoading,
-  profileSourceLabel,
   resolveAssetPresentationPolicy,
   resolveCompanyProfileLabels,
   resolvedDescription,
@@ -178,20 +177,5 @@ describe('asset presentation policy', () => {
   it('treats an unknown asset type as a company rather than guessing', () => {
     expect(resolveAssetPresentationPolicy(null).kind).toBe('company');
     expect(resolveAssetPresentationPolicy('').showSectorAndIndustry).toBe(true);
-  });
-});
-
-describe('profile source labels', () => {
-  it('names the source a reader can recognise instead of a routing id', () => {
-    expect(profileSourceLabel('alpha-vantage')).toBe('Alpha Vantage');
-    expect(profileSourceLabel('continuous-market')).toBe('Yahoo Finance');
-    expect(profileSourceLabel('financial-modeling-prep+alpha-vantage'))
-      .toBe('Financial Modeling Prep · Alpha Vantage');
-  });
-
-  it('passes an unmapped provider through untouched, and null stays null', () => {
-    expect(profileSourceLabel('some-new-provider')).toBe('some-new-provider');
-    expect(profileSourceLabel(null)).toBeNull();
-    expect(profileSourceLabel('  ')).toBeNull();
   });
 });

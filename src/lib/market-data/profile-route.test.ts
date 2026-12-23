@@ -45,13 +45,13 @@ describe('Company Profile API envelope', () => {
     expect(body).toMatchObject({
       data: { symbol: 'RKLB' },
       status: 'fresh',
-      providerUsed: 'financial-modeling-prep',
+      providerUsed: 'market-data',
       fallbackUsed: true,
       cachedAt: '2026-07-20T00:00:00.000Z',
       retryAfterSeconds: 60,
       reasonCode: 'PRIMARY_RATE_LIMITED',
       meta: {
-        provider: 'financial-modeling-prep',
+        provider: 'market-data',
       },
     });
     for (const field of [

@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextResponse } from 'next/server';
 import { loadAnalystConsensus } from '@/src/lib/analytics/analyst-target/service';
 import { checkAnalyticsRateLimit } from '@/src/lib/analytics/rate-limit';
@@ -62,7 +63,14 @@ export async function GET(
     currentPriceAsOf,
   });
   return NextResponse.json(
-    { data },
+    {
+      data: hideDataSources({
+        ...data,
+        // Endpoint names and refusal messages identify a supplier as surely as its
+        // name does. The card reads the status alone.
+        coverage: data.coverage.map(({ status }) => ({ status })),
+      }),
+    },
     { headers: { 'Cache-Control': 'private, no-store' } },
   );
 }

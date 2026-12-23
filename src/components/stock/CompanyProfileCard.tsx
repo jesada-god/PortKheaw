@@ -70,7 +70,6 @@ export function CompanyProfileCard({
   symbol,
   profile,
   freshness,
-  provider,
   fallbackUsed = false,
   error,
   loading,
@@ -83,7 +82,6 @@ export function CompanyProfileCard({
   symbol: string;
   profile: CompanyProfile | null;
   freshness: DataFreshness;
-  provider: string | null;
   fallbackUsed?: boolean;
   error: MarketDataApiError | null;
   loading: boolean;
@@ -201,10 +199,8 @@ export function CompanyProfileCard({
         <div className="min-w-0">
           <h2 className="font-bold text-white">{labels.title}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
-            {/* Freshness + as-of only. The provider stays in the resource (and in
-                the DOM as a debugging attribute) but is not written out for the
-                reader — see the market-capitalisation footnote for the same rule. */}
-            <span className="break-words" data-profile-provider={provider ?? undefined}>
+            {/* Freshness + as-of only: the supplier is not named to the reader. */}
+            <span className="break-words">
               {status}
               {profileTimestamp
                 ? ` · ${formatMarketDataAsOf(profileTimestamp, {

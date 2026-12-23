@@ -300,37 +300,6 @@ export function resolveAssetPresentationPolicy(
   };
 }
 
-/**
- * Reader-facing names for the provider ids the profile pipeline reports.
- *
- * The card showed the raw id ("Cached · continuous-market"), which is a routing
- * detail, not a source a reader can evaluate. The provenance itself is kept —
- * transparency about where a number came from is the point — but it is stated in
- * the name the source actually goes by, with the raw id still carried in the
- * element's tooltip for support and debugging.
- */
-const PROFILE_SOURCE_NAMES: Record<string, string> = {
-  'continuous-market': 'Yahoo Finance',
-  'yahoo-finance-chart': 'Yahoo Finance',
-  'yahoo-finance-profile': 'Yahoo Finance',
-  'financial-modeling-prep': 'Financial Modeling Prep',
-  'alpha-vantage': 'Alpha Vantage',
-  finnhub: 'Finnhub',
-  polygon: 'Polygon.io',
-  'market-data-gateway': 'PortKheaw Market Gateway',
-};
-
-export function profileSourceLabel(provider: string | null | undefined): string | null {
-  const raw = provider?.trim();
-  if (!raw) return null;
-  return raw
-    .split(/[+>]+/)
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => PROFILE_SOURCE_NAMES[part] ?? part)
-    .join(' · ');
-}
-
 export type CompanyProfileLabels = Record<
   keyof typeof companyProfileLabels['th'],
   string

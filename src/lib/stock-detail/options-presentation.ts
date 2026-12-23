@@ -86,22 +86,6 @@ export function presentOptionsStatus({ expanded, loading, chain, result }: Optio
   return { state, label: OPTIONS_STATUS_LABEL[state], tone: STATUS_TONE[state] };
 }
 
-const PROVIDER_LABEL: Record<string, string> = {
-  alpaca: 'Alpaca',
-  'alpaca-options-data': 'Alpaca Options Data',
-  'alpha-vantage': 'Alpha Vantage',
-  polygon: 'Polygon',
-  finnhub: 'Finnhub',
-  'financial-modeling-prep': 'Financial Modeling Prep',
-  yahoo: 'Yahoo Finance',
-};
-
-/** Human-readable provider name for the provenance detail. */
-export function optionsProviderLabel(provider: string | null | undefined): string {
-  if (!provider) return 'ไม่ทราบแหล่งข้อมูล';
-  return PROVIDER_LABEL[provider] ?? provider;
-}
-
 /**
  * Delay class of the snapshot. `live` is deliberately reported as Delayed: no
  * configured options account is entitled to a real-time chain, so claiming one
@@ -114,7 +98,6 @@ export function optionsDataStatusLabel(status: MarketDataStatus | null | undefin
 }
 
 export interface OptionsProvenanceDetail {
-  source: string;
   dataStatus: string;
   /** ISO instant of the snapshot, or null when nothing has loaded. */
   asOf: string | null;
@@ -145,7 +128,6 @@ export function presentOptionsProvenance(
   chain: OptionsChain | null,
   result: OptionsSrResult | null,
 ): OptionsProvenanceDetail {
-  const provider = chain?.provider ?? result?.provider ?? null;
   const contracts = chain ? [...chain.calls, ...chain.puts] : [];
   const hasValues = contracts.some((contract) =>
     contract.impliedVolatility != null || contract.delta != null || contract.gamma != null
@@ -155,9 +137,6 @@ export function presentOptionsProvenance(
     // before valuationSource was introduced.
     || (hasValues && !contracts.some((contract) => contract.valuationSource === 'nexora-derived'));
   const nexoraValued = contracts.some((contract) => contract.valuationSource === 'nexora-derived');
-  const marketSources = [...new Set(contracts.flatMap((contract) => contract.marketDataProvider
-    ? [`${optionsProviderLabel(contract.marketDataProvider)}${contract.marketDataFeed ? ` (${contract.marketDataFeed})` : ''}`]
-    : []))];
   const latestMarketAsOf = contracts
     .map((contract) => contract.asOf)
     .filter((asOf) => Number.isFinite(Date.parse(asOf)))
@@ -175,7 +154,6 @@ export function presentOptionsProvenance(
         ? 'ผู้ให้บริการส่ง IV/Greeks มาบางส่วน'
         : 'ผู้ให้บริการไม่ได้ส่ง IV/Greeks — แสดงเป็น —';
   return {
-    source: [optionsProviderLabel(provider), ...marketSources].join(' · '),
     dataStatus: optionsDataStatusLabel(chain?.status ?? null),
     asOf: latestMarketAsOf ?? chain?.asOf ?? (result?.asOf ?? null),
     openInterest: latestOiAsOf ? `สรุปสิ้นวันทำการ (EOD) · ${latestOiAsOf}` : 'สรุปสิ้นวันทำการ (EOD)',

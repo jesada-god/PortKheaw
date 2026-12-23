@@ -46,14 +46,12 @@ export function DataStatusBadge({ status }: { status: DisplayDataStatus }) {
 
 export function DataProvenance({
   status,
-  provider,
   asOf,
   reason,
   delayedMinutes,
   timestampKind,
 }: {
   status: DisplayDataStatus;
-  provider?: string | null;
   asOf?: string | null;
   reason?: string | null;
   delayedMinutes?: number | null;
@@ -61,7 +59,6 @@ export function DataProvenance({
 }) {
   return <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]" data-testid="data-provenance">
     <DataStatusBadge status={status} />
-    <span>{provider ?? 'provider unavailable'}</span>
     {asOf && <span>{timestampKind === 'receipt' ? 'เวลาที่ระบบได้รับข้อมูล ' : ''}{formatMarketDataAsOf(asOf)}</span>}
     {delayedMinutes != null && <span>delay {delayedMinutes}m</span>}
     {reason && (

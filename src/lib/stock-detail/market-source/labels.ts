@@ -1,3 +1,4 @@
+import { LIVE_FEED_ID } from '@/src/lib/market-data/realtime/events';
 import type {
   MarketDataLabel,
   MarketDataMode,
@@ -91,10 +92,9 @@ export function buildRealtimeLabel(input: RealtimeLabelInput): MarketDataLabel {
   const degraded = Boolean(input.degraded) || timestampStale;
   const live = input.realtime && !degraded && input.hasPrice;
   const mode: MarketDataMode = !input.hasPrice ? 'UNAVAILABLE' : degraded ? 'STALE' : live ? 'REAL-TIME' : 'DELAYED';
-  const finnhub = input.feed?.toLowerCase() === 'finnhub';
   return {
     mode,
-    provider: finnhub ? 'finnhub' : input.feed ? `alpaca:${input.feed}` : 'alpaca',
+    provider: LIVE_FEED_ID,
     // The live price occupies the aggregate-fallback slot in the accepted-price
     // pipeline (so it needs no synthesized snapshot quote) while carrying the
     // truthful REAL-TIME mode + realtime flag that gate the header badge.

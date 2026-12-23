@@ -9,6 +9,8 @@
  * browser only ever learns the public Gateway URL via {@link resolvePublicMarketWsUrl}.
  */
 
+import { LIVE_FEED_ID } from './events';
+
 export type AlpacaFeed = 'iex' | 'sip' | 'test';
 
 const FEED_URLS: Record<AlpacaFeed, string> = {
@@ -41,7 +43,7 @@ export type FinnhubConfig =
   | {
       enabled: true;
       provider: 'finnhub';
-      feed: 'finnhub';
+      feed: typeof LIVE_FEED_ID;
       url: string;
       apiKey: string;
       realtime: true;
@@ -107,7 +109,7 @@ export function resolveFinnhubConfig(
   return {
     enabled: true,
     provider: 'finnhub',
-    feed: 'finnhub',
+    feed: LIVE_FEED_ID,
     url: url.toString(),
     apiKey,
     realtime: true,

@@ -420,7 +420,7 @@ describe('MarketSignalSection', () => {
     expect(dialog.textContent).toContain('Bollinger U / M / L');
     expect(dialog.textContent).toContain('Keltner U / M / L');
     expect(dialog.textContent).toContain('200 / 190 / —');
-    expect(dialog.textContent).toContain('Source: yahoo-finance-chart');
+    expect(dialog.textContent).not.toMatch(/Source:|yahoo/i);
   }, 15_000);
 
   /*

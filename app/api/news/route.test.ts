@@ -31,7 +31,7 @@ describe('GET /api/news', () => {
       data: { articles: [], nextCursor: null },
       error: null,
       meta: {
-        provider: 'newsapi',
+        provider: 'news',
         timestamp: '2026-07-20T04:00:00.000Z',
         asOf: '2026-07-20T03:59:00.000Z',
         status: 'live',

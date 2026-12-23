@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/src/lib/supabase/server';
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
       };
     }
     return NextResponse.json({
-      data: { section: parsed.data, value, related, generatedAt },
+      data: hideDataSources({ section: parsed.data, value, related, generatedAt }),
       error: null,
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {

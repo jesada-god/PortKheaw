@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import Header from '@/src/components/layout/Header';
 import { TransactionHistoryClient } from '@/src/components/portfolio/TransactionHistoryClient';
 import { createClient } from '@/src/lib/supabase/server';
@@ -37,7 +38,7 @@ export default async function PortfolioTransactionsPage({ searchParams }: {
     <TransactionHistoryClient
       portfolios={portfolios}
       initialPortfolioId={initialPortfolioId}
-      fx={fx}
+      fx={hideDataSources(fx)}
       timezone={timezone}
       effectiveTier={entitlement.effectiveAccessTier}
     />

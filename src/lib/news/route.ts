@@ -11,6 +11,8 @@ import type { NewsProvider } from './types';
 import { loadPersonalizedNews } from './personalized';
 import { selectMarketWideNews } from './market-wide';
 
+const PUBLIC_NEWS_SOURCE = 'news';
+
 const cursorSchema = z.coerce.number().int().min(1).max(100).transform(String);
 const topicListSchema = z.string().max(500).transform((value) =>
   [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 8));
@@ -128,7 +130,8 @@ export async function handleNewsRequest(
       data: result.data,
       error: null,
       meta: {
-        provider: provider.id,
+        // Each article names its publisher; the service that delivered it is ours to know.
+        provider: PUBLIC_NEWS_SOURCE,
         timestamp,
         asOf: result.asOf,
         status: result.status,
@@ -163,7 +166,7 @@ export async function handleNewsRequest(
           : {}),
       },
       meta: {
-        provider: provider?.id ?? null,
+        provider: provider ? PUBLIC_NEWS_SOURCE : null,
         timestamp,
         asOf: null,
         status: 'unavailable',

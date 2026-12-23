@@ -122,10 +122,10 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain("live: 'เรียลไทม์'");
     expect(source).toContain("delayed: 'ล่าช้า'");
     expect(source).toContain("stale: 'เก่า'");
-    // Provenance is preserved, just moved behind a collapsed disclosure.
+    // The contract id sits behind a collapsed disclosure; the supplier is not shown.
     expect(source).toContain('summary="รายละเอียดข้อมูลทางเทคนิค"');
     expect(source).toContain("{leg.contractSymbol ?? 'ไม่มีข้อมูล'}");
-    expect(source).toContain("{leg.contractProvider ?? 'ไม่มีข้อมูล'}");
+    expect(source).not.toContain('{leg.contractProvider');
     // The provider quote time is never relabelled as a creation date.
     expect(source).not.toContain('วันที่สร้างสัญญา');
     expect(source).toContain('data-testid="workspace-created-at"');

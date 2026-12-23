@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access';
@@ -34,7 +35,7 @@ export async function GET(
   }
   const data = await loadIndustryChart(parsedSlug.data, parsedTimeframe.data);
   return NextResponse.json(
-    { data, error: null },
+    { data: hideDataSources(data), error: null },
     {
       /*
        * `private`, not `public`, now that a session is required.
