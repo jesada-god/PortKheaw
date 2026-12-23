@@ -25,7 +25,13 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
            * variants stay at semibold so a row of three buttons still has an
            * obvious first choice without a second colour being spent on it.
            */
-          "inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] text-sm font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:pointer-events-none disabled:opacity-50",
+          /*
+           * `press` (foundation.css) owns the transition: colour changes at the
+           * shared hover speed, and a 3% spring dip under the finger. It
+           * replaces `transition-colors duration-200`, which would have
+           * overridden the transform transition and made the dip a snap.
+           */
+          "press inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-control)] text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg)] disabled:pointer-events-none disabled:opacity-50",
           {
             'bg-[var(--accent)] font-bold text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] active:bg-[var(--accent-active)]': variant === 'default',
             'border border-[var(--border-strong)] bg-transparent text-[var(--text)] hover:border-[var(--text-muted)] hover:bg-[var(--surface-hover)]': variant === 'outline',
@@ -40,7 +46,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         )}
         {...props}
       >
-        {isLoading ? <span className="animate-spin mr-2 border-2 border-current border-t-transparent rounded-full w-4 h-4" /> : null}
+        {isLoading ? <span aria-hidden="true" className="animate-spin mr-2 border-2 border-current border-t-transparent rounded-full w-4 h-4" /> : null}
         {children}
       </button>
     )

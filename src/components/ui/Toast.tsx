@@ -1,6 +1,7 @@
 'use client';
 import { create } from 'zustand'
-import { X } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Info, X, type LucideIcon } from 'lucide-react'
+import { cn } from '@/src/utils/cn'
 
 interface Toast {
   id: string
@@ -15,17 +16,46 @@ interface ToastStore {
   removeToast: (id: string) => void
 }
 
+/*
+ * How long a toast stays. An error keeps the reader's attention longer than a
+ * confirmation because it is usually the one they have to act on, and three
+ * seconds is shorter than it takes to read a two-line Thai error message.
+ */
+export const TOAST_DURATION_MS = 3000
+export const TOAST_ERROR_DURATION_MS = 5000
+
+/*
+ * A counter rather than `Date.now()`: two toasts raised in the same
+ * millisecond (a save that reports success and a follow-up warning) used to get
+ * the same id, so React saw a duplicate key and dismissing one removed both.
+ */
+let toastSequence = 0
+
 export const useToast = create<ToastStore>((set) => ({
   toasts: [],
   addToast: (toast) => {
-    const id = Date.now().toString()
+    toastSequence += 1
+    const id = `toast-${toastSequence}`
     set((state) => ({ toasts: [...state.toasts, { ...toast, id }] }))
     setTimeout(() => {
       set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
-    }, 3000)
+    }, toast.type === 'error' ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS)
   },
   removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 }))
+
+/*
+ * The status is carried by the icon and a tinted edge, and the toast itself is
+ * an OPAQUE surface. The old fills were `bg-red-500/10` and `bg-emerald-500/10`
+ * — 10% washes with nothing behind them, so a toast floating over a price table
+ * showed the table's figures through its own text. The colours were also the
+ * Tailwind palette rather than the theme's `--negative`/`--positive`.
+ */
+const TONE: Record<NonNullable<Toast['type']>, { icon: LucideIcon; color: string; edge: string }> = {
+  success: { icon: CheckCircle2, color: 'text-[var(--positive)]', edge: 'before:bg-[var(--positive)]' },
+  error: { icon: AlertCircle, color: 'text-[var(--negative)]', edge: 'before:bg-[var(--negative)]' },
+  info: { icon: Info, color: 'text-[var(--info)]', edge: 'before:bg-[var(--info)]' },
+}
 
 export function Toaster() {
   const { toasts, removeToast } = useToast()
@@ -37,24 +67,38 @@ export function Toaster() {
    */
   return (
     <div aria-live="polite" className="fixed left-4 right-4 bottom-[calc(var(--dock-clearance)+0.25rem)] sm:left-auto sm:right-4 z-50 flex flex-col gap-2 pointer-events-none">
-      {toasts.map((toast) => (
-        <div
-          key={toast.id}
-          className={`pointer-events-auto w-full sm:w-auto sm:min-w-[300px] sm:max-w-md flex items-start justify-between p-4 rounded-xl border shadow-xl transition-all ${
-            toast.type === 'error' ? 'bg-red-500/10 border-red-500/50 text-red-500' :
-            toast.type === 'success' ? 'bg-emerald-500/10 border-emerald-500/50 text-emerald-500' :
-            'bg-[#151B28] border-slate-800 text-white'
-          }`}
-        >
-          <div>
-            <h4 className="font-semibold text-sm">{toast.title}</h4>
-            {toast.message && <p className="text-xs mt-1 opacity-80">{toast.message}</p>}
+      {toasts.map((toast) => {
+        const tone = TONE[toast.type ?? 'info']
+        const Icon = tone.icon
+        return (
+          <div
+            key={toast.id}
+            // An error interrupts; a confirmation waits its turn.
+            role={toast.type === 'error' ? 'alert' : 'status'}
+            data-testid="toast"
+            data-toast-type={toast.type ?? 'info'}
+            className={cn(
+              'motion-toast-in pointer-events-auto relative flex w-full items-start gap-3 overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border-strong)] bg-[var(--surface)] py-3 pl-4 pr-2 text-[var(--text)] shadow-[var(--shadow)] sm:w-auto sm:min-w-[300px] sm:max-w-md',
+              "before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:content-['']",
+              tone.edge,
+            )}
+          >
+            <Icon aria-hidden="true" size={18} className={cn('mt-0.5 flex-none', tone.color)} />
+            <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <h4 className="text-sm font-semibold leading-5">{toast.title}</h4>
+              {toast.message && <p className="mt-0.5 text-xs leading-5 text-[var(--text-secondary)]">{toast.message}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={() => removeToast(toast.id)}
+              aria-label="ปิดข้อความแจ้งเตือน"
+              className="-my-2.5 flex min-h-11 min-w-11 flex-none items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+            >
+              <X aria-hidden="true" size={16} />
+            </button>
           </div>
-          <button onClick={() => removeToast(toast.id)} aria-label="ปิดข้อความแจ้งเตือน" className="p-1 opacity-50 hover:opacity-100">
-            <X size={16} />
-          </button>
-        </div>
-      ))}
+        )
+      })}
     </div>
   )
 }

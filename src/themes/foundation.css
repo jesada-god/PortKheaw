@@ -428,3 +428,158 @@ html {
     margin-inline: calc(var(--panel-gutter, 1rem) * -1);
   }
 }
+
+/* ==========================================================================
+ * Motion foundation
+ *
+ * One vocabulary for movement, the way the block above is one vocabulary for
+ * radius and rhythm. Before this the app had a duration per file (200ms here,
+ * 300ms there, 500ms on one card) and one primitive — the Drawer — whose
+ * entrance classes (`animate-in slide-in-from-bottom`) came from a Tailwind
+ * plugin this project never installed, so it opened with no motion at all.
+ *
+ * The rules the tokens encode:
+ *   - Motion explains a change of place or state. It never decorates data, and
+ *     nothing here animates a number: a price that counts up to its value shows
+ *     the reader figures that were never quoted.
+ *   - Transform and opacity only, so no animation can move the layout around it
+ *     (CLS) or force a reflow per frame.
+ *   - Entrances are fast and exits faster. A reader opening a dialog is waiting
+ *     for it; a reader closing one has already moved on.
+ *   - Reduced motion needs no opt-out here. The global rules in globals.css cap
+ *     every animation and transition to ~0ms for `prefers-reduced-motion` and
+ *     for `data-reduce-motion`, and every keyframe below ENDS on the element's
+ *     natural state — so the capped version is simply the finished frame.
+ * ========================================================================== */
+html {
+  /* Durations, by job rather than by number. */
+  --duration-instant: 90ms;   /* press feedback, a toggle's thumb */
+  --duration-fast: 140ms;     /* hover, colour and border changes */
+  --duration-base: 200ms;     /* an overlay or popover arriving */
+  --duration-slow: 280ms;     /* a sheet travelling its own height */
+
+  /* Easing. `standard` for state changes in place, `enter` decelerates into
+     rest, `exit` accelerates away. `spring` is a single gentle overshoot,
+     written with `linear()` so no JavaScript runs for it; browsers without
+     `linear()` fall back to `enter` through the cascade below. */
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: var(--ease-enter);
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  html {
+    --ease-spring: linear(
+      0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017 19.6%,
+      1.051 22.6%, 1.054 25.3%, 1.039 29.2%, 1.008 37.3%, 0.997 44.2%, 1
+    );
+  }
+}
+
+@keyframes pk-fade-in {
+  from { opacity: 0; }
+}
+
+/* A centred dialog: rises 8px and settles from 97%. Small on purpose — the
+   reader should register "something opened", not watch it travel. */
+@keyframes pk-dialog-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.97); }
+}
+
+/* A bottom sheet on a handset: travels its own height, no fade, because a
+   sheet that fades reads as appearing rather than as arriving from the edge. */
+@keyframes pk-sheet-in {
+  from { transform: translate3d(0, 100%, 0); }
+}
+
+/* A side panel on a wide screen. */
+@keyframes pk-panel-in-right {
+  from { transform: translate3d(100%, 0, 0); }
+}
+
+/* A toast: lifts 12px into place above the dock. */
+@keyframes pk-toast-in {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.98); }
+}
+
+@layer components {
+  .motion-fade-in {
+    animation: pk-fade-in var(--duration-base) var(--ease-standard) backwards;
+  }
+
+  .motion-dialog-in {
+    animation: pk-dialog-in var(--duration-base) var(--ease-enter) backwards;
+  }
+
+  /*
+   * The responsive pair the app's dialogs actually are: a bottom sheet on a
+   * handset (they are `items-end` there) and a centred dialog from `sm`. One
+   * class, so the motion can never disagree with the layout it belongs to.
+   */
+  .motion-sheet-in {
+    animation: pk-sheet-in var(--duration-slow) var(--ease-enter) backwards;
+  }
+
+  @media (min-width: 640px) {
+    .motion-sheet-in--dialog {
+      animation: pk-dialog-in var(--duration-base) var(--ease-enter) backwards;
+    }
+
+    .motion-sheet-in--panel {
+      animation: pk-panel-in-right var(--duration-slow) var(--ease-enter) backwards;
+    }
+  }
+
+  .motion-toast-in {
+    animation: pk-toast-in var(--duration-base) var(--ease-enter) backwards;
+  }
+
+  /*
+   * `.press` — the feedback a control gives under the finger. A 3% dip on a
+   * spring, transform only, so pressing a button cannot nudge the row it sits
+   * in. Hover is NOT part of it: a control that grows on hover is asking for
+   * attention it has not earned.
+   */
+  .press {
+    transition-property: color, background-color, border-color, box-shadow, transform;
+    transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-fast), var(--duration-fast), var(--duration-slow);
+    transition-timing-function: var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-spring);
+  }
+
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: var(--duration-fast), var(--duration-fast), var(--duration-fast), var(--duration-fast), var(--duration-instant);
+    transition-timing-function: var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-standard);
+  }
+
+  /*
+   * `.panel-interactive` — a panel that IS a link or a button (a stock row card,
+   * a news item, an asset tile). It answers the pointer with its border and a
+   * one-pixel lift, never with a shadow: shadow is rank (see `.panel-hero`), and
+   * a hovered card is not more important than its neighbours, only nearer the
+   * cursor. Pointer-fine only, so a tap on a phone does not leave a card
+   * stranded in its hover state.
+   */
+  .panel-interactive {
+    transition:
+      border-color var(--duration-fast) var(--ease-standard),
+      background-color var(--duration-fast) var(--ease-standard),
+      transform var(--duration-base) var(--ease-enter);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .panel-interactive:hover {
+      border-color: var(--border-strong);
+      transform: translate3d(0, -1px, 0);
+    }
+  }
+
+  .panel-interactive:focus-visible {
+    border-color: var(--focus-ring);
+  }
+
+  .panel-interactive:active {
+    transform: none;
+  }
+}

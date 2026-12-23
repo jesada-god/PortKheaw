@@ -43,7 +43,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex h-[100dvh] max-h-[100dvh] items-end justify-center overflow-hidden bg-[var(--overlay)] backdrop-blur-sm sm:items-center sm:p-4"
+      className="motion-fade-in fixed inset-0 z-[100] flex h-[100dvh] max-h-[100dvh] items-end justify-center overflow-hidden bg-[var(--overlay)] backdrop-blur-sm sm:items-center sm:p-4"
       style={{
         paddingLeft: 'env(safe-area-inset-left)',
         paddingRight: 'env(safe-area-inset-right)',
@@ -60,7 +60,9 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         className={cn(
-          'flex max-h-[100dvh] w-full min-w-0 max-w-lg flex-col overflow-hidden rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)] outline-none sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl',
+          // Sheet from the bottom edge on a handset (the backdrop is `items-end`
+          // there), a settling dialog from `sm` — the motion follows the layout.
+          'motion-sheet-in motion-sheet-in--dialog flex max-h-[100dvh] w-full min-w-0 max-w-lg flex-col overflow-hidden rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)] outline-none sm:max-h-[calc(100dvh-2rem)] sm:rounded-2xl',
           className,
         )}
       >

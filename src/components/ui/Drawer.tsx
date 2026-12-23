@@ -38,7 +38,7 @@ export function Drawer({
         : 'sm:items-stretch sm:justify-end',
     )}>
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+        className="motion-fade-in fixed inset-0 bg-[var(--overlay)] backdrop-blur-sm"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -47,25 +47,25 @@ export function Drawer({
         ref={dialogRef}
         tabIndex={-1}
         className={cn(
-          'relative z-50 flex w-full min-w-0 flex-col overflow-hidden bg-[#151B28] shadow-2xl outline-none',
+          'relative z-50 flex w-full min-w-0 flex-col overflow-hidden bg-[var(--surface)] shadow-[var(--shadow)] outline-none',
           variant === 'responsive-dialog'
-            ? 'h-[min(90dvh,52rem)] max-h-[90dvh] rounded-t-2xl border border-slate-800 animate-in slide-in-from-bottom duration-300 sm:h-[min(86dvh,52rem)] sm:max-w-3xl sm:rounded-2xl sm:zoom-in-95'
-            : 'h-[min(85dvh,48rem)] rounded-t-2xl border-t border-slate-800 animate-in slide-in-from-bottom duration-300 sm:h-full sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0 sm:slide-in-from-right-full',
+            ? 'motion-sheet-in motion-sheet-in--dialog h-[min(90dvh,52rem)] max-h-[90dvh] rounded-t-2xl border border-[var(--border)] sm:h-[min(86dvh,52rem)] sm:max-w-3xl sm:rounded-2xl'
+            : 'motion-sheet-in motion-sheet-in--panel h-[min(85dvh,48rem)] rounded-t-2xl border-t border-[var(--border)] sm:h-full sm:max-w-md sm:rounded-none sm:border-l sm:border-t-0',
           className,
         )}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:py-4">
-          <h2 id={titleId} className="text-lg font-semibold text-white">{title}</h2>
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:py-4">
+          <h2 id={titleId} className="text-lg font-semibold text-[var(--text)]">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="ปิดแผง"
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-800 focus-visible:ring-2 focus-visible:ring-[#D4FF00]"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
           >
-            <X size={20} />
+            <X aria-hidden="true" size={20} />
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-4 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-6">

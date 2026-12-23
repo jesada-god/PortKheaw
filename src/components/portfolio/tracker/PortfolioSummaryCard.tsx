@@ -43,7 +43,7 @@ export function PortfolioSummaryCard({
     type="button"
     onClick={onOpen}
     data-testid={`portfolio-card-${portfolio.id}`}
-    className="panel flex w-full min-w-0 flex-col gap-3 p-4 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+    className="panel panel-interactive flex w-full min-w-0 flex-col gap-3 p-4 text-left hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
   >
     <span className="flex min-w-0 items-start gap-3">
       <span aria-hidden="true" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent-soft)] text-[var(--accent)]">

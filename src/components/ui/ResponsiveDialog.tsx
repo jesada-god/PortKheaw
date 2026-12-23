@@ -43,7 +43,7 @@ export function ResponsiveDialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center overflow-hidden bg-black/70 p-3 sm:items-center"
+      className="motion-fade-in fixed inset-0 z-[100] flex items-end justify-center overflow-hidden bg-[var(--overlay)] p-3 sm:items-center"
       style={{
         paddingTop: 'max(12px, env(safe-area-inset-top))',
         paddingRight: 'max(12px, env(safe-area-inset-right))',
@@ -61,10 +61,10 @@ export function ResponsiveDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="flex max-h-[min(calc(100dvh-24px),100%)] w-[calc(100vw-24px)] max-w-[min(35rem,100%)] min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-700 bg-[#0F1420] shadow-2xl"
+        className="motion-sheet-in motion-sheet-in--dialog flex max-h-[min(calc(100dvh-24px),100%)] w-[calc(100vw-24px)] max-w-[min(35rem,100%)] min-w-0 flex-col overflow-hidden rounded-2xl border border-[var(--border-strong)] bg-[var(--surface)] shadow-[var(--shadow)]"
       >
-        <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-slate-800 px-4 py-2">
-          <h2 id={titleId} className="min-w-0 break-words font-bold text-white [overflow-wrap:anywhere]">
+        <div className="flex min-h-14 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-2">
+          <h2 id={titleId} className="min-w-0 break-words font-bold text-[var(--text)] [overflow-wrap:anywhere]">
             {title}
           </h2>
           <button
@@ -72,7 +72,7 @@ export function ResponsiveDialog({
             type="button"
             aria-label="ปิดหน้าต่าง"
             onClick={onClose}
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-800 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4FF00]"
+            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <X aria-hidden="true" size={19} />
           </button>

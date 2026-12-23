@@ -31,7 +31,7 @@ export function NavRow({ icon, title, detail, href, onClick, testId }: {
     </span>
     <ChevronRight aria-hidden="true" className="shrink-0 text-[var(--text-muted)]" size={18} />
   </>;
-  const className = 'panel flex min-h-16 w-full min-w-0 items-center gap-3 p-3.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]';
+  const className = 'panel panel-interactive flex min-h-16 w-full min-w-0 items-center gap-3 p-3.5 text-left hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]';
   if (href) return <Link href={href} className={className} data-testid={testId}>{content}</Link>;
   return <button type="button" onClick={onClick} className={className} data-testid={testId}>{content}</button>;
 }
