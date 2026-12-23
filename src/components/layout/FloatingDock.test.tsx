@@ -455,6 +455,10 @@ describe('dock placement and content clearance', () => {
     expect(styles.match(/--dock-inset:/g)).toHaveLength(1);
   });
 
+  it('darkens the selected label in light themes, where the tint costs contrast', () => {
+    expect(styles).toContain('html[data-appearance="light"] .dock__item { --dock-ink: var(--accent-active); }');
+  });
+
   it('owns one-finger movement but leaves pinch zoom to the browser', () => {
     const rule = styles.slice(styles.indexOf('\n.dock {'));
     expect(rule.slice(0, rule.indexOf('\n}'))).toContain('touch-action: pinch-zoom;');

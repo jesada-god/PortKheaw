@@ -791,6 +791,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
 .dock__item {
   --p: 0;
   --dock-rest: var(--text-muted);
+  --dock-ink: var(--accent);
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
@@ -798,12 +799,16 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   align-items: center;
   justify-content: center;
   border-radius: 28px;
-  color: color-mix(in oklab, var(--accent) calc(var(--p) * 100%), var(--dock-rest));
+  color: color-mix(in oklab, var(--dock-ink) calc(var(--p) * 100%), var(--dock-rest));
   text-decoration: none;
   /* Overrides the `manipulation` every anchor gets in `@layer base`. */
   touch-action: pinch-zoom;
   -webkit-user-drag: none;
 }
+
+/* On the pill's tint the plain accent falls under 4.5:1 in two light themes, so
+   light takes the theme's own darker step of it. */
+html[data-appearance="light"] .dock__item { --dock-ink: var(--accent-active); }
 
 /* What the server renders, before the component writes `--p` itself. */
 .dock__item[aria-current="page"] { --p: 1; }

@@ -582,7 +582,7 @@ function WatchlistSection({
 }
 
 /**
- * The row below 1024px; `WatchlistWide` draws the wider screens.
+ * The row below 1024px; WatchlistWide draws the wider screens.
  *
  * One holding, one 64px row: round logo, ticker and a cleaned company name,
  * the shape of the day, then price and percentage. The session and time are
