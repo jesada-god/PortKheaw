@@ -5,6 +5,7 @@ import { MonthCalendar } from '@/src/components/market-events/MonthCalendar';
 import { marketEventsCardEnabled } from '@/src/config/features';
 import { buildEventFeed, exposureNoteTh, splitFeedForPanel } from '@/src/lib/market-events/feed';
 import { buildMarketEventsMonthView } from '@/src/lib/market-events/month-view';
+import { loadReleaseFigures } from '@/src/lib/market-events/release-figures-service';
 import { createClient } from '@/src/lib/supabase/server';
 import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 
@@ -60,6 +61,9 @@ export default async function MarketEventsPage({
 
   const now = new Date().toISOString();
   const { m, d } = await searchParams;
+  const month = buildMarketEventsMonthView({ now, monthParam: m, dayParam: d });
+  // Started before the portfolio reads so the two waits overlap. It never rejects.
+  const releasesPending = loadReleaseFigures(month?.selected?.items.map((item) => item.id) ?? []);
   const client = await createClient();
   const user = client ? (await client.auth.getUser()).data.user : null;
 
@@ -82,7 +86,7 @@ export default async function MarketEventsPage({
       .filter((value): value is string => Boolean(value))).size;
   }
 
-  const month = buildMarketEventsMonthView({ now, monthParam: m, dayParam: d });
+  const releases = await releasesPending;
   /*
    * THE PANEL AND THE FEED MUST NOT BOTH DRAW THE SAME DAY.
    *
@@ -121,7 +125,7 @@ export default async function MarketEventsPage({
           which is not a state worth an error panel — the feed below still
           renders and still answers the reader's question.
         */}
-        {month && <MonthCalendar view={month} />}
+        {month && <MonthCalendar view={month} releases={releases} />}
         <MarketEventsFeed
           days={days}
           hiddenDayKey={hiddenDayKey}

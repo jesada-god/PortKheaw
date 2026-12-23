@@ -1,6 +1,7 @@
 import type { FeedItem } from '@/src/lib/market-events/feed';
 import type { EventFigureView } from '@/src/lib/market-events/figures';
 import type { EventReactionView } from '@/src/lib/market-events/reactions';
+import type { ReleaseFigureView } from '@/src/lib/market-events/release-figures';
 import type { MarketEventImportance } from '@/src/lib/market-events/types';
 
 /**
@@ -74,6 +75,7 @@ export function MarketEventRow({
   item,
   reaction = null,
   figure = null,
+  release = null,
   testIdPrefix = 'market-events',
 }: {
   item: FeedItem;
@@ -100,11 +102,12 @@ export function MarketEventRow({
    * BLS has published, so a release that has not happened has no figure. A dash
    * there would read as a failure instead of as a future date.
    *
-   * Only CPI, PPI and NFP can ever carry one. The calendar's other four kinds
-   * come from DOL, the BEA and the Federal Reserve, which this feature does not
-   * read — see `docs/market-events-figures.md`.
+   * Only CPI, PPI and NFP can ever carry one, and it is drawn only when
+   * `release` has no source for this row — see `docs/market-events-figures.md`.
    */
   figure?: EventFigureView | null;
+  /** Actual, forecast and previous. Null in the feed, which never shows numbers. */
+  release?: ReleaseFigureView | null;
   /**
    * Why this is a prop: the panel and the feed can both be on screen showing
    * the same day, and two elements answering to `market-events-item-cpi` would
@@ -113,9 +116,11 @@ export function MarketEventRow({
    */
   testIdPrefix?: string;
 }) {
+  // Two sets of numbers under one release would read as a disagreement.
+  const showBlsFigure = figure !== null && !release?.hasSource;
   return (
     <li
-      className="flex min-w-0 items-start gap-3 px-3.5 py-2.5 sm:px-4"
+      className={`flex min-w-0 items-start gap-x-3 px-3.5 py-2.5 sm:px-4 ${release ? 'flex-wrap' : ''}`}
       data-testid={`${testIdPrefix}-item-${item.id}`}
     >
       <span className="shrink-0 pt-0.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
@@ -134,7 +139,7 @@ export function MarketEventRow({
             </>
           )}
         </span>
-        {figure && <FigureBlock figure={figure} testId={`${testIdPrefix}-figure-${item.id}`} />}
+        {showBlsFigure && <FigureBlock figure={figure} testId={`${testIdPrefix}-figure-${item.id}`} />}
         {reaction && <ReactionBlock reaction={reaction} testId={`${testIdPrefix}-reaction-${item.id}`} />}
       </span>
       <span
@@ -143,7 +148,58 @@ export function MarketEventRow({
       >
         {item.importanceLabelTh}
       </span>
+      {release && !showBlsFigure && (
+        <ReleaseBlock release={release} testId={`${testIdPrefix}-release-${item.id}`} />
+      )}
     </li>
+  );
+}
+
+/**
+ * ตัวเลขจริง | คาดการณ์ | ครั้งก่อน.
+ *
+ * It takes the full width of the row rather than the title's column: on a 375px
+ * phone that column is about 200px, too narrow for three numbers side by side.
+ *
+ * The comparison is in a neutral colour on purpose. Above forecast is good news
+ * for payrolls and bad news for inflation, so green or red would be an opinion.
+ */
+function ReleaseBlock({ release, testId }: { release: ReleaseFigureView; testId: string }) {
+  return (
+    <div
+      className="mt-2 min-w-0 basis-full rounded-lg bg-[var(--surface-elevated)] px-3 py-2"
+      data-testid={testId}
+    >
+      <p className="text-[11px] leading-4 text-[var(--text-muted)]">{release.metricLabel}</p>
+      <dl className="mt-1 grid grid-cols-3 gap-2">
+        <div className="min-w-0" data-testid={`${testId}-actual`}>
+          <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">ตัวเลขจริง</dt>
+          <dd
+            className={release.actualPending
+              ? 'text-sm font-medium leading-6 text-[var(--text-secondary)]'
+              : 'text-lg font-bold leading-6 tabular-nums text-[var(--text)]'}
+          >
+            {release.actualLabel}
+          </dd>
+          {release.comparisonTh && (
+            <dd className="text-[11px] leading-4 text-[var(--text-secondary)]" data-testid={`${testId}-comparison`}>
+              {release.comparisonTh}
+            </dd>
+          )}
+        </div>
+        <div className="min-w-0" data-testid={`${testId}-forecast`}>
+          <dt className="text-[11px] leading-4 text-[var(--text-muted)]">คาดการณ์</dt>
+          <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.forecastLabel}</dd>
+        </div>
+        <div className="min-w-0" data-testid={`${testId}-previous`}>
+          <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ครั้งก่อน</dt>
+          <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.previousLabel}</dd>
+          {release.previousRevised && (
+            <dd className="text-[11px] leading-4 text-[var(--text-muted)]">ปรับแล้ว</dd>
+          )}
+        </div>
+      </dl>
+    </div>
   );
 }
 
@@ -170,10 +226,10 @@ export function MarketEventRow({
  * months" are different promises.
  *
  * ===========================================================================
- * NO FORECAST, ANYWHERE
+ * NO FORECAST IN THIS BLOCK
  * ===========================================================================
- * There is no consensus estimate in this codebase, so there is nothing here to
- * beat or miss. `EVENT_FIGURE_MUST_NOT_SAY` bans the vocabulary that would
+ * This block prints BLS levels only and has no estimate for them, so there is
+ * nothing here to beat or miss. Forecasts belong to `ReleaseBlock`. `EVENT_FIGURE_MUST_NOT_SAY` bans the vocabulary that would
  * imply otherwise and the tests assert it over what this renders.
  */
 function FigureBlock({ figure, testId }: { figure: EventFigureView; testId: string }) {

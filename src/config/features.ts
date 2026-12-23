@@ -80,8 +80,9 @@ export function whatChangedCardEnabled() {
  * card that links to a page the flag has turned off is a dead end, and two
  * flags is two ways to build one.
  *
- * It costs no provider call either way. The calendar is a static JSON file in
- * the bundle, so the flag is deciding pixels and a route, not spend.
+ * The schedule is a static JSON file in the bundle, so the card costs no
+ * provider call. The route does make one: it asks biquote (free, keyless,
+ * cached) for the selected day's figures, below this flag.
  */
 export function marketEventsCardEnabled() {
   return featureFlagEnabled(process.env.MARKET_EVENTS_CARD);
