@@ -1778,7 +1778,7 @@ export function DashboardClient({
       <main className="mx-auto w-full max-w-[1440px] page-stack px-[var(--page-gutter)] py-4 sm:py-6">
         <p className="sr-only" role="status" aria-live="polite">{retryNotice}</p>
         {!view.portfolio.authenticated && <><LandingFunnel /><PublicValueProposition /></>}
-        {view.portfolio.authenticated && <DashboardGreeting />}
+        {view.portfolio.authenticated && <DashboardGreeting summary={view.portfolio.summary} />}
 
         {/*
           Above the portfolio, and only ever once: a reader who has answered, or

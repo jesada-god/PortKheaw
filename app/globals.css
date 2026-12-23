@@ -1248,3 +1248,69 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   0%, 100% { transform: scale(1); opacity: 1; }
   50% { transform: scale(0.78); opacity: 0.55; }
 }
+
+/* ==========================================================================
+ * Kheaw moods — 3D motion keyed to the portfolio (KheawStage `mood`,
+ * PortfolioGoalMascot). Plays on every device, not only under a mouse.
+ *
+ *   up    a happy hop that twists in depth (rotateY) and lands with a squash;
+ *   calm  a slow sway in depth, like turning to look around;
+ *   down  sinks a little and wobbles, heavy and tired.
+ *
+ * Never a full spin: a flat artwork turned edge-on reads as a playing card,
+ * not a character. Every keyframe set starts and ends at rest, so the global
+ * reduced-motion cap (one ~0ms iteration) leaves Kheaw standing still, and it
+ * is switched off outright below. Transform only — the artwork is never
+ * filtered or recoloured.
+ * ========================================================================== */
+.kheaw-mood {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 0;
+  vertical-align: top;
+  perspective: 600px;
+}
+
+.kheaw-mood__motion,
+.kheaw-stage__mood {
+  display: block;
+  transform-style: preserve-3d;
+  transform-origin: 50% 88%;
+  will-change: transform;
+}
+
+.kheaw-stage__mood {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+[data-mood='up'] { animation: kheaw-mood-up 3.2s var(--ease-standard, ease-in-out) infinite; }
+[data-mood='calm'] { animation: kheaw-mood-calm 5.5s ease-in-out infinite; }
+[data-mood='down'] { animation: kheaw-mood-down 4.6s ease-in-out infinite; }
+
+@keyframes kheaw-mood-up {
+  0%, 60%, 100% { transform: none; }
+  8% { transform: scale(1.07, 0.9); }
+  20% { transform: translate3d(0, -14%, 0) rotateY(-20deg) scale(0.96, 1.05); }
+  32% { transform: translate3d(0, -16%, 0) rotateY(20deg) scale(0.97, 1.04); }
+  44% { transform: translate3d(0, 0, 0) scale(1.07, 0.91); }
+  52% { transform: scale(0.98, 1.02); }
+}
+
+@keyframes kheaw-mood-calm {
+  0%, 100% { transform: none; }
+  25% { transform: translate3d(0, -3%, 0) rotateY(16deg) rotateX(3deg); }
+  75% { transform: translate3d(0, -3%, 0) rotateY(-16deg) rotateX(3deg); }
+}
+
+@keyframes kheaw-mood-down {
+  0%, 100% { transform: none; }
+  30% { transform: translate3d(0, 3%, 0) rotateZ(-4deg) rotateY(-12deg) scale(1.03, 0.96); }
+  60% { transform: translate3d(0, 3%, 0) rotateZ(3deg) rotateY(12deg) scale(1.03, 0.96); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion-preference="normal"]) [data-mood] { animation: none !important; }
+}
+html[data-reduce-motion] [data-mood] { animation: none !important; }

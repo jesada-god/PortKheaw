@@ -135,7 +135,14 @@ export function PortfolioGoalMascot({
   const appearance = portfolioGoalAppearance[state.mood];
   const box = size ?? (compact ? 'compact' : 'default');
   const sizes = MASCOT_BOX[box];
-  return <Image
+  /*
+   * The 3D mood motion wraps the image rather than replacing it: the `<img>`,
+   * its alt and its `data-visual-variant` are what the tests and screen
+   * readers read, and they stay exactly as they were.
+   */
+  return <span className="kheaw-mood">
+    <span className="kheaw-mood__motion" data-mood={mascotMotion(state)}>
+  <Image
     alt={state.emptyPortfolio
       ? 'น้อง Kheaw กับโน้ตบุ๊ก รอสินทรัพย์ชิ้นแรกในพอร์ต'
       : `น้อง Kheaw สี${appearance.colorLabel} แสดงสถานะพอร์ต`}
@@ -145,5 +152,17 @@ export function PortfolioGoalMascot({
     sizes={MASCOT_SIZES[box]}
     src={portfolioGoalMascotAsset(state)}
     width={512}
-  />;
+  />
+    </span>
+  </span>;
+}
+
+/** Same mapping as the Overview greeting: gains hop, flat sways, losses droop. */
+export function mascotMotion(state: PortfolioMascotState): 'up' | 'calm' | 'down' {
+  if (state.emptyPortfolio || state.source === 'none') return 'calm';
+  if (state.specialEvent === 'lossOver50') return 'down';
+  if (state.specialEvent) return 'up';
+  if (state.mood === 'strongGain' || state.mood === 'gain') return 'up';
+  if (state.mood === 'neutral') return 'calm';
+  return 'down';
 }

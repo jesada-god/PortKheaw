@@ -50,6 +50,9 @@ function maskUrl(src: string): string {
 
 export type KheawPose = keyof typeof ARTWORK;
 
+/** The 3D motion a mood plays continuously, on every device (globals.css). */
+export type KheawMood = 'up' | 'calm' | 'down';
+
 function motionReduced(): boolean {
   if (typeof window === 'undefined') return true;
   return document.documentElement.hasAttribute('data-reduce-motion')
@@ -58,12 +61,18 @@ function motionReduced(): boolean {
 
 export function KheawStage({
   pose = 'mark',
+  src,
+  mood,
   size = 112,
   interactive = true,
   priority = false,
   className,
 }: {
   pose?: KheawPose;
+  /** Any other Kheaw artwork in /public/brand (the portfolio mood stickers). Wins over `pose`. */
+  src?: string;
+  /** Continuous 3D mood motion. Omitted: Kheaw only breathes. */
+  mood?: KheawMood;
   /** Rendered width and height of the artwork, in CSS pixels. */
   size?: number;
   /** Tilt and sheen follow the pointer. Off for small, incidental placements. */
@@ -74,6 +83,8 @@ export function KheawStage({
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef(0);
   const rect = useRef<DOMRect | null>(null);
+
+  const art = src ?? ARTWORK[pose];
 
   const write = useCallback((x: number, y: number) => {
     cancelAnimationFrame(frame.current);
@@ -117,22 +128,24 @@ export function KheawStage({
     >
       <div className="kheaw-stage__float">
         <div className="kheaw-stage__body">
-          <Image
-            src={ARTWORK[pose]}
-            alt=""
-            width={512}
-            height={512}
-            sizes={`${size}px`}
-            priority={priority}
-            draggable={false}
-            className="kheaw-stage__art"
-          />
-          {interactive && (
-            <span
-              className="kheaw-stage__sheen"
-              style={{ maskImage: maskUrl(ARTWORK[pose]), WebkitMaskImage: maskUrl(ARTWORK[pose]) }}
+          <div className="kheaw-stage__mood" data-mood={mood}>
+            <Image
+              src={art}
+              alt=""
+              width={512}
+              height={512}
+              sizes={`${size}px`}
+              priority={priority}
+              draggable={false}
+              className="kheaw-stage__art"
             />
-          )}
+            {interactive && (
+              <span
+                className="kheaw-stage__sheen"
+                style={{ maskImage: maskUrl(art), WebkitMaskImage: maskUrl(art) }}
+              />
+            )}
+          </div>
         </div>
       </div>
       <span className="kheaw-stage__shadow" />
