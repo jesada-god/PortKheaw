@@ -135,6 +135,18 @@ describe('choosing a range', () => {
   });
 });
 
+describe('the groups', () => {
+  it('sorts every market under what it is about', () => {
+    render();
+    const keys = (group: string) => [...byId(`market-group-${group}`)!.querySelectorAll('a')]
+      .map((card) => card.getAttribute('data-testid')!.replace('market-card-', ''));
+    expect(keys('stocks')).toEqual(['SPX', 'NDX', 'DJI', 'RUT']);
+    expect(keys('fear')).toEqual(['VIX']);
+    expect(keys('rates')).toEqual(['US10Y', 'DXY']);
+    expect(keys('goods')).toEqual(['GOLD', 'SILVER', 'OIL', 'REMX', 'BTC']);
+  });
+});
+
 describe('the headline', () => {
   it('is drawn when the board carries one, and absent when the flag is off', () => {
     const board = testBoard();

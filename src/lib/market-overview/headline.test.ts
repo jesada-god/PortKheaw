@@ -26,6 +26,16 @@ describe('the headline says only what the index cards show', () => {
     expect(buildHeadline(testBoard()).title).toBe('วันนี้หุ้นสหรัฐฯ ขึ้นทั้ง 4 ดัชนี นำโดยหุ้นเทค');
   });
 
+  it('adds up fear, yields and the dollar, using the words the cards show', () => {
+    expect(buildHeadline(testBoard()).detail).toBe('ความกังวลลดลง ดอกเบี้ยเพิ่มขึ้น ดอลลาร์เพิ่มขึ้น โดยรวมยังไม่บอกทิศทางชัด');
+    expect(buildHeadline(moved({ VIX: -12, US10Y: -2, DXY: -1 })).detail).toMatch(/โดยรวมเป็นผลดีต่อหุ้น$/);
+    expect(buildHeadline(moved({ VIX: 12, US10Y: 2, DXY: 1 })).detail).toMatch(/โดยรวมกดดันหุ้น$/);
+    expect(buildHeadline(testBoard({
+      VIX: boardItem('VIX', 17.35, 17.35), US10Y: boardItem('US10Y', 5.012, 5.011), DXY: boardItem('DXY', 106.1, 106.109),
+    })).detail).toBe('ความกังวล ดอกเบี้ย และดอลลาร์แทบไม่ขยับ');
+    expect(buildHeadline(testBoard({ VIX: boardItem('VIX', 16, null) })).detail).toBeNull();
+  });
+
   it('does not summarise a day it only partly has', () => {
     const missing = testBoard({ RUT: { series: { '1D': null, '1W': null, '1M': null, '1Y': null } } });
     expect(buildHeadline(missing).title).toContain('ยังมาไม่ครบ');

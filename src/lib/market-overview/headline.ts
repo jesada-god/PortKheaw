@@ -1,6 +1,8 @@
 import { boardInstrumentByKey, type BoardKey } from './board-catalog';
 import type { MarketBoard, MarketHeadline } from './board-types';
 import { boardDate, boardMove } from './board-words';
+import { ovRegime } from './regime';
+import type { OvIndexKey } from './types';
 
 /**
  * WHAT THE STOCK MARKET DID, IN ONE LINE A READER CAN CHECK.
@@ -36,6 +38,46 @@ function dayWord(board: MarketBoard): string {
     : `วันทำการล่าสุด (${boardDate(board.expectedSessionDate)})`;
 }
 
+const BACKDROP: ReadonlyArray<{ key: OvIndexKey & BoardKey; word: string }> = [
+  { key: 'VIX', word: 'ความกังวล' },
+  { key: 'US10Y', word: 'ดอกเบี้ย' },
+  { key: 'DXY', word: 'ดอลลาร์' },
+];
+const BACKDROP_MOVE = { up: 'เพิ่มขึ้น', down: 'ลดลง', flat: 'ทรงตัว' } as const;
+
+/**
+ * The three markets that usually push on shares, and what they add up to.
+ *
+ * Each word matches the colour of its card; the verdict is the product's
+ * existing weighted rule (`regime.ts`). It describes a usual relationship, not
+ * the cause of today's move, and it is left out unless all three can be read.
+ */
+function backdrop(board: MarketBoard): string | null {
+  const read = BACKDROP.map(({ key, word }) => {
+    const item = board.items[key];
+    // The dollar trades past the US close, so only its freshness is its own.
+    const current = item && (key === 'DXY' || item.priceDate === board.expectedSessionDate);
+    const day = current ? item.series['1D'] : null;
+    return { key, word, day, move: boardMove(boardInstrumentByKey(key), day) };
+  });
+  const words: string[] = [];
+  for (const { word, move } of read) {
+    if (move === 'unknown') return null;
+    words.push(`${word}${BACKDROP_MOVE[move]}`);
+  }
+  if (read.every((item) => item.move === 'flat')) return 'ความกังวล ดอกเบี้ย และดอลลาร์แทบไม่ขยับ';
+  const { regime } = ovRegime(read.map(({ key, word, day }) => ({
+    key, symbol: boardInstrumentByKey(key).symbol, labelTh: word, proxyLabelTh: null,
+    value: day!.points.at(-1)![1], comparisonClose: day!.basePrice,
+    changePercent: day!.changePercent, asOf: board.items[key]!.asOf,
+  })));
+  if (regime === null) return null;
+  const verdict = regime === 'risk_on'
+    ? 'โดยรวมเป็นผลดีต่อหุ้น'
+    : regime === 'risk_off' ? 'โดยรวมกดดันหุ้น' : 'โดยรวมยังไม่บอกทิศทางชัด';
+  return `${words.join(' ')} ${verdict}`;
+}
+
 export function buildHeadline(board: MarketBoard): MarketHeadline {
   const read = INDICES.map(({ key, word }) => {
     const item = board.items[key];
@@ -60,5 +102,5 @@ export function buildHeadline(board: MarketBoard): MarketHeadline {
   else if (up.length && down.length) title = `${when}ตลาดไปคนละทาง: ${say(list(up), 'ขึ้น')} ${say('แต่', list(down), 'ปรับลง')}${still}`;
   else if (up.length) title = `${say(when, list(up), 'ขึ้น')}${still}`;
   else title = `${say(when, list(down), 'ปรับลง')}${still}`;
-  return { title, detail: null };
+  return { title, detail: backdrop(board) };
 }

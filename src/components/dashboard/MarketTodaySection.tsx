@@ -6,7 +6,7 @@ import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
 import { BoardSparkline, MOVE_TEXT } from '@/src/components/market/BoardCharts';
 import { RangePicker, YearPosition } from '@/src/components/market/RangeControls';
 import { stockDetailHref } from '@/src/lib/instruments/routes';
-import { BOARD_INSTRUMENTS, type BoardInstrument } from '@/src/lib/market-overview/board-catalog';
+import { BOARD_INSTRUMENTS, type BoardGroup, type BoardInstrument } from '@/src/lib/market-overview/board-catalog';
 import type { BoardItem, BoardRange, MarketBoard } from '@/src/lib/market-overview/board-types';
 import {
   NO_DATA, RANGE_LABEL, boardCardStatus, boardChange, boardMeaning, boardMove, boardNumber, boardStatusLine,
@@ -22,7 +22,12 @@ import { cn } from '@/src/utils/cn';
  * from one series, so they cannot disagree.
  */
 
-const CARD_MARKETS = BOARD_INSTRUMENTS.filter((item) => item.group !== 'extra');
+const GROUPS: ReadonlyArray<{ group: BoardGroup; title: string; width: string; columns: string }> = [
+  { group: 'stocks', title: 'หุ้น', width: 'lg:col-span-12', columns: 'sm:grid-cols-2 lg:grid-cols-4' },
+  { group: 'fear', title: 'ความกังวลของตลาด', width: 'lg:col-span-4', columns: 'sm:grid-cols-1' },
+  { group: 'rates', title: 'ดอกเบี้ยและดอลลาร์', width: 'lg:col-span-8', columns: 'sm:grid-cols-2' },
+  { group: 'goods', title: 'ทองและสินค้าอื่น', width: 'lg:col-span-12', columns: 'sm:grid-cols-2 lg:grid-cols-5' },
+];
 
 function MarketCard({ instrument, item, range, now }: {
   instrument: BoardInstrument;
@@ -111,6 +116,14 @@ export function MarketTodayStrip({ board }: { board: MarketBoard | null }) {
           {board.headline.title}
         </p>
       )}
+      {board.headline?.detail && (
+        <p
+          className="text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]"
+          data-testid="market-today-backdrop"
+        >
+          {board.headline.detail}
+        </p>
+      )}
       {lead?.asOf && (
         <p className="home-caption" data-testid="market-today-status">
           หุ้นสหรัฐฯ: {boardStatusLine(lead, board.generatedAt)}
@@ -123,15 +136,26 @@ export function MarketTodayStrip({ board }: { board: MarketBoard | null }) {
           ตัวเลขและกราฟด้านล่างเทียบกับราคาปิดเมื่อ {RANGE_LABEL[range]}ก่อน ไม่ใช่ของวันนี้
         </p>
       )}
-      <div
-        className="mt-3 home-card divide-y divide-[var(--hairline)] overflow-hidden sm:grid sm:grid-cols-2 sm:gap-2 sm:divide-y-0 sm:overflow-visible sm:bg-transparent lg:grid-cols-4"
-        data-testid="market-today-assets"
-      >
-        {CARD_MARKETS.map((instrument) => (
-          <MarketCard
-            key={instrument.key} instrument={instrument} item={board.items[instrument.key]}
-            range={range} now={board.generatedAt}
-          />
+      <div className="mt-4 grid min-w-0 gap-4 lg:grid-cols-12 lg:gap-x-2" data-testid="market-today-assets">
+        {GROUPS.map(({ group, title, width, columns }) => (
+          <section key={group} className={cn('min-w-0', width)} data-testid={`market-group-${group}`}>
+            <h3 className="mb-1.5 text-[length:var(--text-caption)] font-semibold leading-[var(--leading-thai)] text-[var(--text-secondary)]">
+              {title}
+            </h3>
+            <div className={cn(
+              'home-card divide-y divide-[var(--hairline)] overflow-hidden',
+              'sm:grid sm:gap-2 sm:divide-y-0 sm:overflow-visible sm:bg-transparent',
+              columns,
+            )}
+            >
+              {BOARD_INSTRUMENTS.filter((instrument) => instrument.group === group).map((instrument) => (
+                <MarketCard
+                  key={instrument.key} instrument={instrument} item={board.items[instrument.key]}
+                  range={range} now={board.generatedAt}
+                />
+              ))}
+            </div>
+          </section>
         ))}
       </div>
     </div>
