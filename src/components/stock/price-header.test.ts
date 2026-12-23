@@ -361,6 +361,15 @@ describe('connection status presentation mapping', () => {
     expect(connectionStatusPresentation(null)).toEqual({ kind: 'none' });
     expect(connectionStatusPresentation(undefined)).toEqual({ kind: 'none' });
   });
+
+  it('never shows "ออฟไลน์" (or any connection pill) while the market is CLOSED', () => {
+    for (const status of ['degraded', 'disconnected', 'reconnecting', 'connecting', 'awaiting-data'] as const) {
+      expect(connectionStatusPresentation(status, 'CLOSED')).toEqual({ kind: 'none' });
+    }
+    // Open sessions keep the real connection problem visible.
+    expect(connectionStatusPresentation('disconnected', 'REGULAR')).toEqual({ kind: 'error', label: 'ออฟไลน์' });
+    expect(connectionStatusPresentation('degraded', 'POST')).toEqual({ kind: 'error', label: 'ออฟไลน์' });
+  });
 });
 
 describe('stock price header session date labels', () => {

@@ -463,7 +463,13 @@ export type ConnectionStatusView =
   | { kind: 'reconnecting'; label: string }
   | { kind: 'error'; label: string };
 
-export function connectionStatusPresentation(status: ConnectionStatus | null | undefined): ConnectionStatusView {
+export function connectionStatusPresentation(
+  status: ConnectionStatus | null | undefined,
+  session?: MarketSessionPhase | null,
+): ConnectionStatusView {
+  // A closed market has no live ticks to wait for, so a quiet/closed socket is
+  // expected — never label it "ออฟไลน์" or show a connecting pill.
+  if (session === 'CLOSED') return { kind: 'none' };
   switch (status) {
     case 'awaiting-data':
       return { kind: 'awaiting', label: 'เชื่อมต่อแล้ว · รอข้อมูลสด' };

@@ -268,7 +268,7 @@ export function StockPriceHeader({
     && feedLabel !== null;
   // Status-only view of the live socket. Never derives price/freshness — it is
   // rendered ALONGSIDE the existing status, never replacing it.
-  const connectionView = connectionStatusPresentation(connectionState);
+  const connectionView = connectionStatusPresentation(connectionState, phase);
 
   /**
    * The imperative hot path: a live trade tick writes the price/change group
