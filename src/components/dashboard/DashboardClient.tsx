@@ -1,5 +1,6 @@
 'use client';
 
+import { DashboardGreeting } from './DashboardGreeting';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
@@ -823,7 +824,7 @@ function MarketCard({ item }: { item: MarketIndexCard }) {
         event.preventDefault();
         event.currentTarget.click();
       }}
-      className="panel-interactive group block min-w-[238px] snap-start rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4 hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] active:bg-[var(--surface-selected)] sm:min-w-0"
+      className="panel-interactive surface-depth group block min-w-[238px] snap-start rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4 hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] active:bg-[var(--surface-selected)] sm:min-w-0"
     >
       {/*
         The name row owns the card's full width.
@@ -1260,7 +1261,7 @@ function WatchlistSection({
           holding. Nothing is hidden at any width — every card still draws
           every field it has, in the same order, off the same `OverviewPrice`.
         */
-        <div className="grid grid-cols-1 gap-3">
+        <div className="stagger-in grid grid-cols-1 gap-3">
           {visible.map((item) => (
             <Link
               key={item.symbol}
@@ -1274,7 +1275,7 @@ function WatchlistSection({
                 `min-h` rather than a fixed height: a card carrying an
                 after-hours line is taller than one without it.
               */
-              className="panel-interactive grid min-h-[88px] min-w-0 grid-cols-[minmax(0,1fr)_42%] items-start gap-x-3 gap-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3 hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] active:bg-[var(--surface-selected)] sm:grid-cols-[minmax(0,1fr)_minmax(6rem,16rem)_auto] sm:items-center sm:gap-6"
+              className="panel-interactive surface-depth grid min-h-[88px] min-w-0 grid-cols-[minmax(0,1fr)_42%] items-start gap-x-3 gap-y-2 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3 hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)] active:bg-[var(--surface-selected)] sm:grid-cols-[minmax(0,1fr)_minmax(6rem,16rem)_auto] sm:items-center sm:gap-6"
             >
               {/* WHAT IT IS — and, under it, how sure the page is of the number. */}
               <span className="col-span-2 flex min-w-0 flex-col gap-1 sm:col-span-1">
@@ -1714,7 +1715,7 @@ export function DashboardClient({
                 data-testid="overview-market-summary"
               />
             )}
-            <div className="bleed-mobile flex snap-x snap-mandatory gap-3 overflow-x-auto px-[var(--page-gutter)] pb-2 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-4">
+            <div className="bleed-mobile flex snap-x snap-mandatory gap-3 overflow-x-auto px-[var(--page-gutter)] pb-2 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-4 stagger-in">
               {orderedIndices.map((item) => <MarketCard key={item.symbol} item={item} />)}
             </div>
           </>
@@ -1777,6 +1778,7 @@ export function DashboardClient({
       <main className="mx-auto w-full max-w-[1440px] page-stack px-[var(--page-gutter)] py-4 sm:py-6">
         <p className="sr-only" role="status" aria-live="polite">{retryNotice}</p>
         {!view.portfolio.authenticated && <><LandingFunnel /><PublicValueProposition /></>}
+        {view.portfolio.authenticated && <DashboardGreeting />}
 
         {/*
           Above the portfolio, and only ever once: a reader who has answered, or

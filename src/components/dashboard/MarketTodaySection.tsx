@@ -76,7 +76,7 @@ const INPUT_BY_KEY = new Map(MARKET_STATUS_INPUTS.map((input) => [input.key, inp
  * The padding is `.data-strip__cell`'s own — `0.625rem 0.75rem` — kept to the
  * pixel so the reversal changed corners and edges and nothing else.
  */
-const CELL_BOX = 'block min-w-0 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2.5';
+const CELL_BOX = 'surface-depth block min-w-0 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-2.5';
 
 /**
  * ONE CELL, TAPPABLE WHEN THERE IS SOMEWHERE TO GO.
@@ -131,7 +131,7 @@ function StripCell({
       */
       className={cn(
         CELL_BOX,
-        'transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] active:bg-[var(--surface-selected)]',
+        'panel-interactive hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--accent)] active:bg-[var(--surface-selected)]',
       )}
     >
       {children}
@@ -235,7 +235,7 @@ function ReadingPanel({
     <div
       data-testid={testId}
       className={cn(
-        'min-w-0 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3',
+        'surface-depth min-w-0 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface-elevated)] p-3',
         className,
       )}
     >
@@ -296,7 +296,7 @@ export function MarketTodayStrip({ snapshot }: { snapshot: OvMarketSnapshot }) {
           dropped and a real gap put between the cells. Utilities beat the
           `@layer components` rule, so this needs no change to the shared class.
         */}
-        <div className="data-strip data-strip--6 gap-2 border-0">
+        <div className="data-strip data-strip--6 stagger-in gap-2 border-0">
           {readings.map((reading) => <ReadingCell key={reading.key} reading={reading} />)}
         </div>
       </div>
@@ -510,7 +510,7 @@ export function MarketAssetStrip({ items }: { items: readonly MarketIndexCard[] 
       className="data-strip-scroll bleed-mobile mt-4 px-[var(--page-gutter)] sm:px-0"
       data-testid="market-today-assets"
     >
-      <div className="data-strip data-strip--flow gap-2 border-0">
+      <div className="data-strip data-strip--flow stagger-in gap-2 border-0">
         {items.map((item) => (
           <StripCell
             key={item.symbol}
