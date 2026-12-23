@@ -271,6 +271,18 @@ export function NewsFeed({
     ? scopedItems.slice(0, visibleScopedCount(scopedItems.length, expanded))
     : items.slice(0, visibleNewsCount(items.length, expanded));
   const marketSummary = useMarketNewsSummary(marketWide && ready && visible && isOnline);
+  /*
+   * NOTHING TWICE. When the summary card is up, its numbered references already
+   * list the stories it was written from, with their outlet and time and a link
+   * to the original — so those stories are not drawn again as cards under it.
+   * What is left below is only what the summary did not cite.
+   */
+  const citedUrls = state === 'ready' && marketSummary
+    ? new Set(marketSummary.summary.sources.map((source) => source.url))
+    : null;
+  const listedItems = citedUrls
+    ? visibleItems.filter((article) => !citedUrls.has(article.url))
+    : visibleItems;
 
   let content: React.ReactNode;
   if (state === 'loading') {
@@ -307,7 +319,7 @@ export function NewsFeed({
     content = (
       <div className="space-y-3">
         {timestamp && <p className="text-right text-[10px] text-slate-500">อัปเดต {formatBangkokDateTime(timestamp)}</p>}
-        {visibleItems.map((article, index) => (
+        {listedItems.map((article, index) => (
           <a
             key={article.id}
             href={article.url}

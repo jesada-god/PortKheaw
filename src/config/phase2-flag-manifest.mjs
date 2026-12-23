@@ -167,6 +167,8 @@ export const PHASE2_FLAGS = [
     requires: [],
     forbids: [],
     requiresAuth: true,
+    unreachable: "'whatChanged' left the Home order in the Dec 2026 redesign — its "
+      + "'X ลงแรง' rows repeated the watchlist, which now marks strong movers itself.",
     markers: ['overview-changes'],
     note: 'Signed out the section falls back to the V1 ChangesSection, which '
       + 'does not carry the overview-changes marker. Check this one signed in.',

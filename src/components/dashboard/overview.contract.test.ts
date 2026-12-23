@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import {
-  OVERVIEW_ORDER_V1,
-  OVERVIEW_ORDER_V2,
-} from '@/src/lib/overview/section-order';
+import { OVERVIEW_ORDER_HOME } from '@/src/lib/overview/section-order';
 
 const read = (relative: string) => readFileSync(
   new URL(`../../../${relative}`, import.meta.url),
@@ -52,7 +49,7 @@ describe('Overview dashboard contracts', () => {
   });
 
   it('keeps the compact service status readable without truncating its Thai label', () => {
-    const dashboard = read('src/components/dashboard/DashboardClient.tsx');
+    const dashboard = read('src/components/dashboard/MarketInsights.tsx');
     expect(dashboard).toContain('grid min-h-11 cursor-pointer');
     expect(dashboard).toContain('sm:flex sm:items-center sm:justify-between');
     expect(dashboard).not.toContain(
@@ -81,7 +78,7 @@ describe('Overview dashboard contracts', () => {
    * block leads, and everything after it is rendered from the ordered list
    * rather than from a hand-written sequence that could drift from it.
    */
-  it('renders Home sections from the ordered list, with the market block leading', () => {
+  it('renders Home sections from the ordered list, with the portfolio leading', () => {
     const dashboard = read('src/components/dashboard/DashboardClient.tsx');
     const body = dashboard.slice(dashboard.indexOf('<main className="mx-auto w-full max-w-[1440px]'));
     const run = body.indexOf('{sections.map((key) => (');
@@ -96,19 +93,15 @@ describe('Overview dashboard contracts', () => {
       subset, and what is left here is the structural half — it reaches the page
       through the map like everything else.
     */
-    expect(OVERVIEW_ORDER_V1[0]).toBe('marketToday');
-    expect(OVERVIEW_ORDER_V2[0]).toBe('marketToday');
+    // Dec 2026 redesign: the reader's own money leads, the market follows.
+    expect(OVERVIEW_ORDER_HOME[0]).toBe('portfolio');
     // Every managed section reaches the page through the map, not beside it.
     for (const marker of [
       'id="market-overview"',
       '<PortfolioSummaryLine',
       '<WatchlistSection',
-      '<ChangesSection',
-      '<ChangesList',
       '<UpcomingSection',
-      '<EventsList',
       '<NewsSection',
-      '<MarketStatusCard',
       '<MarketEventsCard',
     ]) {
       expect(dashboard.indexOf(marker), `${marker} must be in sectionNodes`)
@@ -147,24 +140,30 @@ describe('Overview dashboard contracts', () => {
    * the second is what stops a section heading standing over
    * "ไม่มีการเปลี่ยนแปลง" every other morning.
    */
-  it('derives what changed from data already on the page, and hides itself when nothing did', () => {
+  /*
+   * "สิ่งที่เปลี่ยนไป" left Home in the Dec 2026 redesign: its "X ลงแรง" rows
+   * repeated the watchlist right above it. The builder stays a pure function
+   * (the /watchlist page's change card still reads the same detectors).
+   */
+  it('keeps the removed change list off Home, and its builder pure', () => {
     const dashboard = read('src/components/dashboard/DashboardClient.tsx');
-    expect(dashboard).toContain('buildOverviewChanges(view.watchlist)');
-    const section = dashboard.slice(dashboard.indexOf('function ChangesSection'));
-    expect(section.slice(0, 400)).toContain('if (changes.length === 0) return null;');
-
+    expect(dashboard).not.toContain('<ChangesSection');
+    expect(dashboard).not.toContain('<ChangesList');
     const changes = read('src/lib/overview/changes.ts');
     for (const forbidden of ['fetch(', 'useState', 'await ', 'new Date(']) {
       expect(changes, `changes.ts must stay a pure function of the payload`).not.toContain(forbidden);
     }
   });
 
-  it('keeps breadth, the industry ranking and the service status reachable behind one disclosure', () => {
-    const dashboard = read('src/components/dashboard/DashboardClient.tsx');
-    const disclosure = dashboard.slice(dashboard.indexOf('ข้อมูลเชิงลึกของตลาดและสถานะระบบ'));
-    for (const section of ['<ServiceStatus', '<IndustryRanking', '<BreadthSection']) {
-      expect(disclosure).toContain(section);
-    }
+  /*
+   * Industries and breadth moved to /tools; nothing was deleted. Home keeps the
+   * one part that is about Home itself — which of its sections lack data.
+   */
+  it('keeps breadth and the industry ranking reachable on /tools, and service status on Home', () => {
+    const insights = read('src/components/dashboard/MarketInsights.tsx');
+    for (const section of ['<IndustryRanking', '<BreadthSection']) expect(insights).toContain(section);
+    expect(read('app/tools/page.tsx')).toContain('<MarketInsightsPanel');
+    expect(read('src/components/dashboard/DashboardClient.tsx')).toContain('<ServiceStatus');
   });
 
   it('builds the Upcoming feed on the server from sources the page already loaded', () => {
@@ -231,7 +230,7 @@ describe('Overview dashboard contracts', () => {
 
   it('provides a shareable Industry Detail route', () => {
     expect(read('app/industry/[slug]/page.tsx')).toContain('loadIndustryDetail');
-    expect(read('src/components/dashboard/DashboardClient.tsx')).toContain('/industry/');
+    expect(read('src/components/dashboard/MarketInsights.tsx')).toContain('/industry/');
   });
 
   it('summarizes every Portfolio ledger through the shared aggregate and option quote pipeline', () => {

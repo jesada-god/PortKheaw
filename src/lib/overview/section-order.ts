@@ -134,6 +134,32 @@ export const OVERVIEW_ORDER_V2: readonly OverviewSectionKey[] = [
  * the honest next step is to retire it rather than leave a switch on that does
  * nothing.
  */
+/**
+ * THE HOME ORDER (Dec 2026 redesign) — the reader's own money first.
+ *
+ * Portfolio, then the symbols they chose to follow, then the market those sit
+ * in, then what is coming, then the news. Every section is still a key, so the
+ * order stays one list rather than a run of conditionals.
+ *
+ * Not in it, on purpose:
+ *  - `whatChanged` — its "X ลงแรง -8%" rows repeated the watchlist below it;
+ *    the watchlist now marks its own strong movers.
+ *  - `marketStatus` — the market's direction is one sentence inside
+ *    `marketToday` now.
+ *  - `events` — stranded, as before.
+ *
+ * `upcoming` is the fallback for `marketEvents`: the caller marks it present
+ * only when the calendar is not, so the page never shows both.
+ */
+export const OVERVIEW_ORDER_HOME: readonly OverviewSectionKey[] = [
+  'portfolio',
+  'watchlist',
+  'marketToday',
+  'marketEvents',
+  'upcoming',
+  'news',
+];
+
 export const STRANDED_SECTION_KEYS: readonly OverviewSectionKey[] = ['events'];
 
 export type OverviewSectionPresence = Readonly<Record<OverviewSectionKey, boolean>>;
@@ -147,7 +173,6 @@ export type OverviewSectionPresence = Readonly<Record<OverviewSectionKey, boolea
  */
 export function orderedOverviewSections(
   present: OverviewSectionPresence,
-  useV2: boolean,
 ): OverviewSectionKey[] {
-  return (useV2 ? OVERVIEW_ORDER_V2 : OVERVIEW_ORDER_V1).filter((key) => present[key]);
+  return OVERVIEW_ORDER_HOME.filter((key) => present[key]);
 }

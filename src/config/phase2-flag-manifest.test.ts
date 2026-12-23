@@ -9,6 +9,7 @@ import {
   phase2FlagByName,
 } from './phase2-flag-manifest.mjs';
 import {
+  OVERVIEW_ORDER_HOME,
   OVERVIEW_ORDER_V1,
   OVERVIEW_ORDER_V2,
   orderedOverviewSections,
@@ -78,7 +79,9 @@ describe('the Phase 2 flag manifest', () => {
     for (const entry of PHASE2_FLAGS) {
       expect(OVERVIEW_SECTION_KEYS, `${entry.env} names ${entry.sectionKey}`)
         .toContain(entry.sectionKey);
-      const placed = inV1(entry.sectionKey) || inV2(entry.sectionKey);
+      // Home now walks one order (OVERVIEW_ORDER_HOME); that is what decides
+      // whether a flag can put anything on the page.
+      const placed = (OVERVIEW_ORDER_HOME as readonly string[]).includes(entry.sectionKey);
       expect(
         placed || Boolean(entry.unreachable),
         `${entry.env} lands in '${entry.sectionKey}', which is in no order array `
@@ -160,8 +163,8 @@ describe('the Phase 2 flag manifest', () => {
     const allPresent = Object.fromEntries(
       OVERVIEW_SECTION_KEYS.map((key) => [key, true]),
     ) as OverviewSectionPresence;
-    expect(orderedOverviewSections(allPresent, false)).toContain('marketEvents');
-    expect(orderedOverviewSections(allPresent, true)).toContain('marketEvents');
+    expect(orderedOverviewSections(allPresent)).toContain('marketEvents');
+    expect(orderedOverviewSections(allPresent)).toContain('marketEvents');
   });
 
   it('lists exactly the sections the base flag removes', () => {
@@ -182,8 +185,8 @@ describe('the Phase 2 flag manifest', () => {
 
     for (const entry of PHASE2_FLAGS) {
       const key = entry.sectionKey as OverviewSectionKey;
-      const withBaseOff = orderedOverviewSections(allPresent, false);
-      const withBaseOn = orderedOverviewSections(allPresent, true);
+      const withBaseOff = orderedOverviewSections(allPresent);
+      const withBaseOn = orderedOverviewSections(allPresent);
       const needsBase = entry.requires.includes(OVERVIEW_ORDER_FLAG);
       const refusesBase = entry.forbids.includes(OVERVIEW_ORDER_FLAG);
 

@@ -36,6 +36,13 @@ interface HeaderProps {
    * name, so a reader meets one back button, not two kinds.
    */
   backHref?: string;
+  /**
+   * `home` is the Home page's header: the lockup, the bell and the profile, and
+   * nothing else. The page title stays for screen readers only — the logo
+   * already says where you are — and search lives in the bottom menu. Every
+   * other page keeps the default header.
+   */
+  variant?: 'default' | 'home';
 }
 
 type BackRouter = Pick<ReturnType<typeof useRouter>, 'back' | 'replace'>;
@@ -54,7 +61,9 @@ export default function Header({
   status,
   backFallbackHref,
   backHref,
+  variant = 'default',
 }: HeaderProps) {
+  const isHome = variant === 'home';
   const router = useRouter();
   /*
     One flag for every layout decision below. A header with either kind of back
@@ -104,7 +113,7 @@ export default function Header({
           {/* min-w-0: without it this flex item refuses to shrink and `truncate`
               below never engages, so a long title runs under the header actions
               at 320px instead of ellipsing. */}
-          <div className="min-w-0">
+          <div className={isHome ? 'sr-only' : 'min-w-0'}>
             <h2 className={hasBack ? 'whitespace-nowrap text-base font-semibold text-[var(--text)] sm:text-lg' : 'truncate text-base font-semibold text-[var(--text)] sm:text-lg'}>{title}</h2>
             {subtitle && <p className="hidden truncate text-xs text-[var(--text-muted)] sm:block">{subtitle}</p>}
           </div>
@@ -127,7 +136,7 @@ export default function Header({
       </div>
 
       <div className={`${hasBack ? 'hidden sm:flex' : 'flex'} shrink-0 items-center gap-4 md:gap-6`}>
-        <div
+        {!isHome && <div
           className="hidden md:block relative cursor-text"
           onClick={() => router.push('/search')}
         >
@@ -138,15 +147,17 @@ export default function Header({
             readOnly
           />
           <kbd className="absolute right-2 top-1.5 rounded border border-[var(--border)] bg-[var(--surface-hover)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">⌘K</kbd>
-        </div>
+        </div>}
         <div className="flex items-center gap-2 md:gap-3">
-          <button
-            className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] md:hidden"
-            onClick={() => router.push('/search')}
-            aria-label="ค้นหา"
-          >
-            <Search size={20} />
-          </button>
+          {!isHome && (
+            <button
+              className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)] md:hidden"
+              onClick={() => router.push('/search')}
+              aria-label="ค้นหา"
+            >
+              <Search size={20} />
+            </button>
+          )}
           <button
             className="relative flex min-h-11 min-w-11 items-center justify-center rounded-full text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
             onClick={() => router.push('/notifications')}
@@ -158,7 +169,7 @@ export default function Header({
             )}
           </button>
           <button
-            className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-2 border-[var(--accent)] bg-[var(--surface-hover)] text-[var(--text-muted)] transition-colors hover:text-[var(--text)]"
+            className={`flex h-11 w-11 items-center justify-center overflow-hidden rounded-full ${isHome ? '' : 'border-2 border-[var(--accent)] '}bg-[var(--surface-hover)] text-[var(--text-muted)] transition-colors hover:text-[var(--text)]`}
             onClick={() => router.push('/profile')}
             aria-label="โปรไฟล์"
           >

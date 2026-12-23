@@ -19,11 +19,7 @@ import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MarketIndexCard, OverviewDashboardData } from '@/src/lib/overview/types';
-import {
-  OVERVIEW_ORDER_V1,
-  OVERVIEW_ORDER_V2,
-  type OverviewSectionKey,
-} from '@/src/lib/overview/section-order';
+import type { OverviewSectionKey } from '@/src/lib/overview/section-order';
 import { buildMarketEventsCardView } from '@/src/lib/market-events/card-view';
 import type { MarketEvent } from '@/src/lib/market-events/types';
 
@@ -257,68 +253,31 @@ const ALL_ON: Toggles = {
   overviewV2: false,
 };
 
-describe('the overview reading order, rendered', () => {
+describe('the Home reading order, rendered', () => {
   /*
-   * Eight in V1 and six in V2, and the two numbers differ because the orders
-   * do: `marketStatus` and `upcoming` belong to V1 alone, and `events` belongs
-   * to NEITHER — the calendar slot draws the month grid in both. A key that is
-   * switched on but absent from the order in force must draw NOTHING, and
-   * `events: true` in `ALL_ON` is what makes that a real assertion rather than
-   * an untested one: it is on in every case below and must never appear.
+   * Home walks ONE order now (OVERVIEW_ORDER_HOME). The old flags still flow
+   * through the payload, and that is the point of switching them all on: the
+   * sections the redesign removed — the market status card, "สิ่งที่เปลี่ยนไป",
+   * the stranded events list — must draw NOTHING even when their data is there.
    */
-  it('draws every managed section when everything is on', () => {
-    render(ALL_ON);
-    expect(renderedOrder()).toEqual([...OVERVIEW_ORDER_V1]);
-    act(() => root.render(<DashboardClient data={dashboardData({ ...ALL_ON, overviewV2: true })} />));
-    expect(renderedOrder()).toEqual([...OVERVIEW_ORDER_V2]);
-  });
-
-  it('follows the V1 order with OVERVIEW_V2 off', () => {
-    render(ALL_ON);
-    expect(renderedOrder()).toEqual([...OVERVIEW_ORDER_V1]);
-  });
-
-  it('follows the V2 order with OVERVIEW_V2 on', () => {
-    render({ ...ALL_ON, overviewV2: true });
-    expect(renderedOrder()).toEqual([...OVERVIEW_ORDER_V2]);
+  it('draws portfolio, watchlist, market, calendar, news — and nothing removed', () => {
+    for (const overviewV2 of [false, true]) {
+      render({ ...ALL_ON, overviewV2 });
+      expect(renderedOrder()).toEqual(['portfolio', 'watchlist', 'marketToday', 'marketEvents', 'news']);
+    }
   });
 
   /*
-   * ===========================================================================
-   * EVERY SUBSET OF THE FLAGS, IN THE RENDERED DOM
-   * ===========================================================================
-   * Four togglable sections × both orders = 32 pages, each checked for two
-   * things: the sections present are exactly the ones switched on, and they
-   * come out in the order the list promises. This is the requirement that the
-   * sequence holds when a card vanishes from the MIDDLE, checked against what
-   * a browser actually produced rather than against the list that was supposed
-   * to produce it.
+   * `upcoming` is the calendar's fallback: drawn in the calendar's slot only
+   * when the month card is absent, so the page never shows both.
    */
-  for (const overviewV2 of [false, true]) {
-    const expectedOrder = overviewV2 ? OVERVIEW_ORDER_V2 : OVERVIEW_ORDER_V1;
-    for (const marketStatus of [false, true]) {
-      for (const marketEvents of [false, true]) {
-        for (const upcoming of [false, true]) {
-          for (const whatChanged of [false, true]) {
-            const toggles = {
-              marketStatus, marketEvents, upcoming, whatChanged, overviewV2, events: true,
-            };
-            const name = `v2=${overviewV2} status=${marketStatus} events=${marketEvents}`
-              + ` upcoming=${upcoming} changed=${whatChanged}`;
-            it(`renders the right sections in the right order — ${name}`, () => {
-              render(toggles);
-              const present = expectedOrder.filter((key) => {
-                if (key === 'marketStatus') return marketStatus;
-                if (key === 'marketEvents') return marketEvents;
-                if (key === 'upcoming') return upcoming;
-                if (key === 'whatChanged') return whatChanged;
-                return true;
-              });
-              expect(renderedOrder()).toEqual(present);
-            });
-          }
-        }
-      }
+  for (const marketEvents of [false, true]) {
+    for (const upcoming of [false, true]) {
+      it(`places the calendar or its fallback — events=${marketEvents} upcoming=${upcoming}`, () => {
+        render({ ...ALL_ON, marketEvents, upcoming });
+        const slot = marketEvents ? ['marketEvents'] : upcoming ? ['upcoming'] : [];
+        expect(renderedOrder()).toEqual(['portfolio', 'watchlist', 'marketToday', ...slot, 'news']);
+      });
     }
   }
 
