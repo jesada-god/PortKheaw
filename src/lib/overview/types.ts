@@ -207,7 +207,8 @@ export interface OverviewDashboardData {
   serviceStatus: ServiceStatus;
   portfolio: PortfolioOverview;
   usdThbRate: string | null;
-  indices: MarketIndexCard[];
+  /** ตลาดวันนี้. Null when nothing could be read in time. */
+  marketBoard: import('@/src/lib/market-overview/board-types').MarketBoard | null;
   industries: IndustryGroup[];
   watchlist: OverviewPrice[];
   /**
@@ -265,12 +266,6 @@ export interface OverviewDashboardData {
    * page" — never as a section that failed — which is the same contract
    * `marketStatus` above already has.
    */
-  /**
-   * The six-instrument reading, the three-way word and the regime with its
-   * reasons. Absent when `PHASE2_MARKET_SNAPSHOT` is off or the snapshot has
-   * not warmed yet.
-   */
-  marketToday?: import('@/src/lib/market-overview/types').OvMarketSnapshot | null;
   /**
    * "สิ่งที่เปลี่ยนไป", already detected, capped and deduped on the server.
    *

@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testBoard } from '@/src/test/market-board';
 import type {
   MarketBreadth,
   MarketIndexCard,
@@ -125,7 +126,7 @@ function dashboardData(
       portfolios: [],
     },
     usdThbRate: null,
-    indices: [marketCard('SPY', 'S&P 500'), marketCard('BTC-USD', 'Bitcoin')],
+    marketBoard: testBoard(),
     industries: [],
     watchlist: [],
     breadth: null,
@@ -186,13 +187,14 @@ async function settleLoaders(steps = 6) {
 describe('market overview cards', () => {
   it('opens the Stock Detail page of the mapped symbol, crypto included', () => {
     render(dashboardData('ready'));
-    const [spy, bitcoin] = marketCards();
-    expect(spy?.getAttribute('href')).toBe('/stock/SPY');
+    const spy = marketCards()[0];
+    const bitcoin = marketCards().at(-1);
+    expect(spy?.getAttribute('href')).toBe('/stock/%5EGSPC');
     expect(bitcoin?.getAttribute('href')).toBe('/stock/BTC-USD');
     expect(spy?.getAttribute('aria-label')).toContain('S&P 500');
 
     act(() => spy!.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    expect(navigations).toEqual(['/stock/SPY']);
+    expect(navigations).toEqual(['/stock/%5EGSPC']);
   });
 
   it('is reachable by keyboard with Space as well as Enter', () => {
@@ -203,7 +205,7 @@ describe('market overview cards', () => {
     const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
     act(() => { spy!.dispatchEvent(space); });
     expect(space.defaultPrevented).toBe(true);
-    expect(navigations).toEqual(['/stock/SPY']);
+    expect(navigations).toEqual(['/stock/%5EGSPC']);
   });
 
   it('holds no nested interactive element inside a card', () => {

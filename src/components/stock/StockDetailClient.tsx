@@ -51,6 +51,8 @@ import type {
   MarketDataApiError,
   MarketOverview,
 } from '@/src/lib/market-data/types';
+import { MarketPanel } from '@/src/components/market/MarketPanel';
+import type { BoardItem } from '@/src/lib/market-overview/board-types';
 import { CompanyProfileCard } from './CompanyProfileCard';
 import {
   buildStockPriceHeaderModel,
@@ -150,6 +152,8 @@ interface StockDetailClientProps {
   keyStatisticsEnabled: boolean;
   analystConsensusEnabled: boolean;
   marketSignal?: MarketSignalResult | null;
+  /** Set for the markets ตลาดวันนี้ shows that keep this page: gold, oil, Bitcoin… */
+  marketItem?: BoardItem | null;
   /** Next scheduled report, from the shared earnings calendar service. */
   earnings?: EarningsSchedule | null;
 }
@@ -244,6 +248,7 @@ export function StockDetailClient({
   analystConsensusEnabled,
   marketSignal = null,
   earnings = null,
+  marketItem = null,
 }: StockDetailClientProps) {
   const router = useRouter();
   const { addToast } = useToast();
@@ -674,10 +679,19 @@ export function StockDetailClient({
         </div>
 
         <div className="bleed-mobile sticky top-16 z-30 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-[var(--page-gutter)] pt-3 backdrop-blur md:static md:border-0 md:bg-transparent md:px-0">
-          <Tabs tabs={tabs} activeTab={tab} onChange={setTab} />
+          <Tabs
+            tabs={tabs}
+            activeTab={tab}
+            onChange={setTab}
+            /* A contract has no company accounts; this tab holds its price signal. */
+            labels={commodityMarket ? { Financials: 'สัญญาณราคา' } : undefined}
+          />
         </div>
 
         <section className="min-h-[360px]">
+          {tab === 'Overview' && marketItem && (
+            <div className="mb-5"><MarketPanel item={marketItem} now={evaluatedAt} /></div>
+          )}
           {tab === 'Overview' && (
             <Overview
               symbol={symbol}

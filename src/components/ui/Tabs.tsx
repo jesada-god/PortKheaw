@@ -5,6 +5,8 @@ import { cn } from "@/src/utils/cn"
 interface TabsProps {
   tabs: string[]
   activeTab: string
+  /** What a tab is called on screen, when that differs from its key. */
+  labels?: Readonly<Record<string, string>>
   onChange: (tab: string) => void
   className?: string
 }
@@ -30,7 +32,7 @@ interface TabsProps {
  * would promise a matching `tabpanel` and roving focus that the call sites do
  * not implement, which reads worse to a screen reader than honest buttons.
  */
-export function Tabs({ tabs, activeTab, onChange, className }: TabsProps) {
+export function Tabs({ tabs, activeTab, labels, onChange, className }: TabsProps) {
   return (
     <div className={cn("min-w-0 border-b border-[var(--hairline)]", className)}>
       <div className="-mb-px flex min-w-0 gap-5 overflow-x-auto scrollbar-hide sm:gap-6">
@@ -49,7 +51,7 @@ export function Tabs({ tabs, activeTab, onChange, className }: TabsProps) {
                   : "border-transparent text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
               )}
             >
-              {tab}
+              {labels?.[tab] ?? tab}
             </button>
           )
         })}

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
 
 const services = vi.hoisted(() => ({
-  loadMarketIndices: vi.fn(),
+  loadHomeMarketBoard: vi.fn(),
   loadIndustryDashboard: vi.fn(),
   loadWatchlistPrices: vi.fn(),
   loadMarketBreadth: vi.fn(),
@@ -23,6 +23,7 @@ vi.mock('@/src/lib/watchlist/repository', () => ({
   },
 }));
 
+vi.mock('@/src/lib/market-overview/board', () => services);
 import { GET } from './route';
 
 function request(section: string) {
@@ -33,7 +34,7 @@ describe('overview section retry route', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     access.guardAuthenticatedMarketRoute.mockResolvedValue({ refusal: null, userId: 'user-1' });
-    services.loadMarketIndices.mockResolvedValue([{ symbol: 'SPY' }]);
+    services.loadHomeMarketBoard.mockResolvedValue({ items: {} });
     services.loadIndustryDashboard.mockResolvedValue({
       industries: [{ slug: 'semiconductors' }],
       breadth: { validCount: 12 },
@@ -63,7 +64,7 @@ describe('overview section retry route', () => {
         },
       },
     });
-    expect(services.loadMarketIndices).not.toHaveBeenCalled();
+    expect(services.loadHomeMarketBoard).not.toHaveBeenCalled();
     expect(services.loadIndustryDashboard).toHaveBeenCalledTimes(1);
   });
 
@@ -80,7 +81,7 @@ describe('overview section retry route', () => {
   });
 
   it('isolates a provider failure behind safe copy', async () => {
-    services.loadMarketIndices.mockRejectedValue(new Error('raw upstream endpoint failed'));
+    services.loadHomeMarketBoard.mockRejectedValue(new Error('raw upstream endpoint failed'));
     const response = await GET(request('market'));
     const body = JSON.stringify(await response.json());
     expect(response.status).toBe(503);
@@ -96,13 +97,13 @@ describe('overview section retry route', () => {
     const response = await GET(request('industries'));
     expect(response.status).toBe(401);
     expect(services.loadIndustryDashboard).not.toHaveBeenCalled();
-    expect(services.loadMarketIndices).not.toHaveBeenCalled();
+    expect(services.loadHomeMarketBoard).not.toHaveBeenCalled();
   });
 
   it('rejects unknown sections without calling a provider', async () => {
     const response = await GET(request('portfolio'));
     expect(response.status).toBe(400);
-    expect(services.loadMarketIndices).not.toHaveBeenCalled();
+    expect(services.loadHomeMarketBoard).not.toHaveBeenCalled();
     expect(services.loadIndustryDashboard).not.toHaveBeenCalled();
   });
 });

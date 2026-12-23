@@ -34,8 +34,6 @@ import { UpcomingSection } from '@/src/components/upcoming/UpcomingSection';
 import type { OnboardingView } from '@/src/lib/onboarding/onboarding';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
 import { statusFromSignedValue } from '@/src/lib/presentation/status';
-import { assetsOutsideMarketStatus } from '@/src/lib/overview/market-assets';
-import { buildMarketSummary } from '@/src/lib/overview/market-summary';
 import { SENSITIVE_VALUE_MASK } from '@/src/lib/privacy';
 import { formatPortfolioMoney, signedMoney, signedPercent } from '@/src/lib/portfolio/presentation';
 import { dayChangeCopy, dayChangeUnavailableCopy } from '@/src/lib/portfolio/day-change-label';
@@ -800,51 +798,6 @@ export function DashboardClient({
     }
   }, [data]);
 
-  const marketSummary = useMemo(() => buildMarketSummary(view.indices), [view.indices]);
-  /*
-   * S&P and NASDAQ first, everything else in the order the catalogue gives.
-   *
-   * The section holds ten assets — the two broad indices, Dow, Russell, three
-   * commodities, rare earths and Bitcoin — and on a handset it is a horizontal
-   * scroller, so whichever two are drawn first are the two most readers will
-   * ever see. Those should be the two the summary line above is about, or the
-   * sentence and the cards under it are describing different things.
-   *
-   * A sort rather than a filter: nothing is taken off the page, it is put in an
-   * order.
-   */
-  const orderedIndices = useMemo(() => {
-    const lead = ['SPY', 'QQQ'];
-    const rank = (symbol: string) => {
-      const index = lead.indexOf(symbol);
-      return index === -1 ? lead.length : index;
-    };
-    return [...view.indices].sort((left, right) => rank(left.symbol) - rank(right.symbol));
-  }, [view.indices]);
-
-  /*
-   * The asset band under the Phase 2 snapshot, with nothing said twice.
-   *
-   * The band above states six markets; three of these rows are the same three
-   * markets through the funds that track them, so the page was printing the
-   * S&P twice — once as 7,631 and once as 761.78 — ten pixels apart. The design
-   * called for the lower band to hold what the upper one does NOT.
-   *
-   * Filtered HERE and not at `MARKET_ASSETS`, because the catalogue is also
-   * what the flag-off page draws: all nine cards, and a summary line that reads
-   * SPY and QQQ off the same array. With `PHASE2_MARKET_SNAPSHOT` off this
-   * value is never used and the section renders exactly as it shipped.
-   *
-   * `assetsOutsideMarketStatus` reads the pairing from the input table rather
-   * than from a list kept here — `SPX` quotes `^GSPC` and covers `SPY`, a
-   * relationship no comparison of symbols would find, and a copy of it in this
-   * file would go stale the next time one of them changes.
-   */
-  const uncoveredIndices = useMemo(
-    () => assetsOutsideMarketStatus(orderedIndices),
-    [orderedIndices],
-  );
-
   /*
    * WHICH SECTIONS EXIST AT ALL, this render.
    *
@@ -872,41 +825,16 @@ export function DashboardClient({
   }), [view.marketEvents, view.upcoming]);
 
   const sectionNodes: Partial<Record<OverviewSectionKey, React.ReactNode>> = {
-    /*
-      ตลาดวันนี้, and the one section that renders two different things.
-
-      With a Phase 2 snapshot it is the six-instrument band, the three-way word
-      and the regime reasons, with the nine assets compact underneath. Without
-      one it is exactly the block that shipped — the summary line and the nine
-      cards — because this key replaced a fixed `<section>` and V1 must not
-      notice that it moved.
-
-      Nothing was removed in either state: gold, silver, crude, rare earths and
-      Bitcoin are on the page both ways.
-    */
     marketToday: (
       <section id="market-overview" className="min-w-0 scroll-mt-24">
         <SectionTitle
           title="ตลาดวันนี้"
           action={<RetryButton section="market" loading={Boolean(retrying.market)} onRetry={retry} />}
         />
-        {/* Without a snapshot the line is built from the index quotes instead. */}
-        {!view.marketToday && marketSummary && (
-          <p
-            className="mb-3 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]"
-            data-testid="overview-market-summary"
-            data-status={marketSummary.level}
-          >
-            {marketSummary.text}
-          </p>
-        )}
         {retrying.market
           ? <MarketTodaySkeleton />
           : (
-            <MarketTodayStrip
-              snapshot={view.marketToday ?? null}
-              assets={view.marketToday ? uncoveredIndices : orderedIndices}
-            />
+            <MarketTodayStrip board={view.marketBoard} />
           )}
       </section>
     ),

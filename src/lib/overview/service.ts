@@ -477,86 +477,6 @@ async function sparkline(symbol: string): Promise<number[]> {
   }
 }
 
-/**
- * The line under a card's name.
- *
- * An index proxy leads with its ticker because the ticker IS what is being
- * quoted and a reader may be looking for "SPY" by name. A commodity contract's
- * exchange code is not something the reader of this card needs or would
- * recognise, so the contract says what it is instead.
- */
-function cardSubtitle(proxy: (typeof MARKET_ASSETS)[number]): string {
-  if (proxy.marketKind === 'commodity') return proxy.proxyLabel;
-  return `${proxy.symbol} · ${proxy.proxyLabel}`;
-}
-
-export async function loadMarketIndices(
-  now = new Date(),
-  force = false,
-): Promise<MarketIndexCard[]> {
-  if (force) {
-    MARKET_ASSETS.forEach((item) => priceCache.invalidate(`overview-price:${item.symbol}`));
-  }
-  const metadata = await getInstrumentMetadata(MARKET_ASSETS.map((item) => item.symbol));
-  const equitySymbols = equityMarketSymbols();
-  const resolved = await getMarketDataGateway()
-    .resolveInstruments(equitySymbols);
-  return mapWithConcurrency(MARKET_ASSETS, 4, async (proxy) => {
-    const contract = proxy.marketKind === 'commodity'
-      ? commodityContract(proxy.symbol)
-      : null;
-    const instrument = {
-      ...metadata.get(proxy.symbol)!,
-      logoUrl: proxy.logoUrl,
-      ...(proxy.marketKind === 'continuous'
-        ? { assetType: 'crypto', exchange: null }
-        : {}),
-      /*
-       * A contract is described by its venue and its own name, not by whatever
-       * `market_instruments` would fall back to for an unknown symbol — which is
-       * the symbol itself, and would have printed "GC-F" as the company name.
-       */
-      ...(contract
-        ? {
-            assetType: 'commodity',
-            exchange: contract.exchange,
-            companyName: `${contract.nameTh} · ${contract.exchange} (${contract.unitTh})`,
-            currency: contract.currency,
-          }
-        : {}),
-    };
-    if (contract) {
-      const loaded = await loadCommodityOverviewPrice(instrument, contract, now);
-      return {
-        ...loaded.display,
-        name: proxy.name,
-        proxyLabel: proxy.proxyLabel,
-        subtitle: cardSubtitle(proxy),
-      };
-    }
-    if (proxy.marketKind === 'continuous') {
-      const loaded = await loadContinuousOverviewPrice(instrument, now);
-      return {
-        ...loaded.display,
-        name: proxy.name,
-        proxyLabel: proxy.proxyLabel,
-        subtitle: cardSubtitle(proxy),
-      };
-    }
-    const [loaded, points] = await Promise.all([
-      loadOverviewPrice(instrument, now, resolved.get(proxy.symbol)),
-      sparkline(proxy.symbol),
-    ]);
-    return {
-      ...loaded.display,
-      sparkline: points,
-      name: proxy.name,
-      proxyLabel: proxy.proxyLabel,
-      subtitle: cardSubtitle(proxy),
-    };
-  });
-}
-
 export async function loadWatchlistPrices(
   symbols: readonly string[],
   now = new Date(),
@@ -905,7 +825,7 @@ export async function loadIndustryChart(
 
 export function buildServiceStatus(input: {
   checkedAt: string;
-  indices: MarketIndexCard[];
+  market: readonly { status: OverviewPrice['status'] }[];
   watchlist: OverviewPrice[];
   industryCandidateCount: number;
   industries: number;
@@ -913,7 +833,7 @@ export function buildServiceStatus(input: {
   industryRefreshing?: boolean;
 }): ServiceStatus {
   const affected: ServiceStatus['affected'] = [];
-  if (input.indices.some((item) => item.status === 'unavailable')) {
+  if (input.market.some((item) => item.status === 'unavailable')) {
     affected.push({ section: 'market', label: 'ภาพรวมตลาดบางรายการ' });
   }
   if (input.watchlist.some((item) => item.status === 'unavailable')) {
@@ -929,10 +849,10 @@ export function buildServiceStatus(input: {
   if (!input.breadthAvailable) {
     affected.push({ section: 'breadth', label: 'ภาพรวมแรงซื้อแรงขาย' });
   }
-  const marketUnavailable = input.indices.every((item) => item.status === 'unavailable');
+  const marketUnavailable = input.market.every((item) => item.status === 'unavailable');
   const level = marketUnavailable ? 'connecting'
     : affected.length ? 'partial'
-      : input.indices.some((item) => item.status === 'delayed' || item.status === 'saved')
+      : input.market.some((item) => item.status === 'delayed' || item.status === 'saved')
         ? 'delayed' : 'ready';
   const label = level === 'ready' ? 'ข้อมูลตลาดพร้อมใช้งาน'
     : level === 'delayed' ? 'ข้อมูลบางส่วนล่าช้า'

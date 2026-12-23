@@ -22,6 +22,7 @@ import { SharedRequestCache } from '@/src/lib/shared-request-cache';
 import { captureServerError } from '@/src/lib/monitoring/report';
 import { selectExtendedHoursQuote, type ExtendedHoursQuoteData } from '../../extended-hours';
 import type { ProviderResult, Quote } from '../../types';
+import type { MarketChart } from '@/src/lib/market-overview/board-build';
 import type { CandleInterval, CandleRequest, NormalizedCandleResult, NormalizedMarketDataProvider } from '../../candles/contracts';
 
 const BASE_URL = 'https://query1.finance.yahoo.com/v8/finance/chart';
@@ -66,6 +67,8 @@ const chartSchema = z.object({
         regularMarketDayHigh: z.number().finite().nonnegative().optional(),
         regularMarketDayLow: z.number().finite().nonnegative().optional(),
         regularMarketVolume: z.number().finite().nonnegative().optional(),
+        fiftyTwoWeekHigh: z.number().finite().nonnegative().optional(),
+        fiftyTwoWeekLow: z.number().finite().nonnegative().optional(),
         previousClose: z.number().finite().positive().optional(),
         chartPreviousClose: z.number().finite().positive().optional(),
         // Provider-declared session boundaries. These are what make an
@@ -222,6 +225,36 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
     if (!result || parsed.chart.error) return null;
     const canonical = result.meta.symbol?.trim().toUpperCase();
     return canonical && canonical !== requested.trim().toUpperCase() ? null : result;
+  }
+
+  /**
+   * One chart, as sent: the current price, the day and year ranges and every
+   * row, holes included. The market board does its own reading of these; see
+   * `src/lib/market-overview/board-build.ts`.
+   */
+  async getMarketChart(
+    providerSymbol: string,
+    params: { interval: '5m' | '60m' | '1d'; range: string },
+  ): Promise<MarketChart> {
+    const result = await this.chart(`board-${params.interval}`, providerSymbol, providerSymbol, {
+      ...params, includePrePost: 'false',
+    });
+    if (!result) throw new MarketDataError('not-found', `No Yahoo chart was returned for ${providerSymbol}`);
+    const { meta } = result;
+    const closes = result.indicators.quote[0]?.close ?? [];
+    return {
+      price: positiveNumber(meta.regularMarketPrice),
+      time: meta.regularMarketTime ?? null,
+      previousClose: positiveNumber(meta.previousClose),
+      shortName: meta.shortName ?? null,
+      timeZone: meta.exchangeTimezoneName ?? 'UTC',
+      dayHigh: positiveNumber(meta.regularMarketDayHigh),
+      dayLow: positiveNumber(meta.regularMarketDayLow),
+      yearHigh: positiveNumber(meta.fiftyTwoWeekHigh),
+      yearLow: positiveNumber(meta.fiftyTwoWeekLow),
+      regular: meta.currentTradingPeriod?.regular ?? null,
+      rows: result.timestamp.map((time, index) => ({ time, close: positiveNumber(closes[index]) })),
+    };
   }
 
   /**

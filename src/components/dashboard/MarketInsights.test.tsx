@@ -125,7 +125,7 @@ function dashboardData(
       portfolios: [],
     },
     usdThbRate: null,
-    indices: [marketCard('SPY', 'S&P 500'), marketCard('BTC-USD', 'Bitcoin')],
+    marketBoard: null,
     industries: [],
     watchlist: [],
     breadth: null,

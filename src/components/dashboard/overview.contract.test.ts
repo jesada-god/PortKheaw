@@ -41,12 +41,10 @@ describe('Overview dashboard contracts', () => {
     expect(dashboard).not.toContain('provider error');
   });
 
-  it('draws the market as one scroll-contained strip', () => {
-    const strip = read('src/components/dashboard/MarketTodaySection.tsx');
-    const css = read('src/themes/foundation.css');
-    expect(strip).toContain('home-strip');
-    const rule = css.slice(css.indexOf('.home-strip {'));
-    expect(rule.slice(0, rule.indexOf('}'))).toContain('overflow-x: auto');
+  it('shows every market without a sideways scroll', () => {
+    const section = read('src/components/dashboard/MarketTodaySection.tsx');
+    expect(section).not.toContain('home-strip');
+    expect(section).not.toContain('overflow-x');
   });
 
   it('keeps the compact service status readable without truncating its Thai label', () => {

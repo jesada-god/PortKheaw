@@ -11,6 +11,9 @@ import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-s
 import { marketDataGatewayConfigured } from '@/src/lib/market-data/gateway/service';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
+import { MarketInstrumentPage } from '@/src/components/market/MarketInstrumentPage';
+import { loadBoardItem } from '@/src/lib/market-overview/board';
+import { boardInstrument } from '@/src/lib/market-overview/board-catalog';
 import { commodityMarketAsset } from '@/src/lib/overview/market-assets';
 import { resolveAssetPresentationPolicy } from '@/src/lib/stock-detail/profile-presentation';
 import {
@@ -42,6 +45,9 @@ export default async function StockDetailPage({
   const parsed = symbolSchema.safeParse(rawSymbol);
   if (!parsed.success) notFound();
   const symbol = parsed.data;
+  const market = boardInstrument(symbol);
+  // An index, a yield or a currency: no company, no watchlist row, no options.
+  if (market?.ownPage) return <MarketInstrumentPage instrument={market} />;
   const entitlement = await resolvePageEntitlement();
 
   /*
@@ -67,6 +73,7 @@ export default async function StockDetailPage({
     signalResult,
     instrumentMetadataResult,
     earningsResult,
+    marketItemResult,
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
@@ -80,6 +87,7 @@ export default async function StockDetailPage({
      * unavailable state, which the summary card renders as no row at all.
      */
     loadEarningsSchedule(symbol),
+    market ? loadBoardItem(market) : null,
   ]);
 
   if (marketResult.status === 'rejected') {
@@ -125,6 +133,7 @@ export default async function StockDetailPage({
       keyStatisticsEnabled={keyStatisticsEnabled()}
       analystConsensusEnabled={analystConsensusEnabled()}
       marketSignal={signalResult.status === 'fulfilled' ? signalResult.value : null}
+      marketItem={marketItemResult.status === 'fulfilled' ? marketItemResult.value : null}
       earnings={earningsResult.status === 'fulfilled' ? earningsResult.value : null}
     />
   );

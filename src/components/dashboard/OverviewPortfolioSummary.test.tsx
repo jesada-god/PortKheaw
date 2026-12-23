@@ -102,7 +102,7 @@ function data(
       ...extra,
     },
     usdThbRate: null,
-    indices: [],
+    marketBoard: null,
     industries: [],
     watchlist: [],
     breadth: null,

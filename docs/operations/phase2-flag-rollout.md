@@ -39,7 +39,7 @@ arrays in `section-order.ts`.
 
 | Flag | What turning it on does | Spends | Flag prerequisite | Signed in? | Migration needed |
 |---|---|---|---|---|---|
-| `PHASE2_MARKET_SNAPSHOT` | Adds the market strip, the status word and its reasons to ตลาดวันนี้ | **Yes — the only one that spends.** Six provider quotes, behind a 60-second shared cache and a last-good snapshot, so a burst of readers costs one round rather than one each | **None** — `marketToday` is in both order arrays | No | None |
+| `PHASE2_MARKET_SNAPSHOT` | Writes the headline sentence above the market cards in ตลาดวันนี้ | No. The sentence is read off cards that are loaded either way | **None** — `marketToday` is in both order arrays | No | None |
 | `PHASE2_WHAT_CHANGED` | Shows the renamed change feed | No. Renames items the watchlist detectors already produce — a mapping with a dedupe, no request, no clock, no history read | **None** — `whatChanged` is in both order arrays | **Yes** — built from the reader's own watchlist | None |
 | `PHASE2_EVENTS` | **Nothing, in any combination.** It still builds the merged list; no order array walks the `events` key any more | No, and it buys nothing either | **Unreachable.** `events` is in neither order array — the Overview draws the month grid (`marketEvents`) in that slot. See below | No | None |
 | `MARKET_EVENTS_CARD` | Draws the ปฏิทินเศรษฐกิจ month grid on the Overview, and makes `/market-events` exist at all — the route `notFound()`s while it is off | No. The calendar is a static JSON import; the route adds one portfolio row read, to count holdings | **None** — `marketEvents` is in both order arrays | No | None |

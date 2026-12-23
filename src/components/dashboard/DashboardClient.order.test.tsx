@@ -18,6 +18,7 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { testBoard } from '@/src/test/market-board';
 import type { MarketIndexCard, OverviewDashboardData } from '@/src/lib/overview/types';
 import type { OverviewSectionKey } from '@/src/lib/overview/section-order';
 import { buildMarketEventsCardView } from '@/src/lib/market-events/card-view';
@@ -143,7 +144,7 @@ function dashboardData(toggles: Toggles): OverviewDashboardData {
       portfolios: [],
     },
     usdThbRate: null,
-    indices: [marketCard('SPY', 'S&P 500')],
+    marketBoard: testBoard(),
     industries: [],
     watchlist: toggles.whatChanged ? [MOVER] : [],
     watchlistPreview: null,
