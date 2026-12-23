@@ -203,7 +203,9 @@ describe('Stock price header — current market session integrity', () => {
 
   it('F: a connected socket on a weekend does not imply an open market', () => {
     renderChain({ now: SUNDAY, connectionState: 'awaiting-data' });
-    expect(container.textContent).toContain('เชื่อมต่อแล้ว · รอข้อมูลสด');
+    // Since 6fca50c a closed market shows no live-connection pill at all:
+    // there are no ticks to wait for, so "waiting for live data" would mislead.
+    expect(container.textContent).not.toContain('เชื่อมต่อแล้ว · รอข้อมูลสด');
     expect(sessionLabel()).toContain('ปิดตลาด');
   });
 

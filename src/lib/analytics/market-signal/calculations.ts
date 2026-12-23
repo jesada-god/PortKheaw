@@ -212,7 +212,10 @@ function factorReasons(
     impact: round(Math.abs(factor.score) * weight / Math.max(factors.length, 1), 2),
   }))).filter((reason) => reason.impact > 0);
   return [...directional, ...supplemental]
-    .sort((left, right) => right.impact - left.impact || left.id.localeCompare(right.id))
+    // Ties break by code point, not `localeCompare`: collation varies with the
+    // runtime's ICU data, and "ema-structure" vs "ema200-slope" sorted
+    // differently on two Node builds, reordering the card between machines.
+    .sort((left, right) => right.impact - left.impact || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
     .slice(0, 12);
 }
 
