@@ -1,5 +1,6 @@
 import type {Metadata, Viewport} from 'next';
 import { headers } from 'next/headers';
+import { IBM_Plex_Sans_Thai } from 'next/font/google';
 import './globals.css';
 import MainLayout from '@/src/components/layout/MainLayout';
 import { Toaster } from '@/src/components/ui/Toast';
@@ -11,6 +12,30 @@ import { EntitlementProvider } from '@/src/components/subscription/EntitlementPr
 import { AdminPreviewBanner } from '@/src/components/subscription/AdminPreviewBanner';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
 import { ReleaseAnnouncementGate } from '@/src/components/release-notes/ReleaseAnnouncementGate';
+
+/*
+ * The product's one typeface, for Thai and Latin alike.
+ *
+ * Before this the app used the system stack, so Thai was set in Leelawadee UI on
+ * Windows, Thonburi on Apple and Noto Sans Thai on Android — three different
+ * products depending on the device. IBM Plex Sans Thai is loopless (reads as a
+ * modern data tool rather than as a textbook), ships matching Latin glyphs, and
+ * `next/font` self-hosts it from this origin at build time, so the
+ * `font-src 'self'` CSP stays exactly as it is and no request leaves the site.
+ *
+ * Four weights, because those are the four the app uses (semibold 307 times,
+ * bold 191, medium 172, normal for body). The handful of `font-black` /
+ * `extrabold` figures resolve to 700 — the nearest real weight, never a
+ * synthetic bold. `swap` keeps text visible while the font loads, and the
+ * system stack after it in globals.css is the fallback metric-adjusted by
+ * next/font, so the swap does not shift the layout.
+ */
+const plexSansThai = IBM_Plex_Sans_Thai({
+  subsets: ['thai', 'latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  variable: '--font-brand',
+});
 
 export const metadata: Metadata = {
   applicationName: appConfig.name,
@@ -121,7 +146,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrap(premiumThemesAllowed) }} />
       </head>
-      <body className="bg-[var(--bg)] text-[var(--text)] antialiased selection:bg-[var(--accent-soft)]">
+      <body className={`${plexSansThai.variable} bg-[var(--bg)] text-[var(--text)] antialiased selection:bg-[var(--accent-soft)]`}>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: ZOD_JITLESS_BOOTSTRAP }} />
         <ThemeProvider premiumThemesAllowed={premiumThemesAllowed}>
           <EntitlementProvider
