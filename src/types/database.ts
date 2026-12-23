@@ -159,11 +159,16 @@ export interface Database {
           onboarding_chosen_at: string | null;
           onboarding_dismissed_at: string | null;
           onboarding_hint_done_at: string | null;
+          /** Eye button, per account. Optional until 202612240002 is applied everywhere. */
+          hide_balances?: boolean | null;
+          hide_balances_updated_at?: string | null;
           created_at: string;
           updated_at: string;
         };
         Insert: {
           user_id: string;
+          hide_balances?: boolean | null;
+          hide_balances_updated_at?: string | null;
           base_currency?: Currency;
           language?: AppLanguage;
           price_alerts_enabled?: boolean;
@@ -187,6 +192,8 @@ export interface Database {
           updated_at?: string;
         };
         Update: {
+          hide_balances?: boolean | null;
+          hide_balances_updated_at?: string | null;
           base_currency?: Currency;
           language?: AppLanguage;
           price_alerts_enabled?: boolean;

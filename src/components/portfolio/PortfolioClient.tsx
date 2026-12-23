@@ -4,8 +4,26 @@ import { useCallback, useEffect, useMemo, useState, useTransition, type FormEven
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle, ArrowDownCircle, ArrowLeft, ArrowUpCircle, CandlestickChart, Eraser, Eye, EyeOff, FileUp,
-  History, Layers, LoaderCircle, Lock, MoreHorizontal, PencilLine, Plus, RefreshCw, Repeat2, Target,
+  AlertTriangle,
+  ArrowDownCircle,
+  ArrowLeft,
+  ArrowUpCircle,
+  CandlestickChart,
+  Eraser,
+  Eye,
+  EyeOff,
+  FileUp,
+  History,
+  Layers,
+  LoaderCircle,
+  Lock,
+  MoreHorizontal,
+  PencilLine,
+  Plus,
+  RefreshCw,
+  Repeat2,
+  Split,
+  Target,
   Trash2,
 } from 'lucide-react';
 import {
@@ -1314,6 +1332,7 @@ export function PortfolioClient({
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <ActionChoice icon={<ArrowDownCircle size={20} />} title="เติมเงินจำลอง" detail="เพิ่มเงินสดเข้าพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('deposit', '', '', viewedPortfolioId); }} />
           <ActionChoice icon={<ArrowUpCircle size={20} />} title="ถอนเงินจำลอง" detail="ลดเงินสดออกจากพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('withdrawal', '', '', viewedPortfolioId); }} />
+          <ActionChoice icon={<Split size={20} />} title="แตกหุ้น / รวมหุ้น" detail="ปรับจำนวนหุ้นตามประกาศของบริษัท ต้นทุนรวมเท่าเดิม" onClick={() => { setAddAssetSheetOpen(false); openCreate('split', '', '', viewedPortfolioId); }} />
           <ActionChoice icon={<FileUp size={20} />} title="นำเข้าจากไฟล์ CSV" detail="เพิ่มรายการซื้อขายและเงินเข้าออกทีละหลายรายการ" testId="add-choice-csv" disabled={activePortfolios.length === 0} onClick={() => { setAddAssetSheetOpen(false); if (requestPortfolioWrite()) setCsvImportKey(crypto.randomUUID()); }} />
           <ActionChoice icon={<Repeat2 size={20} />} title="โอนระหว่างพอร์ต" detail="ย้ายเงินด้วยรายการคู่ใน Ledger" disabled={activePortfolios.length < 2} onClick={() => { setAddAssetSheetOpen(false); requestManager('transfer'); }} />
         </div>

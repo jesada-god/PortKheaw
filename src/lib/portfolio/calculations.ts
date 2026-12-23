@@ -334,6 +334,31 @@ export function calculatePortfolio(
       return;
     }
 
+    /*
+     * แตกหุ้น / รวมหุ้น. Every share held at this moment becomes after/before
+     * shares; cost basis, cash and gains do not move, so the average cost per
+     * share falls (or rises) by the same factor. Each lot scales with it, so a
+     * later sale still takes its cost proportionally from the right lots.
+     * A split of nothing is a no-op here (the database refuses to store one;
+     * the value history adds future splits to past days on purpose).
+     */
+    if (transaction.type === 'split') {
+      if (!transaction.symbol) throw new Error('Split requires a symbol');
+      const state = states.get(transaction.symbol);
+      if (!state || state.quantity === 0n) return;
+      const after = decimal(transaction.quantity);
+      const before = decimal(transaction.price);
+      if (after <= 0n || before <= 0n) throw new Error('Split ratio must be positive');
+      const scale = (value: Fixed) => proportional(value, after, before);
+      for (const lot of state.lots) {
+        lot.originalQuantity = scale(lot.originalQuantity);
+        lot.remainingQuantity = scale(lot.remainingQuantity);
+      }
+      state.quantity = state.lots.reduce((sum, lot) => sum + lot.remainingQuantity, 0n);
+      state.transactions.push(transaction);
+      return;
+    }
+
     const event = stockEvent(transaction);
     if (!event) return;
     const state = states.get(event.symbol) ?? { quantity: 0n, costBasis: 0n, realizedGain: 0n, lots: [], transactions: [] };

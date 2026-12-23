@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "smoke:prod": "node scripts/smoke-production.mjs",
+    "e2e:signed-in": "node scripts/e2e-signed-in.mjs",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

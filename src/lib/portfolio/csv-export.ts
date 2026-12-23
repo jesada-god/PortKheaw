@@ -29,6 +29,7 @@ const TYPE_WORD: Record<PortfolioTransaction['type'], string> = {
   exercise: 'exercise',
   assignment: 'assignment',
   expired: 'expired',
+  split: 'split',
 };
 
 export const CSV_EXPORT_HEADER = [

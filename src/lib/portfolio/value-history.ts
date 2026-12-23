@@ -84,7 +84,13 @@ export function buildValueHistory({
     let value: number | null = 0;
     let invested = 0;
     for (const ledger of ledgers) {
-      const upTo = ledger.filter((transaction) => dayOf(transaction) <= date);
+      /*
+       * Daily closes from the price providers are split-ADJUSTED: NVDA's close
+       * before its 10-for-1 already reads as a tenth. So a past day is counted
+       * in today's share terms — the ledger up to that day, plus every split
+       * that came after it — or the line would show a fall the holder never had.
+       */
+      const upTo = ledger.filter((transaction) => dayOf(transaction) <= date || transaction.type === 'split');
       if (upTo.length === 0) continue;
       try {
         const summary = calculatePortfolio(upTo, prices, {}, date);

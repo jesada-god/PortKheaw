@@ -69,3 +69,17 @@ describe('มูลค่าพอร์ตย้อนหลัง with open co
     expect(history.optionsAtCost).toBe(true);
   });
 });
+
+describe('มูลค่าพอร์ตย้อนหลัง across a split', () => {
+  it('reads split-adjusted closes in post-split shares, so the split is not a fall', () => {
+    const split = [
+      tx('deposit', '2026-03-02', { amount: '1000' }),
+      tx('acquisition', '2026-03-02', { symbol: 'NVDA', quantity: '1', price: '1000', fee: '0' }),
+      tx('split', '2026-03-04', { symbol: 'NVDA', quantity: '10', price: '1' }),
+    ];
+    // Adjusted series: the pre-split close already reads as a tenth.
+    const nvda = [{ date: '2026-03-03', close: 100 }, { date: '2026-03-04', close: 101 }];
+    const { points } = buildValueHistory({ ledgers: [split], closes: { NVDA: nvda }, dates: ['2026-03-03', '2026-03-04'] });
+    expect(points.map((point) => point.value)).toEqual([1000, 1010]);
+  });
+});
