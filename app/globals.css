@@ -28,6 +28,24 @@
 @import "../src/themes/foundation.css";
 
 @theme inline {
+  /*
+   * `font-mono` is how this app has always marked a NUMBER — about 130 prices,
+   * percentages and strikes carry it — never code. A true monospace was the
+   * only way to get columns that line up before the app had a typeface of its
+   * own, and it made every figure look like a terminal readout ("341 . 54"),
+   * the opposite of the product around it. IBM Plex Sans Thai has real tabular
+   * figures, so the class now means "the brand face, tabular" — columns still
+   * line up digit for digit (see `.font-mono` below), and the numbers finally
+   * belong to the same typography as the words beside them.
+   */
+  --font-mono: var(--font-brand, ui-monospace), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /*
+   * `font-sans` must name the brand face too. `MainLayout` wraps every page in
+   * `font-sans`, and with Tailwind's default stack there that one class reset
+   * the whole app back to the system font one element below `<body>` — the
+   * font files downloaded and were never used (Chrome drew Leelawadee UI).
+   */
+  --font-sans: var(--font-brand, ui-sans-serif), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --color-primary: var(--accent);
   --color-primary-dark: var(--accent-active);
   --color-primary-light: var(--accent-hover);
@@ -388,6 +406,12 @@
 
 /* Utilities for tabular numbers */
 .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* The other half of the `--font-mono` remap: whatever was set mono for its
+   aligned digits keeps them aligned in the proportional brand face. */
+.font-mono {
   font-variant-numeric: tabular-nums;
 }
 
