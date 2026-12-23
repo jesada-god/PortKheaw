@@ -703,7 +703,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
  * dock can change height in one place.
  * ========================================================================== */
 :root {
-  --dock-height: 64px;
+  --dock-height: 70px;
   /* The gap the capsule floats above the viewport edge, pushed clear of the
      home indicator on a notched handset. */
   --dock-inset: max(12px, env(safe-area-inset-bottom));
@@ -718,18 +718,13 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   --simulator-cta-clearance: calc(var(--simulator-cta-height) + 28px);
 }
 
-@media (min-width: 1024px) {
-  :root { --dock-height: 70px; }
-}
-
 /* ==========================================================================
  * Floating dock
  *
- * Written as CSS rather than utilities for three reasons: the label's fluid
- * size needs `clamp()`, the tooltip must be gated behind a compound
- * `(hover: hover) and (pointer: fine)` query so a tap can never leave it stuck
- * open, and the compat layer further up this file rewrites Tailwind's slate and
- * `text-[10px]` classes — none of which this component wants applied to it.
+ * A pill-shaped bar whose highlight is moved by a spring in dock-motion.ts. The
+ * component writes the highlight's transform and opacity, and `--p` (0–1, how
+ * much of the highlight is over an item) on every frame, so nothing here may
+ * put a transition on them.
  * ========================================================================== */
 .dock {
   position: fixed;
@@ -738,163 +733,88 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   left: 50%;
   transform: translateX(-50%);
   box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  width: calc(100% - 24px);
-  max-width: 430px;
+  width: min(420px, calc(100% - 32px));
   height: var(--dock-height);
-  padding-inline: 6px;
-  border-radius: 20px;
+  padding-inline: 8px;
+  border-radius: calc(var(--dock-height) / 2);
   /* Solid: content scrolling underneath must never show through the menu. */
   background: var(--surface-elevated);
-  /*
-   * `pan-y`, not `none`: a vertical swipe that starts on the capsule still
-   * scrolls the page, and the browser taking the gesture over is what delivers
-   * the `pointercancel` the dock reads as "this was a scroll, drop the
-   * selection". Horizontal movement is left unclaimed so a drag across the icons
-   * is never stolen mid-gesture. `pinch-zoom` is kept deliberately — zoom is an
-   * accessibility affordance and nothing here removes it.
-   */
-  touch-action: pan-y pinch-zoom;
-  /* A hold is a menu gesture, so it must not raise iOS's selection callout or
-     leave the capsule's labels highlighted behind it. */
+  box-shadow: var(--dock-shadow);
+  /* The bar owns every one-finger movement, so a drag that wanders is not taken
+     away as a scroll. Pinch stays: zoom is an accessibility affordance. */
+  touch-action: pinch-zoom;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* From lg the capsule is only as wide as its five destinations. */
-@media (min-width: 1024px) {
-  .dock {
-    width: auto;
-    max-width: none;
-    padding-inline: 8px;
-  }
+/* One slot wide, so a translateX percentage is a slot number. */
+.dock__pill {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 8px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.dock__pill::before {
+  content: "";
+  display: block;
+  width: calc(100% - 4px);
+  max-width: 72px;
+  height: 100%;
+  margin-inline: auto;
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--accent) 17%, transparent);
 }
 
 .dock__list {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 3px;
-  width: 100%;
-  min-width: 0;
+  height: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-@media (min-width: 1024px) {
-  .dock__list { width: auto; gap: 4px; }
-}
-
-/*
- * Five equal shares, and the current destination is not one of them.
- *
- * The dock used to let the active slot take everything left over so its name
- * could be read in full. That made the selected item a wide labelled pill beside
- * four bare icons, and — worse — moved every icon sideways on each navigation.
- * Equal shares mean the row is the same geometry on all five routes, so the only
- * thing that changes when the reader arrives somewhere is colour.
- *
- * At the narrowest supported width this is still a comfortable target: a 320px
- * viewport gives a 296px capsule, less 12px of padding and 12px of gaps, so each
- * slot is ~54px and `.dock__item` holds its own 44px minimum inside that.
- *
- * From lg every slot is a fixed 60px: a magnified icon grows inside its slot and
- * never pushes its neighbours around.
- */
 .dock__slot {
   display: flex;
   flex: 1 1 0;
   min-width: 0;
 }
 
-@media (min-width: 1024px) {
-  .dock__slot { flex: 0 0 60px; }
-}
-
 .dock__item {
-  position: relative;
+  --p: 0;
+  --dock-rest: var(--text-muted);
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 0;
-  height: calc(var(--dock-height) - 8px);
-  min-height: 44px;
-  border-radius: 14px;
-  color: var(--text-muted);
+  border-radius: 28px;
+  color: color-mix(in oklab, var(--accent) calc(var(--p) * 100%), var(--dock-rest));
   text-decoration: none;
-  transition: color 180ms ease;
-  /* Matches the capsule, overriding the `manipulation` every anchor gets in
-     `@layer base` — this rule is unlayered, so it wins without `!important`. */
-  touch-action: pan-y pinch-zoom;
-  /* A mouse drag across the dock must not start a native link drag. */
+  /* Overrides the `manipulation` every anchor gets in `@layer base`. */
+  touch-action: pinch-zoom;
   -webkit-user-drag: none;
 }
 
-@media (min-width: 1024px) {
-  .dock__item { height: calc(var(--dock-height) - 8px); }
-}
+/* What the server renders, before the component writes `--p` itself. */
+.dock__item[aria-current="page"] { --p: 1; }
+.dock__item:focus-visible { outline-offset: -6px; }
 
 @media (hover: hover) and (pointer: fine) {
-  .dock__item:hover { color: var(--text); }
+  .dock__item:hover { --dock-rest: var(--text); }
 }
 
-.dock__item[aria-current="page"] { color: var(--accent); }
-
-.dock__bubble {
-  position: relative;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9999px;
-  /* Background and ring only — never a size or a transform. Whatever marks the
-     current destination has to leave the row's geometry exactly as it found it. */
-  transition: background-color 200ms ease, box-shadow 200ms ease;
-}
-
-.dock__bubble > svg {
-  width: 20px;
-  height: 20px;
-}
-
-/*
- * From lg the icon rests at 48px and the pointer lifts it to 60px. Both numbers
- * live in FloatingDock.tsx as well, because the magnification writes them as
- * inline sizes; this rule is what the server renders and what a magnified item
- * springs back to, so the two must agree.
- */
-@media (min-width: 1024px) {
-  .dock__bubble { width: 48px; height: 48px; }
-  /* Proportional, so the glyph grows with the bubble without a second animation
-     to keep in step with the first. */
-  .dock__bubble > svg { width: 42%; height: 42%; }
-}
-
-/* The current destination: a tinted disc and a hairline ring inside the bubble's
-   existing box. `inset` so the ring costs no layout, and no `transform`, so the
-   icon under it stays the same size as the other four. */
-.dock__item[aria-current="page"] .dock__bubble {
-  background: transparent;
-  box-shadow: inset 0 0 0 0 transparent;
-}
-
-/*
- * The icon a press-and-drag is currently over. Stronger than the current-page
- * treatment on purpose — during a gesture it has to be obvious which of the two
- * marks is following the finger.
- */
-.dock__slot[data-pressed="true"] .dock__item { color: var(--accent); }
-
-.dock__slot[data-pressed="true"] .dock__bubble {
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 62%, transparent);
+.dock__item > svg {
+  width: 22px;
+  height: 22px;
+  margin-block: 3px;
+  transform: scale(calc(1 + var(--p) * 0.1));
 }
 
 .dock__label {
@@ -906,84 +826,6 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   font-weight: 600;
   line-height: 1.5;
   white-space: nowrap;
-}
-
-/* From lg the icons magnify and carry a hover tooltip instead. */
-@media (min-width: 1024px) {
-  .dock__label { display: none; }
-}
-
-.dock__tip {
-  position: absolute;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  display: none;
-  transform: translateX(-50%) translateY(4px);
-  white-space: nowrap;
-  border: 1px solid var(--dock-border);
-  border-radius: 9999px;
-  background: var(--dock-bg);
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text);
-  box-shadow: var(--dock-shadow);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 150ms ease, transform 150ms ease;
-}
-
-/*
- * Only ever rendered where a cursor exists. A touch device keeps `:hover` on the
- * last-tapped element until something else is tapped, which is exactly how a
- * tooltip ends up stranded over a phone's navigation.
- */
-@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
-  .dock__tip { display: block; }
-
-  .dock__item:hover .dock__tip,
-  .dock__item:focus-visible .dock__tip {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
-
-  /* A mouse drag keeps `:hover` on whatever it started over, so without this the
-     capsule would show the drag's tooltip and a stale hover one side by side. */
-  .dock[data-pressing="true"] .dock__tip { opacity: 0; }
-}
-
-/*
- * The press-and-drag tooltip: one element for the capsule, named for whichever
- * icon the gesture is over.
- *
- * Its `left` is written by the component, already clamped so both ends stay
- * inside the capsule — and the capsule is centred and inset from the viewport,
- * so a tooltip that fits it cannot reach the screen edge. `bottom: 100% + 10px`
- * puts it clear above the dock rather than over any icon, and it takes no
- * pointer events, so it can never intercept the release that chooses a
- * destination. It is only in the DOM while a gesture runs, which is what makes
- * it disappear the instant one ends or is cancelled.
- */
-.dock__drag-tip {
-  position: absolute;
-  z-index: 1;
-  bottom: calc(100% + 10px);
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(60vw, 240px);
-  overflow: hidden;
-  border: 1px solid var(--dock-border);
-  border-radius: 9999px;
-  background: var(--dock-bg);
-  padding: 4px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--text);
-  box-shadow: var(--dock-shadow);
-  pointer-events: none;
 }
 
 /* ==========================================================================
