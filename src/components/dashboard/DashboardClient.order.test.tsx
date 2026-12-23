@@ -227,7 +227,7 @@ const MARKERS: Record<OverviewSectionKey, string> = {
   portfolio: '[data-testid="overview-portfolio-line"], [data-section="overview-portfolio-line"]',
   watchlist: '[data-testid="overview-watchlist"]',
   whatChanged: '[data-testid="overview-changes"]',
-  marketEvents: '[data-testid="market-events-card"]',
+  marketEvents: '[data-testid="next-events-card"]',
   events: '[data-testid="overview-events"]',
   upcoming: '[data-testid="upcoming-section"]',
   news: '[data-testid="overview-news"]',

@@ -239,14 +239,14 @@ describe('watchlist after-hours direction colors', () => {
     const expectedClasses = {
       GAIN: 'text-[var(--positive)]',
       LOSS: 'text-[var(--negative)]',
-      FLAT: 'text-[var(--text-muted)]',
+      FLAT: 'text-[var(--flat)]',
     } as const;
 
     for (const [symbol, expectedClass] of Object.entries(expectedClasses)) {
       const value = container.querySelector(`[data-testid="watchlist-extended-change-${symbol}"]`);
       expect(value?.className).toContain(expectedClass);
-      expect(value?.parentElement?.className).toContain('text-[var(--text-secondary)]');
-      expect(value?.parentElement?.textContent).toContain('หลังตลาด 101.00');
+      expect(value?.parentElement?.className).toContain('text-[var(--text-muted)]');
+      expect(value?.parentElement?.textContent).toContain('หลังปิด 101.00');
     }
   });
 });

@@ -703,7 +703,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
  * dock can change height in one place.
  * ========================================================================== */
 :root {
-  --dock-height: 62px;
+  --dock-height: 64px;
   /* The gap the capsule floats above the viewport edge, pushed clear of the
      home indicator on a notched handset. */
   --dock-inset: max(12px, env(safe-area-inset-bottom));
@@ -744,12 +744,9 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   max-width: 430px;
   height: var(--dock-height);
   padding-inline: 6px;
-  border: 1px solid var(--dock-border);
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--dock-bg) 86%, transparent);
-  box-shadow: var(--dock-shadow);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  backdrop-filter: blur(20px) saturate(140%);
+  border-radius: 20px;
+  /* Solid: content scrolling underneath must never show through the menu. */
+  background: var(--surface-elevated);
   /*
    * `pan-y`, not `none`: a vertical swipe that starts on the capsule still
    * scrolls the page, and the browser taking the gesture over is what delivers
@@ -825,9 +822,9 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   align-items: center;
   justify-content: center;
   gap: 0;
-  height: calc(var(--dock-height) - 12px);
+  height: calc(var(--dock-height) - 8px);
   min-height: 44px;
-  border-radius: 9999px;
+  border-radius: 14px;
   color: var(--text-muted);
   text-decoration: none;
   transition: color 180ms ease;
@@ -848,38 +845,14 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
 
 .dock__item[aria-current="page"] { color: var(--accent); }
 
-/*
- * The active marker: a soft radial bloom of the brand accent, painted in its own
- * absolutely positioned layer so switching pages cannot move anything. Two stops
- * rather than one — a single stop gives a hard-edged disc; this fades out well
- * before the capsule wall.
- */
-.dock__glow {
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background:
-    radial-gradient(
-      circle at 50% 45%,
-      color-mix(in srgb, var(--accent) 32%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 11%, transparent) 46%,
-      transparent 72%
-    );
-  opacity: 0;
-  transition: opacity 220ms ease;
-  pointer-events: none;
-}
-
-.dock__item[aria-current="page"] .dock__glow { opacity: 1; }
-
 .dock__bubble {
   position: relative;
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 9999px;
   /* Background and ring only — never a size or a transform. Whatever marks the
      current destination has to leave the row's geometry exactly as it found it. */
@@ -908,8 +881,8 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
    existing box. `inset` so the ring costs no layout, and no `transform`, so the
    icon under it stays the same size as the other four. */
 .dock__item[aria-current="page"] .dock__bubble {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent);
+  background: transparent;
+  box-shadow: inset 0 0 0 0 transparent;
 }
 
 /*
@@ -924,25 +897,20 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 62%, transparent);
 }
 
-/*
- * Clipped rather than `display: none`, so every name stays in the accessibility
- * tree as its link's accessible name whether or not it is painted.
- *
- * It is never painted. A name under the current icon is what made that slot a
- * different width from its neighbours, and the dock now says where you are with
- * colour alone; `aria-label` and this element carry the name for anyone who is
- * not reading the screen.
- */
 .dock__label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
+  max-width: 100%;
   overflow: hidden;
-  clip-path: inset(50%);
-  border: 0;
+  /* The caption size and Thai leading of foundation.css's --text-caption and
+     --leading-thai; spelled out because this file may only read theme tokens. */
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
   white-space: nowrap;
+}
+
+/* From lg the icons magnify and carry a hover tooltip instead. */
+@media (min-width: 1024px) {
+  .dock__label { display: none; }
 }
 
 .dock__tip {

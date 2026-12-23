@@ -9,7 +9,11 @@ import {
   loadNewsFeedForSummary,
   resolveNewsSummaryPayload,
 } from './summary-feed';
-import { MARKET_NEWS_SYSTEM_INSTRUCTION } from './summarizer';
+import {
+  MARKET_NEWS_POINT_RANGE,
+  MARKET_NEWS_SYSTEM_INSTRUCTION,
+  withinNewsWindow,
+} from './summarizer';
 import { MARKET_NEWS_SUMMARY_SCOPE } from './summary-store';
 import type { NewsProvider } from './types';
 
@@ -82,9 +86,17 @@ export async function handleMarketNewsSummaryRequest(
     return response;
   }
 
+  /*
+   * Only the last 48 hours. The raw feed is cached and a quiet weekend can
+   * leave week-old stories at its top; a summary of those under "ข่าวล่าสุด"
+   * would be stale news presented as new. Too few recent stories means no card.
+   */
+  const recent = withinNewsWindow(articles, deps.now());
+
   const summary = await resolveNewsSummaryPayload({
     scope: MARKET_NEWS_SUMMARY_SCOPE,
-    articles,
+    articles: recent,
+    pointRange: MARKET_NEWS_POINT_RANGE,
     cache,
     geminiApiKey: deps.geminiApiKey,
     systemInstruction: MARKET_NEWS_SYSTEM_INSTRUCTION,

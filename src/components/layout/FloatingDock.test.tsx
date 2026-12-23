@@ -138,7 +138,7 @@ describe('FloatingDock navigation', () => {
     expect(links().map((link) => link.getAttribute('href')))
       .toEqual(['/', '/watchlist', '/search', '/portfolio', '/tools']);
     expect(links().map((link) => link.textContent))
-      .toEqual(['ภาพรวมภาพรวม', 'รายการติดตามรายการติดตาม', 'ค้นหาค้นหา', 'พอร์ตพอร์ต', 'เครื่องมือเครื่องมือ']);
+      .toEqual(['ภาพรวมภาพรวม', 'ติดตามรายการติดตาม', 'ค้นหาค้นหา', 'พอร์ตพอร์ต', 'เครื่องมือเครื่องมือ']);
     // The visible label and the tooltip are the same string, and the tooltip is
     // the copy that is hidden from assistive technology.
     expect(container.querySelectorAll('.dock__tip[aria-hidden="true"]')).toHaveLength(5);
@@ -229,12 +229,11 @@ describe('the active item is the same size as every other item', () => {
     expect(body).not.toContain('width');
   });
 
-  it('paints no name in the capsule while keeping every name accessible', async () => {
+  it('paints a name under every icon while the link keeps the full name', async () => {
     await render('/tools/monte-carlo');
-    // Clipped at every width — the rule that unclipped the active one is gone.
-    expect(styles).toContain('clip-path: inset(50%);');
-    expect(styles).not.toContain('.dock__slot[data-active="true"] .dock__label');
-    expect(container.querySelectorAll('.dock__label')).toHaveLength(5);
+    expect(styles).not.toContain('clip-path: inset(50%);');
+    const labels = [...container.querySelectorAll('.dock__label')].map((node) => node.textContent);
+    expect(labels).toEqual(primaryNavItems.map((item) => item.shortName ?? item.name));
     expect(links().map((link) => link.getAttribute('aria-label')))
       .toEqual(primaryNavItems.map((item) => item.name));
   });
@@ -513,11 +512,12 @@ describe('the shell it replaces', () => {
     const styles = read('app/globals.css');
     expect(styles).toContain('--dock-clearance:');
     expect(styles).toContain('--dock-inset: max(12px, env(safe-area-inset-bottom));');
-    // The capsule is a capsule at every width, and it floats.
-    expect(styles).toContain('border-radius: 9999px;');
-    // Names are clipped, never removed, so assistive technology keeps them.
-    expect(styles).toContain('clip-path: inset(50%);');
-    expect(styles).not.toContain('.dock__label { display: none');
+    // Solid, so content scrolling under it never shows through, and no glow.
+    const dock = styles.slice(styles.indexOf('.dock {'));
+    const body = dock.slice(0, dock.indexOf('}'));
+    expect(body).toContain('background: var(--surface-elevated);');
+    expect(body).not.toContain('backdrop-filter');
+    expect(styles).not.toContain('.dock__glow');
     // Hover-only affordances are gated on a real pointer, so a tap cannot leave
     // a tooltip stranded on a touch screen.
     expect(styles).toContain('@media (hover: hover) and (pointer: fine) and (min-width: 1024px)');

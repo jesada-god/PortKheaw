@@ -53,13 +53,19 @@ const TITLE_OVERLAP_DUPLICATE = 0.6;
  * only its angle: who it is speaking to, and what the overview is about. It does
  * not get to relax rule 1, 5, 6 or 7 by rewriting the list.
  */
-function newsSummarySystemInstruction(role: string, overviewRule: string): string {
+const DEFAULT_POINTS_RULE = 'points 3-4 ข้อ ข้อละไม่เกิน 1 บรรทัด 1 ข้อ = 1 ข่าว ห้ามสองข้อชี้ source_index เดียวกัน';
+
+function newsSummarySystemInstruction(
+  role: string,
+  overviewRule: string,
+  pointsRule: string = DEFAULT_POINTS_RULE,
+): string {
   return [
     role,
     '1. สรุปเฉพาะจากข่าวที่ให้มาเท่านั้น ห้ามเพิ่มข้อมูล ตัวเลข หรือเหตุการณ์จากความรู้ของตัวเอง',
     '2. ถ้าข่าวไหนเนื้อหาไม่พอ ให้เขียนเท่าที่หัวข้อข่าวบอกจริง อย่าเดา',
     `3. ${overviewRule}`,
-    '4. points 3-4 ข้อ ข้อละไม่เกิน 1 บรรทัด 1 ข้อ = 1 ข่าว ห้ามสองข้อชี้ source_index เดียวกัน',
+    `4. ${pointsRule}`,
     '5. ห้ามคัดลอกประโยคจากต้นฉบับ เรียบเรียงใหม่เป็นภาษาไทย ชื่อบริษัท/ผลิตภัณฑ์/คำเฉพาะทางคงภาษาอังกฤษ',
     '6. ห้ามแนะนำซื้อ/ขาย/ถือ ห้ามคาดการณ์ราคา ถ้าต้นฉบับทำ ให้รายงานว่า "นักวิเคราะห์รายนี้มองว่า..."',
     '7. น้ำเสียงเป็นกลาง ไม่ hype',
@@ -82,18 +88,34 @@ export const SYMBOL_NEWS_SYSTEM_INSTRUCTION = newsSummarySystemInstruction(
  */
 export const MARKET_NEWS_SYSTEM_INSTRUCTION = newsSummarySystemInstruction(
   'คุณคือผู้ช่วยสรุปภาพรวมข่าวตลาดหุ้นสำหรับแอป PortKheaw ผู้อ่านเป็นนักลงทุนรายย่อยชาวไทย',
-  'overview ไม่เกิน 2 บรรทัด บอกว่าภาพรวมตลาดกำลังโฟกัสอะไร ไม่ใช่ข่าวของบริษัทใดบริษัทหนึ่ง',
+  'overview 1 ประโยค บอกเรื่องหลักที่เกิดขึ้นกับตลาดวันนี้ ไม่ใช่ข่าวของบริษัทใดบริษัทหนึ่ง',
+  [
+    'points 2-3 ข้อ ข้อละ 1 ประโยค 1 ข้อ = 1 ข่าว ห้ามสองข้อชี้ source_index เดียวกัน',
+    'แต่ละข้อต้องบอก (ก) เกิดอะไรขึ้น โดยใช้ชื่อ ตัวเลข หรือวันที่ที่ข่าวระบุจริง',
+    'และ (ข) กระทบอะไร เช่น หุ้นกลุ่มไหน ดอกเบี้ย ค่าเงิน หรือราคาสินค้า เท่าที่ข่าวบอก ถ้าข่าวไม่บอกผลกระทบให้ละไว้ อย่าเดา',
+    'ห้ามใช้วลีกว้างที่ไม่บอกอะไร เช่น "ท่ามกลางความคาดหวัง" "นักลงทุนจับตา" "ตลาดผันผวน" "สร้างความกังวล" ถ้าไม่ได้บอกว่าเพราะอะไรและเท่าไร',
+  ].join(' '),
 );
 
+/** How many bullets the market summary may carry, matching rule 4 above. */
+export const MARKET_NEWS_POINT_RANGE = { min: 2, max: 3 } as const;
+/** The Stock Detail summary's range — unchanged. */
+export const SYMBOL_NEWS_POINT_RANGE = { min: 3, max: 4 } as const;
+
+export { MARKET_NEWS_MAX_AGE_HOURS, withinNewsWindow } from './window';
+
 /** Structured output, enforced by the API rather than asked for in the prompt. */
-export const NEWS_SUMMARY_RESPONSE_SCHEMA: Schema = {
+export function newsSummaryResponseSchema(
+  range: { min: number; max: number } = SYMBOL_NEWS_POINT_RANGE,
+): Schema {
+  return {
   type: Type.OBJECT,
   properties: {
     overview: { type: Type.STRING },
     points: {
       type: Type.ARRAY,
-      minItems: '3',
-      maxItems: '4',
+      minItems: String(range.min),
+      maxItems: String(range.max),
       items: {
         type: Type.OBJECT,
         properties: {
@@ -107,7 +129,10 @@ export const NEWS_SUMMARY_RESPONSE_SCHEMA: Schema = {
   },
   required: ['overview', 'points'],
   propertyOrdering: ['overview', 'points'],
-};
+  };
+}
+
+export const NEWS_SUMMARY_RESPONSE_SCHEMA: Schema = newsSummaryResponseSchema();
 
 /** The model's own vocabulary — snake_case, and indexes into the prompt blocks. */
 const modelResponseSchema = z.object({
@@ -200,6 +225,7 @@ export function parseNewsSummaryResponse(
   raw: string | undefined,
   articles: readonly NewsArticle[],
   generatedAt: string,
+  maxPoints: number = SYMBOL_NEWS_POINT_RANGE.max,
 ): NewsSummary | null {
   if (!raw?.trim()) return null;
   let payload: unknown;
@@ -218,7 +244,7 @@ export function parseNewsSummaryResponse(
   const points: NewsSummaryPoint[] = [];
   const sources: NewsSummarySource[] = [];
   for (const point of parsed.data.points) {
-    if (points.length >= 4) break;
+    if (points.length >= maxPoints) break;
     const index = point.source_index;
     const text = point.text.trim();
     if (!text) continue;
@@ -248,6 +274,8 @@ export interface SummarizeNewsOptions {
   now?: () => Date;
   /** Injected by tests so the backoff does not cost a real half-second. */
   sleep?: (ms: number) => Promise<void>;
+  /** The most bullets kept; the market summary keeps three. */
+  maxPoints?: number;
 }
 
 /**
@@ -262,6 +290,7 @@ export async function summarizeNews({
   callModel,
   now = () => new Date(),
   sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  maxPoints,
 }: SummarizeNewsOptions): Promise<NewsSummary | null> {
   const selected = dedupeArticlesForSummary(articles);
   // Three articles is the floor for three single-source bullets.
@@ -277,19 +306,21 @@ export async function summarizeNews({
     await sleep(NEWS_SUMMARY_RETRY_BASE_MS);
     raw = await callModel(prompt);
   }
-  return parseNewsSummaryResponse(raw, selected, now().toISOString());
+  return parseNewsSummaryResponse(raw, selected, now().toISOString(), maxPoints);
 }
 
 export interface GeminiNewsSummaryCallOptions {
   /** Which set of house rules to speak under — see the instructions above. */
   systemInstruction: string;
   model?: string;
+  /** Bullet count the API enforces; the Stock Detail range when omitted. */
+  pointRange?: { min: number; max: number };
 }
 
 /** Binds the pinned generation config to a real Gemini client. */
 export function createGeminiNewsSummaryCall(
   apiKey: string,
-  { systemInstruction, model = newsSummaryModel() }: GeminiNewsSummaryCallOptions,
+  { systemInstruction, model = newsSummaryModel(), pointRange }: GeminiNewsSummaryCallOptions,
 ): NewsSummaryModelCall {
   const client = new GoogleGenAI({ apiKey });
   return async (prompt) => {
@@ -301,7 +332,7 @@ export function createGeminiNewsSummaryCall(
         temperature: NEWS_SUMMARY_TEMPERATURE,
         maxOutputTokens: NEWS_SUMMARY_MAX_OUTPUT_TOKENS,
         responseMimeType: 'application/json',
-        responseSchema: NEWS_SUMMARY_RESPONSE_SCHEMA,
+        responseSchema: pointRange ? newsSummaryResponseSchema(pointRange) : NEWS_SUMMARY_RESPONSE_SCHEMA,
         abortSignal: AbortSignal.timeout(NEWS_SUMMARY_TIMEOUT_MS),
       },
     });

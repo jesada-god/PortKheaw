@@ -7,7 +7,9 @@
  * product.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { Info, RefreshCw } from 'lucide-react';
+import { moveOf } from '@/src/lib/presentation/move';
 import type { RetriableOverviewSection } from '@/src/lib/overview/client-state';
 
 export function formatNumber(value: number | null, digits = 2): string {
@@ -28,6 +30,27 @@ export function tone(value: number | null): string {
   return value > 0 ? 'text-[var(--positive)]' : 'text-[var(--negative)]';
 }
 
+/** A signed percentage's colour, gray when it barely moved. */
+export function percentTone(percent: number | null): string {
+  const move = moveOf(percent);
+  if (move === 'up') return 'text-[var(--positive)]';
+  if (move === 'down') return 'text-[var(--negative)]';
+  return 'text-[var(--flat)]';
+}
+
+/** "See all" — a quiet text link; the brand colour is kept for primary actions. */
+export function SeeAllLink({ href, testId }: { href: string; testId?: string }) {
+  return (
+    <Link
+      href={href}
+      data-testid={testId}
+      className="flex min-h-11 items-center rounded-[var(--radius-control)] px-2 text-[length:var(--text-caption)] font-semibold text-[var(--text-secondary)] hover:text-[var(--text)]"
+    >
+      ดูทั้งหมด
+    </Link>
+  );
+}
+
 export function SectionTitle({
   title,
   action,
@@ -36,10 +59,9 @@ export function SectionTitle({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="section-head">
-      <h2 className="section-head__name truncate">{title}</h2>
-      <span aria-hidden="true" className="section-head__rule" />
-      {action && <span className="section-head__action">{action}</span>}
+    <div className="home-section-head">
+      <h2 className="home-title min-w-0">{title}</h2>
+      {action && <span className="flex shrink-0 items-center gap-1">{action}</span>}
     </div>
   );
 }

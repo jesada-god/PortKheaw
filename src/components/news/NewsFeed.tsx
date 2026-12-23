@@ -26,6 +26,7 @@ import { useStore } from '@/src/store/useStore';
 import { useAppVisible } from '@/src/hooks/useAppVisible';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
+import { MARKET_NEWS_MAX_AGE_HOURS, withinNewsWindow } from '@/src/lib/news/window';
 
 type ApiError = { code: string; message: string; retryable?: boolean; retryAfterSeconds?: number };
 type ApiResponse = { data: NewsPage | null; error: ApiError | null; meta: { timestamp: string; asOf: string | null; status: 'live' | 'cached' | 'stale' | 'unavailable' } };
@@ -107,6 +108,7 @@ export function NewsFeed({
   marketWide = false,
   withScopeFilter = false,
   defaultScope = 'all',
+  home = false,
 }: {
   symbol?: string;
   portfolioSymbols?: string[];
@@ -140,6 +142,12 @@ export function NewsFeed({
    * permanently empty, since market-wide stories carry no symbols by design.
    */
   withScopeFilter?: boolean;
+  /**
+   * The Home block: the market summary above whatever feed this is (scoped or
+   * not), only stories from the last 48 hours, holdings first in the summary,
+   * and flat rows instead of bordered cards. Off everywhere else.
+   */
+  home?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -152,7 +160,7 @@ export function NewsFeed({
     industryNames.join(','),
   ].join('|');
   const feedKey = symbol ?? (marketWide ? 'market-wide' : (personalizedKey || 'market'));
-  const [feed, setFeed] = useState<{ key: string; articles: NewsArticle[] }>({ key: '', articles: [] });
+  const [feed, setFeed] = useState<{ key: string; articles: NewsArticle[]; loadedAt?: number }>({ key: '', articles: [] });
   const [expandedFor, setExpandedFor] = useState<string | null>(null);
   /*
    * The selected tab, carried with the feed it belongs to for the same reason
@@ -165,10 +173,16 @@ export function NewsFeed({
     make the scoped-selection memo below recompute the filter and the
     de-duplication on every keystroke of unrelated state.
   */
-  const items = useMemo(
-    () => (feed.key === feedKey ? feed.articles : EMPTY_ARTICLES),
-    [feed, feedKey],
-  );
+  /*
+    The 48-hour cut is taken against the time the feed arrived, not the
+    render clock, so a re-render can never change which stories are listed.
+  */
+  const items = useMemo(() => {
+    if (feed.key !== feedKey) return EMPTY_ARTICLES;
+    return home && feed.loadedAt
+      ? withinNewsWindow(feed.articles, new Date(feed.loadedAt))
+      : feed.articles;
+  }, [feed, feedKey, home]);
   const expanded = expandedFor === feedKey;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError>();
@@ -225,6 +239,7 @@ export function NewsFeed({
             result.data.articles,
             marketWide ? MARKET_WIDE_NEWS_LIMIT : NEWS_MAX_COUNT,
           ),
+          loadedAt: Date.now(),
         });
         setTimestamp(result.meta.asOf ?? result.meta.timestamp);
         setError(undefined);
@@ -270,7 +285,21 @@ export function NewsFeed({
   const visibleItems = withScopeFilter
     ? scopedItems.slice(0, visibleScopedCount(scopedItems.length, expanded))
     : items.slice(0, visibleNewsCount(items.length, expanded));
-  const marketSummary = useMarketNewsSummary(marketWide && ready && visible && isOnline);
+  const fetchedSummary = useMarketNewsSummary((marketWide || home) && ready && visible && isOnline);
+  /*
+    On Home a cached summary may outlive its stories; points whose story is
+    older than 48 hours are dropped, and with none left there is no card.
+  */
+  const marketSummary = useMemo(() => {
+    if (!fetchedSummary || !home || !feed.loadedAt) return fetchedSummary;
+    const summary = fetchedSummary.summary;
+    const recentUrls = new Set(
+      withinNewsWindow(summary.sources, new Date(feed.loadedAt)).map((source) => source.url),
+    );
+    const points = summary.points.filter((point) => recentUrls.has(summary.sources[point.sourceIndex]?.url ?? ''));
+    if (points.length === 0) return null;
+    return { ...fetchedSummary, summary: { ...summary, points } };
+  }, [fetchedSummary, home, feed.loadedAt]);
   /*
    * NOTHING TWICE. When the summary card is up, its numbered references already
    * list the stories it was written from, with their outlet and time and a link
@@ -297,9 +326,17 @@ export function NewsFeed({
         <button type="button" disabled={cooldown > 0} onClick={() => void fetchPage(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 py-2 text-xs text-white disabled:opacity-50">{cooldown ? `ลองใหม่ใน ${cooldown} วินาที` : 'ลองใหม่'}</button>
       </div>
     );
+  } else if (state === 'empty' && home) {
+    content = (
+      <p className="home-card p-4 text-center text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]" data-testid="news-home-empty">
+        {`ยังไม่มีข่าวใหม่ใน ${MARKET_NEWS_MAX_AGE_HOURS} ชั่วโมง`}
+      </p>
+    );
   } else if (state === 'empty') {
-    content = <div className="rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400">
-      {marketWide ? 'ยังไม่มีข่าวที่ผ่านเกณฑ์ผลกระทบต่อตลาดโดยรวม' : 'ยังไม่มีข่าวในขณะนี้'}
+    content = <div className={home ? 'home-card p-6 text-center text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]' : 'rounded-xl border border-slate-800 p-6 text-center text-sm text-slate-400'} data-testid="news-empty">
+      {home
+        ? `ยังไม่มีข่าวใหม่ใน ${MARKET_NEWS_MAX_AGE_HOURS} ชั่วโมง`
+        : marketWide ? 'ยังไม่มีข่าวที่ผ่านเกณฑ์ผลกระทบต่อตลาดโดยรวม' : 'ยังไม่มีข่าวในขณะนี้'}
     </div>;
   } else if (withScopeFilter && scopedItems.length === 0) {
     /*
@@ -313,6 +350,78 @@ export function NewsFeed({
         data-testid="news-scope-empty"
       >
         {`ยังไม่มีข่าวในหมวด${NEWS_SCOPE_LABEL_TH[scope]}`}
+      </div>
+    );
+  } else if (home) {
+    content = listedItems.length === 0 ? null : (
+      <div className="home-card px-4 py-1" data-testid="news-home-list">
+        <ul className="divide-y divide-[var(--hairline)]">
+          {listedItems.map((article, index) => (
+            <li key={article.id}>
+              <a
+                href={article.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex gap-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <NewsThumbnail imageUrl={article.imageUrl} saveData={saveData} priority={index === 0} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="line-clamp-3 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">{article.title}</span>
+                  <span className="home-caption mt-1">{article.source} · {formatBangkokDateTime(article.publishedAt)}</span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        {(withScopeFilter ? canExpandScopedNews(scopedItems.length) : canExpandNews(items.length)) && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpandedFor(expanded ? null : feedKey)}
+            className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-[var(--hairline)] text-[length:var(--text-caption)] font-semibold text-[var(--text-secondary)]"
+          >
+            {expanded ? <>แสดงน้อยลง <ChevronUp size={16} /></> : <>ดูเพิ่มเติม <ChevronDown size={16} /></>}
+          </button>
+        )}
+      </div>
+    );
+  } else if (home) {
+    /* Holdings first, then newest; the feed's own order is kept within each. */
+    const ranked = [...listedItems].sort((left, right) =>
+      Number(right.symbols.some((symbol) => portfolioSymbols.includes(symbol)))
+      - Number(left.symbols.some((symbol) => portfolioSymbols.includes(symbol))));
+    content = ranked.length === 0 ? null : (
+      <div className="home-card px-4 py-1" data-testid="news-home-list">
+        <ul className="divide-y divide-[var(--hairline)]">
+          {ranked.map((article) => (
+            <li key={article.id}>
+              <a
+                href={article.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[var(--row-height)] gap-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">{article.title}</span>
+                  <span className="mt-0.5 block text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">
+                    {article.source} · {formatBangkokDateTime(article.publishedAt)}
+                    {article.symbols.length > 0 && ` · ${article.symbols.slice(0, 3).join(', ')}`}
+                  </span>
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        {(withScopeFilter ? canExpandScopedNews(scopedItems.length) : canExpandNews(items.length)) && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={() => setExpandedFor(expanded ? null : feedKey)}
+            className="flex min-h-11 w-full items-center justify-center gap-1 text-[length:var(--text-caption)] font-semibold text-[var(--text-secondary)]"
+          >
+            {expanded ? <>แสดงน้อยลง <ChevronUp size={16} /></> : <>ดูเพิ่มเติม <ChevronDown size={16} /></>}
+          </button>
+        )}
       </div>
     );
   } else {
@@ -363,7 +472,15 @@ export function NewsFeed({
    * because five stories is already a short enough list to read straight down.
    */
   const card = state === 'ready' && marketSummary
-    ? <NewsSummaryCard summary={marketSummary.summary} stale={marketSummary.stale} title="สรุปภาพรวมข่าว" />
+    ? (
+      <NewsSummaryCard
+        summary={marketSummary.summary}
+        stale={marketSummary.stale}
+        title="สรุปภาพรวมข่าว"
+        variant={home ? 'home' : 'default'}
+        holdingSymbols={home ? portfolioSymbols : undefined}
+      />
+    )
     : null;
 
   /*
@@ -381,7 +498,7 @@ export function NewsFeed({
    */
   const tabs = withScopeFilter && (state === 'ready' || state === 'empty')
     ? (
-      <div className="flex flex-wrap gap-2" role="group" aria-label="กรองข่าว" data-testid="news-scope-filter">
+      <div className={home ? 'flex flex-wrap gap-1' : 'flex flex-wrap gap-2'} role="group" aria-label="กรองข่าว" data-testid="news-scope-filter">
         {NEWS_SCOPES.map((option) => {
           const active = option === scope;
           return (
@@ -391,12 +508,19 @@ export function NewsFeed({
               aria-pressed={active}
               onClick={() => setScopeFor({ key: feedKey, scope: option })}
               data-testid={`news-scope-${option}`}
-              className={[
-                'min-h-9 rounded-full border px-3 py-1.5 text-xs transition-colors',
-                active
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
-                  : 'border-slate-700 text-slate-300 hover:border-slate-600',
-              ].join(' ')}
+              className={home
+                ? [
+                  'min-h-11 rounded-full px-4 text-[length:var(--text-caption)] font-semibold',
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]',
+                ].join(' ')
+                : [
+                  'min-h-9 rounded-full border px-3 py-1.5 text-xs transition-colors',
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--accent)]'
+                    : 'border-slate-700 text-slate-300 hover:border-slate-600',
+                ].join(' ')}
             >
               {NEWS_SCOPE_LABEL_TH[option]}
             </button>
@@ -407,7 +531,7 @@ export function NewsFeed({
     : null;
 
   return (
-    <div ref={root} className={card || tabs ? 'space-y-4' : undefined}>
+    <div ref={root} className={card || tabs ? (home ? 'space-y-3' : 'space-y-4') : undefined}>
       {tabs}
       {card}
       {content}

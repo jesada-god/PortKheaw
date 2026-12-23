@@ -85,6 +85,30 @@ html {
   --warning-soft: color-mix(in srgb, var(--warning) 14%, transparent);
   --warning-line: color-mix(in srgb, var(--warning) 34%, transparent);
   /*
+   * `--flat` — a reading that barely moved. Gray, never amber: an orange
+   * "+0.02%" read as a warning on a day nothing happened. Lighter than
+   * `--text-muted`, which belongs to `unknown` (no reading at all), so the two
+   * levels still never share a colour.
+   */
+  --flat: var(--text-secondary);
+  --flat-soft: color-mix(in srgb, var(--text-secondary) 12%, transparent);
+  --flat-line: color-mix(in srgb, var(--text-secondary) 30%, transparent);
+
+  /*
+   * HOME DESIGN TOKENS (Dec 2026). Four text sizes and nothing between them,
+   * one Thai line-height that never clips a tone mark or an upper vowel, and
+   * two spacings: inside a group, and between groups.
+   */
+  --text-display: 40px;
+  --text-title: 20px;
+  --text-body: 16px;
+  --text-caption: 13px;
+  --leading-thai: 1.5;
+  --space-group: 12px;
+  --space-tight: 8px;
+  --space-section: 32px;
+  --row-height: 64px;
+  /*
    * `--caution` — the fourth status colour, and the reason there is one.
    *
    * The status vocabulary has five levels and two of them were sharing amber:
@@ -192,11 +216,12 @@ html {
 
   /* The rule. `flex: 1` is what makes it fill whatever the name and the action
      leave behind, at any width, with no measurement. */
+  /* Kept as a spacer that pushes the action to the end; the line itself is
+     gone (Dec 2026) — the heading's weight already says where a group starts. */
   .section-head__rule {
     flex: 1 1 auto;
     min-width: 0.5rem;
     height: 1px;
-    background: var(--hairline);
   }
 
   .section-head__action {
@@ -354,9 +379,6 @@ html {
    * back-gesture, which is the failure that makes a scroller feel broken.
    */
   .data-strip-scroll {
-    /* Room for a hovered tile's lift, which a scroll box would otherwise clip. */
-    padding-block: 6px;
-    margin-block: -6px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
@@ -558,144 +580,98 @@ html {
 
   /*
    * `.panel-interactive` — a panel that IS a link or a button (a stock row card,
-   * a news item, an asset tile). It answers the pointer with its border and a
-   * one-pixel lift, never with a shadow: shadow is rank (see `.panel-hero`), and
-   * a hovered card is not more important than its neighbours, only nearer the
-   * cursor. Pointer-fine only, so a tap on a phone does not leave a card
-   * stranded in its hover state.
+   * a news item, an asset tile). It answers the pointer with a background tint
+   * and its border, never with a lift or a shadow: a hovered card is not more
+   * important than its neighbours, only nearer the cursor. Pointer-fine only,
+   * so a tap on a phone does not leave a card stranded in its hover state.
    */
   .panel-interactive {
     transition:
       border-color var(--duration-fast) var(--ease-standard),
-      background-color var(--duration-fast) var(--ease-standard),
-      transform var(--duration-base) var(--ease-enter);
+      background-color var(--duration-fast) var(--ease-standard);
   }
 
   @media (hover: hover) and (pointer: fine) {
     .panel-interactive:hover {
       border-color: var(--border-strong);
-      transform: translate3d(0, -1px, 0);
     }
   }
 
   .panel-interactive:focus-visible {
     border-color: var(--focus-ring);
   }
-
-  .panel-interactive:active {
-    transform: none;
-  }
 }
 
 /* =========================================================================
- * PHASE 3 — DEPTH, GLOW AND ENTRANCE (visible premium layer)
+ * HOME SURFACES (Dec 2026 redesign)
  *
- * `.surface-depth` gives a tile a lit top edge and a soft drop, so a grid of
- * tiles reads as objects on the page rather than outlines on it. The tint is
- * mixed from `--text`, never from a status colour: a tile still never paints
- * its own reading (see `ReadingPanel`).
- *
- * `.panel-interactive` now also answers a fine pointer with a glow in the
- * theme's own accent, so each of the five themes lights its cards in its own
- * colour.
- *
- * `.page-stack > *` rises in one after another on first paint. Transform and
- * opacity only, `backwards` fill so nothing keeps a transform after it lands
- * (a lingering transform would trap `position: fixed` descendants), and the
- * global reduced-motion cap turns it into an instant appearance.
+ * Flat, quiet and borderless: a card is a mid-gray surface on a near-black
+ * page and nothing else — no glow, no gradient, no outline. Lime is kept for
+ * the primary button, the selected tab and today's date, so it means
+ * "this one" wherever it appears.
  * ========================================================================= */
 @layer components {
-  .surface-depth {
-    background-image: linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--text) 4%, transparent),
-      transparent 55%
-    );
-    box-shadow:
-      inset 0 1px 0 color-mix(in srgb, #fff 7%, transparent),
-      0 1px 2px color-mix(in srgb, #000 6%, transparent),
-      0 10px 24px -18px color-mix(in srgb, #000 45%, transparent);
+  .home-card {
+    border-radius: var(--radius-panel);
+    background: var(--surface);
   }
 
-  .panel-interactive {
-    transition:
-      border-color var(--duration-fast) var(--ease-standard),
-      background-color var(--duration-fast) var(--ease-standard),
-      box-shadow var(--duration-base) var(--ease-standard),
-      transform var(--duration-base) var(--ease-enter);
+  /*
+   * The one 40px figure on Home. Line-height is tighter than body Thai because
+   * it holds digits; nothing clips it (no overflow), so a Thai fallback such as
+   * "ข้อมูลมูลค่ายังไม่ครบ" keeps its tone marks.
+   */
+  .home-display {
+    font-size: var(--text-display);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
   }
 
-  @media (hover: hover) and (pointer: fine) {
-    .panel-interactive:hover {
-      border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
-      transform: translate3d(0, -2px, 0);
-      box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent),
-        0 14px 32px -16px color-mix(in srgb, var(--accent) 55%, transparent);
-    }
+  .home-title {
+    font-size: var(--text-title);
+    font-weight: 700;
+    line-height: var(--leading-thai);
+    color: var(--text);
   }
 
-  .panel-interactive:active {
-    transform: none;
+  .home-caption {
+    font-size: var(--text-caption);
+    line-height: var(--leading-thai);
+    color: var(--text-muted);
   }
 
-  /* The dashboard greeting: the page's one lit surface. */
-  .hero-glow {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
+  .home-section-head {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-group);
+    margin-block-end: var(--space-group);
   }
 
-  .hero-glow::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-    background:
-      radial-gradient(60% 120% at 0% 0%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 70%),
-      radial-gradient(45% 90% at 100% 100%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+  .home-strip {
+    display: flex;
+    gap: var(--space-tight);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    /* Snap to the page gutter, not to the screen edge. */
+    scroll-padding-inline: var(--page-gutter);
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
   }
+  .home-strip::-webkit-scrollbar { display: none; }
+  .home-strip > * { flex: none; scroll-snap-align: start; }
 
-  .page-stack > * {
-    animation: pk-rise-in var(--duration-slow) var(--ease-enter) backwards;
-  }
-  .page-stack > :nth-child(2) { animation-delay: 50ms; }
-  .page-stack > :nth-child(3) { animation-delay: 100ms; }
-  .page-stack > :nth-child(4) { animation-delay: 150ms; }
-  .page-stack > :nth-child(5) { animation-delay: 200ms; }
-  .page-stack > :nth-child(n + 6) { animation-delay: 250ms; }
-
-  /* Tiles inside a strip follow their section in, a beat apart. */
-  .stagger-in > * {
-    animation: pk-rise-in var(--duration-slow) var(--ease-enter) backwards;
-  }
-  .stagger-in > :nth-child(2) { animation-delay: 40ms; }
-  .stagger-in > :nth-child(3) { animation-delay: 80ms; }
-  .stagger-in > :nth-child(4) { animation-delay: 120ms; }
-  .stagger-in > :nth-child(5) { animation-delay: 160ms; }
-  .stagger-in > :nth-child(n + 6) { animation-delay: 200ms; }
-}
-
-@keyframes pk-rise-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+  /* A gap, not sibling margins: the screen-reader status line at the top is
+     absolutely positioned, so it takes no slot and leaves no blank band. */
+  .home-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-section);
   }
 }
 
-/* Reduced motion: no stagger either — a delay would only hold content back. */
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-motion-preference="normal"]) .page-stack > *,
-  html:not([data-motion-preference="normal"]) .stagger-in > * {
-    animation: none !important;
-  }
-}
-html[data-reduce-motion] .page-stack > *,
-html[data-reduce-motion] .stagger-in > * {
-  animation: none !important;
-}
