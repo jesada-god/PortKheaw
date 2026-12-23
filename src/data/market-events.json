@@ -16,13 +16,13 @@
     "PCE": "bea.gov/news/schedule - Personal Income and Outlays (8:30 AM ET)",
     "GDP": "bea.gov/news/schedule - Gross Domestic Product (8:30 AM ET)",
     "FOMC": "federalreserve.gov/monetarypolicy/fomccalendars.htm - 2026 meetings Sep 15-16, Oct 27-28, Dec 8-9. Statement lands on the SECOND day at 2:00 p.m. ET (“For release at 2:00 p.m. EDT June 17, 2026”).",
-    "JOBLESS_CLAIMS": "oui.doleta.gov/unemploy/claims_arch.asp - published every Thursday 8:30 a.m. ET, moved off Thursday only for a federal holiday. The one such move in this window is published there: Wednesday, November 25, 2026."
+    "JOBLESS_CLAIMS": "oui.doleta.gov/unemploy/claims_arch.asp - published every Thursday 8:30 a.m. ET, moved off Thursday only for a federal holiday. That page lists both moves in this window: Wednesday, November 25, 2026 and Wednesday, December 23, 2026. December 31 is not on the list, so it stays on Thursday. Re-checked 2026-12-24 through search-index copies of the page, which refuses automated reads."
   },
   "_knownGaps": [
     "FED SPEECH is NOT in this file. The Federal Reserve publishes no forward schedule of governor or chair speeches for Sep-Dec 2026, so every date would have been invented. It is absent rather than guessed.",
     "The window ends 2026-12-31. December 2026 reference data (Jan 2027 releases) is not covered; the card says so rather than drawing an empty month - see calendar.ts `calendarCoverage`.",
     "NO HISTORY HAS BEEN TRANSCRIBED YET. There is not one row dated before this file’s first forward date, so anything that reads past releases - the market-reaction block among them - currently has nothing to read and renders nothing at all. That is a gap in the DATA and not in the code: the surfaces are proved against past rows in market-events/past-rows.test.ts. Backfilling means transcribing real dates from the agency archives, one at a time, exactly as the forward rows were. A date that was derived from a rule rather than read off a published page does not belong here - the same reason FED SPEECH is absent above.",
-    "JOBLESS_CLAIMS holiday moves rest on DOL’s published rule plus its one published exception, not on an enumerated agency list - DOL does not publish one."
+    "JOBLESS_CLAIMS holiday moves rest on DOL’s published rule plus its published list of releases on a day other than Thursday, not on an enumerated list of every release - DOL does not publish one. A Thursday that is not itself a holiday can still move: December 24, 2026 did."
   ],
   "events": [
     {
@@ -444,14 +444,14 @@
       "etDisplay": "8:30 a.m. ET"
     },
     {
-      "id": "jobless-claims-2026-12-24",
+      "id": "jobless-claims-2026-12-23",
       "kind": "JOBLESS_CLAIMS",
       "titleTh": "ยอดขอรับสวัสดิการว่างงาน",
       "shortTh": "ว่างงาน",
       "importance": "low",
       "source": "DOL",
-      "referencePeriod": "weekly",
-      "at": "2026-12-24T13:30:00.000Z",
+      "referencePeriod": "week ending Dec 19, 2026",
+      "at": "2026-12-23T13:30:00.000Z",
       "etDisplay": "8:30 a.m. ET"
     },
     {

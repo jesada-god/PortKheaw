@@ -161,7 +161,9 @@ export function MarketEventRow({
 }
 
 /**
- * ตัวเลขจริง | คาดการณ์ | ครั้งก่อน.
+ * ตัวเลขจริง | คาดการณ์ (biquote) | ครั้งก่อน.
+ *
+ * The forecast is named after its source because it is not market consensus.
  *
  * It takes the full width of the row rather than the title's column: on a 375px
  * phone that column is about 200px, too narrow for three numbers side by side.
@@ -176,7 +178,7 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
       data-testid={testId}
     >
       <p className="text-[11px] leading-4 text-[var(--text-muted)]">{release.metricLabel}</p>
-      <dl className="mt-1 grid grid-cols-3 gap-2">
+      <dl className="mt-1 grid grid-cols-[1fr_auto_1fr] gap-3">
         <div className="min-w-0" data-testid={`${testId}-actual`}>
           <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">ตัวเลขจริง</dt>
           <dd
@@ -193,7 +195,7 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
           )}
         </div>
         <div className="min-w-0" data-testid={`${testId}-forecast`}>
-          <dt className="text-[11px] leading-4 text-[var(--text-muted)]">คาดการณ์</dt>
+          <dt className="whitespace-nowrap text-[11px] leading-4 text-[var(--text-muted)]">คาดการณ์ (biquote)</dt>
           <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.forecastLabel}</dd>
         </div>
         <div className="min-w-0" data-testid={`${testId}-previous`}>

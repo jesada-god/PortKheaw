@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { unstable_cache } from 'next/cache';
+import { marketEventsResultDirectionEnabled } from '@/src/config/features';
 import { MARKET_EVENTS } from './calendar';
 import {
   findReleaseRow,
@@ -68,17 +69,37 @@ type ReadDurable = (
 ) => Promise<DaySnapshot>;
 
 const readNextDataCache: ReadDurable = (utcDay, maxAgeSeconds, refresh) =>
-  unstable_cache(refresh, ['market-event-release-figures-v1', utcDay], { revalidate: maxAgeSeconds })();
+  unstable_cache(refresh, ['market-event-release-figures-v2', utcDay], { revalidate: maxAgeSeconds })();
 
 export function createReleaseFigureLoader({
   fetchRows = fetchReleaseRows,
   readDurable = readNextDataCache,
   clock = Date.now,
-}: { fetchRows?: FetchRows; readDurable?: ReadDurable; clock?: () => number } = {}) {
+  resultDirection = marketEventsResultDirectionEnabled,
+}: {
+  fetchRows?: FetchRows;
+  readDurable?: ReadDurable;
+  clock?: () => number;
+  resultDirection?: () => boolean;
+} = {}) {
   // Keyed by days that exist in the shipped calendar, so all three are bounded by it.
   const held = new Map<string, DaySnapshot>();
   const retryAt = new Map<string, number>();
   const inflight = new Map<string, Promise<DaySnapshot | null>>();
+  const reported = new Set<string>();
+
+  /** The schedule wins, but one of the two dates is wrong and somebody should look. Said once. */
+  function reportDateMismatches(events: readonly MarketEvent[], rows: readonly ReleaseRow[]) {
+    for (const event of events) {
+      const scheduledDay = utcDayOf(event.at);
+      const biquoteDay = findReleaseRow(event, rows)?.utcDay ?? scheduledDay;
+      if (biquoteDay === scheduledDay || reported.has(event.id)) continue;
+      reported.add(event.id);
+      console.warn('[market-events] release date differs from biquote', {
+        eventId: event.id, scheduledDay, biquoteDay,
+      });
+    }
+  }
 
   async function refreshDay(utcDay: string, events: readonly MarketEvent[]): Promise<DaySnapshot | null> {
     const fetchSnapshot = async () => ({ rows: await fetchRows(utcDay), fetchedAt: clock() });
@@ -97,7 +118,10 @@ export function createReleaseFigureLoader({
         servingLastKnown: best !== null,
       });
     }
-    if (best) held.set(utcDay, best);
+    if (best) {
+      held.set(utcDay, best);
+      reportDateMismatches(events, best.rows);
+    }
     return best;
   }
 
@@ -124,14 +148,16 @@ export function createReleaseFigureLoader({
       // Every release of that UTC day, not just the selected ones, so the shared
       // entry gets one expiry whichever Thai day asked for it.
       loadDay(day, calendar.filter((event) => RELEASE_SERIES[event.kind] && utcDayOf(event.at) === day))));
-    const rows = snapshots.flatMap((snapshot) => snapshot?.rows ?? []);
-    const answered = new Set(days.filter((_day, index) => snapshots[index] !== null));
+    // Neighbouring days overlap, so each release reads only its own day's answer.
+    const byDay = new Map(days.map((day, index) => [day, snapshots[index]]));
     const now = new Date(clock());
+    const directionAfterRelease = resultDirection();
     return Object.fromEntries(events.flatMap((event) => {
-      const row = findReleaseRow(event, rows);
+      const snapshot = byDay.get(utcDayOf(event.at)) ?? null;
+      const row = snapshot && findReleaseRow(event, snapshot.rows);
       const view = toReleaseFigure(event, row, now);
       if (!view) return [];
-      const outlook = buildReleaseOutlook(event, row, now, answered.has(utcDayOf(event.at)));
+      const outlook = buildReleaseOutlook(event, row, now, snapshot !== null, directionAfterRelease);
       return [[event.id, { ...view, outlook }]];
     }));
   };

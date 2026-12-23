@@ -89,6 +89,21 @@ export function marketEventsCardEnabled() {
 }
 
 /**
+ * Which way stocks and gold may lean, said AFTER a release on `/market-events`.
+ *
+ * DEFAULT OFF until a source of real market consensus is chosen. The direction
+ * rests on biquote's forecast, and that is not consensus: checked against news
+ * for 14 releases of Oct-Dec 2026, using consensus changed the verdict on 4.
+ *
+ * OFF still shows the number, the forecast and the gap between them, and the
+ * three cases shown BEFORE a release. Those are conditional, so they hold
+ * whatever the forecast turns out to be worth.
+ */
+export function marketEventsResultDirectionEnabled() {
+  return featureFlagEnabled(process.env.MARKET_EVENTS_RESULT_DIRECTION);
+}
+
+/**
  * The scope filter over the overview news feed — ทั้งหมด / พอร์ต / Watchlist / ตลาด.
  *
  * DEFAULT OFF. With it off the feed is the market-wide one that shipped, byte

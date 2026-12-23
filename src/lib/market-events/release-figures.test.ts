@@ -18,10 +18,10 @@ const eventOf = (id: string) => {
 const PCE = eventOf('pce-2026-12-23');
 const GDP = eventOf('gdp-2026-12-23');
 const PPI = eventOf('ppi-2026-12-15');
-const CLAIMS = eventOf('jobless-claims-2026-12-24');
+const CLAIMS = eventOf('jobless-claims-2026-12-23');
 
 const row = (over: Partial<ReleaseRow> = {}): ReleaseRow => ({
-  eventId: 'a:840030001', utcDay: '2026-12-15', unit: 'percent', multiplier: 'none', digits: 1,
+  eventId: 'a:840030001', utcDay: '2026-12-15', period: null, unit: 'percent', multiplier: 'none', digits: 1,
   actual: null, forecast: null, previous: null, revisedPrevious: null, ...over,
 });
 /** The two rows biquote served for 2026-12-23, both at 13:30Z. */
@@ -91,6 +91,45 @@ describe('matching', () => {
     }
   });
 
+  /* biquote's own rows for claims, as served on 2026-12-24. */
+  const claimsRow = (utcDay: string, period: string | null, actual: number | null = null) =>
+    row({ eventId: 'a:840140001', utcDay, period, unit: 'none', multiplier: 'thousands', digits: 0, actual });
+
+  it('finds the claims of 23 December under the 24th, by the week they cover', () => {
+    const moved = claimsRow('2026-12-24', '2026-12-19');
+    expect(findReleaseRow(CLAIMS, [moved])).toBe(moved);
+    expect(findReleaseRow(CLAIMS, [claimsRow('2026-12-23', '2026-12-12', 181), moved])).toBe(moved);
+    expect(findReleaseRow(CLAIMS, [claimsRow('2026-12-23', '2026-12-12', 181)])).toBeNull();
+    expect(findReleaseRow(CLAIMS, [claimsRow('2026-12-17', '2026-12-12', 181)])).toBeNull();
+    expect(findReleaseRow(CLAIMS, [claimsRow('2026-12-31', '2026-12-26')])).toBeNull();
+    // Without a period there is nothing to check a shifted date against.
+    expect(findReleaseRow(CLAIMS, [claimsRow('2026-12-24', null)])).toBeNull();
+  });
+
+  it.each([
+    ['jobless-claims-2026-11-25', '2026-11-25', '2026-11-21'],
+    ['jobless-claims-2026-12-17', '2026-12-17', '2026-12-12'],
+    ['jobless-claims-2026-12-31', '2026-12-31', '2026-12-26'],
+  ])('knows the week behind %s', (id, utcDay, period) => {
+    const found = claimsRow(utcDay, period);
+    expect(findReleaseRow(eventOf(id), [found])).toBe(found);
+  });
+
+  it('warns once when biquote files a release under another day, and says nothing otherwise', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = createReleaseFigureLoader({
+      fetchRows: async () => [PCE_ROW, GDP_ROW, claimsRow('2026-12-24', '2026-12-19')],
+      readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(AFTER),
+    });
+    const figures = await load([PCE.id, GDP.id, CLAIMS.id]);
+    await load([CLAIMS.id]);
+    expect(figures[CLAIMS.id].hasSource).toBe(true);
+    expect(warn.mock.calls).toEqual([['[market-events] release date differs from biquote', {
+      eventId: CLAIMS.id, scheduledDay: '2026-12-23', biquoteDay: '2026-12-24',
+    }]]);
+    warn.mockRestore();
+  });
+
   it('refuses the right series on the wrong day', () => {
     expect(findReleaseRow(PCE, [{ ...PCE_ROW, utcDay: '2026-11-25' }])).toBeNull();
   });
@@ -112,26 +151,44 @@ describe('matching', () => {
   });
 });
 
+/*
+ * Read off the agencies' schedules on 2026-12-24: DOL's list of releases that
+ * are not on a Thursday, and OMB's 2026 schedule for the monthly ones.
+ */
+it('keeps the official dates around the holidays', () => {
+  const daysOf = (kind: string) => MARKET_EVENTS
+    .filter((event) => event.kind === kind && event.at >= '2026-11-20')
+    .map((event) => event.at.slice(0, 10));
+  expect(daysOf('JOBLESS_CLAIMS'))
+    .toEqual(['2026-11-25', '2026-12-03', '2026-12-10', '2026-12-17', '2026-12-23', '2026-12-31']);
+  expect(daysOf('PCE')).toEqual(['2026-11-25', '2026-12-23']);
+  expect(daysOf('GDP')).toEqual(['2026-11-25', '2026-12-23']);
+  expect(daysOf('NFP')).toEqual(['2026-12-04']);
+  expect(daysOf('CPI')).toEqual(['2026-12-10']);
+  expect(daysOf('PPI')).toEqual(['2026-12-15']);
+});
+
 describe('the provider', () => {
   const raw = {
-    eventId: 'a:840010002', time: '2026-12-23T13:30:00Z', name: 'Core PCE Price Index y/y',
+    eventId: 'a:840010002', time: '2026-12-23T13:30:00Z', period: '2026-11-01T00:00:00Z', name: 'Core PCE Price Index y/y',
     unit: 'percent', multiplier: 'none', digits: 1,
     actual: 3.4, forecast: 3.2, previous: 3.3, revisedPrevious: null, sourceUrl: 'https://bea.gov',
   };
   const answering = (body: unknown, status = 200) =>
     vi.fn(async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
-  it('asks for one day and keeps only the fields and series the page prints', async () => {
+  it('asks for the day and its neighbours and keeps only the fields and series the page prints', async () => {
     const fetchImpl = answering([raw, { eventId: 'a:1', name: 'something else' }]);
-    expect(await fetchReleaseRows('2026-12-23', fetchImpl)).toEqual([PCE_ROW]);
+    expect(await fetchReleaseRows('2026-12-23', fetchImpl)).toEqual([{ ...PCE_ROW, period: '2026-11-01' }]);
     expect(vi.mocked(fetchImpl).mock.calls[0][0])
-      .toBe('https://biquote.io/api/calendar?from=2026-12-23&to=2026-12-24&countries=US');
+      .toBe('https://biquote.io/api/calendar?from=2026-12-22&to=2026-12-25&countries=US');
   });
 
   it.each([
     ['an error status', { error: 'down' }, 503],
     ['a body that is not a list', { events: [] }, 200],
-    ['an empty day', [], 200],
+    ['an empty answer', [], 200],
+    ['an answer cut off at the row cap', Array.from({ length: 200 }, () => raw), 200],
     ['a number sent as text', [{ ...raw, actual: '3.4' }], 200],
     ['a missing field', [{ ...raw, forecast: undefined }], 200],
   ])('rejects %s', async (_name, body, status) => {
@@ -145,7 +202,7 @@ describe('how long an answer is kept', () => {
   const hour = 60 * minute;
   const empty = (fetchedAt: number): DaySnapshot => ({ fetchedAt, rows: [] });
   const published = (fetchedAt: number): DaySnapshot => ({
-    fetchedAt, rows: [row({ eventId: 'a:840140001', utcDay: '2026-12-24', actual: 181 })],
+    fetchedAt, rows: [row({ eventId: 'a:840140001', utcDay: '2026-12-23', actual: 181 })],
   });
 
   it('is six hours normally, and never past the release itself', () => {
@@ -206,7 +263,7 @@ describe('when biquote is down', () => {
   it('refetches a durable entry that predates the release instead of showing it', async () => {
     const release = Date.parse(CLAIMS.at);
     const claims = (actual: number | null) =>
-      row({ eventId: 'a:840140001', utcDay: '2026-12-24', unit: 'none', multiplier: 'thousands', digits: 0, actual });
+      row({ eventId: 'a:840140001', utcDay: '2026-12-23', unit: 'none', multiplier: 'thousands', digits: 0, actual });
     const load = createReleaseFigureLoader({
       fetchRows: async () => [claims(190)],
       readDurable: async () => ({ fetchedAt: release - 60_000, rows: [claims(null)] }),

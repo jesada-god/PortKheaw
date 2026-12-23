@@ -1,3 +1,4 @@
+import { addDays } from './time';
 import type { MarketEvent, MarketEventKind } from './types';
 
 /**
@@ -24,8 +25,10 @@ export const RELEASE_SERIES: Partial<Record<MarketEventKind, { eventId: string; 
 /** The only fields kept from a biquote row. */
 export interface ReleaseRow {
   eventId: string;
-  /** UTC day of the release, `YYYY-MM-DD`. */
+  /** UTC day biquote files the release under, `YYYY-MM-DD`. Not always the real one. */
   utcDay: string;
+  /** First day of the month or quarter covered; for claims, the Saturday the week ended. */
+  period: string | null;
   unit: string;
   multiplier: string;
   digits: number;
@@ -97,15 +100,33 @@ export function utcDayOf(at: string): string {
   return new Date(at).toISOString().slice(0, 10);
 }
 
+/** How far biquote's date may sit from the schedule and still be the same release. */
+export const DATE_SLACK_DAYS = 1;
+
+/** The Saturday that ended the week a claims report covers. */
+function claimsWeekEnding(utcDay: string): string {
+  return addDays(utcDay, -(new Date(utcDay).getUTCDay() + 1));
+}
+
 /**
- * Series id AND day. PCE and GDP publish at the same instant, so time alone
+ * Series id AND date. PCE and GDP publish at the same instant, so time alone
  * cannot tell them apart, and the id alone matches every month of a series.
+ *
+ * The date may be a day out: biquote kept the claims of 2026-12-23 on the 24th,
+ * the Thursday they were moved from. No series publishes twice within that
+ * slack. Claims are weekly, so theirs must also cover the right week.
  */
 export function findReleaseRow(event: MarketEvent, rows: readonly ReleaseRow[]): ReleaseRow | null {
   const series = RELEASE_SERIES[event.kind];
   if (!series) return null;
   const day = utcDayOf(event.at);
-  return rows.find((row) => row.eventId === series.eventId && row.utcDay === day) ?? null;
+  const near = rows.filter((row) => row.eventId === series.eventId
+    && Math.abs(Date.parse(row.utcDay) - Date.parse(day)) <= DATE_SLACK_DAYS * 86_400_000);
+  if (event.kind === 'JOBLESS_CLAIMS') {
+    const week = claimsWeekEnding(day);
+    return near.find((row) => (row.period === null ? row.utcDay === day : row.period === week)) ?? null;
+  }
+  return near.find((row) => row.utcDay === day) ?? near[0] ?? null;
 }
 
 export function toReleaseFigure(

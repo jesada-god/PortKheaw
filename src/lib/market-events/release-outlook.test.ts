@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CARD_MUST_NOT_SAY,
   EVENT_FIGURE_MUST_NOT_SAY,
@@ -33,7 +33,7 @@ const EVENT: Record<MarketEventKind, MarketEvent> = {
   GDP: eventOf('gdp-2026-12-23'),
   NFP: eventOf('nfp-2026-12-04'),
   FOMC: eventOf('fomc-2026-12-09'),
-  JOBLESS_CLAIMS: eventOf('jobless-claims-2026-12-24'),
+  JOBLESS_CLAIMS: eventOf('jobless-claims-2026-12-23'),
 };
 const AFTER = '2026-12-31T00:00:00.000Z';
 const KINDS = Object.keys(EVENT) as MarketEventKind[];
@@ -43,6 +43,7 @@ function rowFor(kind: MarketEventKind, over: Partial<ReleaseRow> = {}): ReleaseR
   return {
     eventId: RELEASE_SERIES[kind]!.eventId,
     utcDay: utcDayOf(EVENT[kind].at),
+    period: null,
     unit: thousands ? 'none' : 'percent',
     multiplier: thousands ? 'thousands' : 'none',
     digits: thousands ? 0 : 1,
@@ -55,7 +56,7 @@ const shifted = (kind: MarketEventKind, hours: number) =>
 const before = (kind: MarketEventKind, over?: Partial<ReleaseRow>) =>
   buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, -1), true);
 const after = (kind: MarketEventKind, over?: Partial<ReleaseRow>, hours = 1) =>
-  buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, hours), true);
+  buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, hours), true, true);
 
 describe('the direction of every kind', () => {
   const NEAR = ['อาจขยับน้อย', 'อาจขยับน้อย'];
@@ -93,7 +94,7 @@ describe('every sentence', () => {
    */
   const GOLD: Record<Lean, RegExp> = {
     'มีโอกาสขึ้น': /ทอง[^ ]*มักได้แรงหนุน|มักหนุนทั้งหุ้นและทอง/,
-    'มีโอกาสลง': /ทองมักโดนกด|ทองมักเสีย|กดทอง|มักกดทั้งหุ้นและทอง|แรงกดต่อทั้งหุ้นและทอง/,
+    'มีโอกาสลง': /ทองมักโดนกด|กดทอง|มักกดทั้งหุ้นและทอง|แรงกดต่อทั้งหุ้นและทอง/,
     'อาจขยับน้อย': /ทองอาจขยับไม่มาก|ทองมักขยับน้อย|ทองก็อาจนิ่ง/,
     'ไปได้สองทาง': /$^/,
   };
@@ -101,7 +102,7 @@ describe('every sentence', () => {
     'มีโอกาสขึ้น': /มักหนุนทั้งหุ้นและทอง|หุ้นกับทองมักได้แรงหนุนทั้งคู่|ทั้งหุ้นและทองจึงมักได้แรงหนุน/,
     'มีโอกาสลง': /กดทั้งหุ้นและทอง|หุ้นกับทองมักโดนกดทั้งคู่|แรงกดต่อทั้งหุ้นและทอง/,
     'อาจขยับน้อย': /หุ้นและทองอาจขยับไม่มาก|หุ้นกับทองมักขยับน้อย|หุ้นกับทองก็อาจนิ่ง/,
-    'ไปได้สองทาง': /หุ้น.*(สองทาง|หรือ|แต่|ชั่งระหว่าง|ปนกัน|แรงหนุนและแรงถ่วง)|(หรือ|แต่).*หุ้น/,
+    'ไปได้สองทาง': /หุ้น.*(สองทาง|หรือ|แต่|ชั่งระหว่าง)|(หรือ|แต่).*หุ้น/,
   };
 
   it.each(EVERY_CASE)('$kind $id agrees with its chips in all three phrasings', ({ copy }) => {
@@ -117,6 +118,36 @@ describe('every sentence', () => {
     expect(new Set(copy.bodies.map((body) => body.slice(0, 6))).size).toBe(3);
   });
 
+  /*
+   * Three cases are read one under the other. Swapping every word for its
+   * opposite must not turn one of them into another.
+   */
+  it('builds the three cases of one release differently', () => {
+    const pairs: Array<[string, string]> = [
+      ['สูง', 'ต่ำ'], ['มาก', 'น้อย'], ['ขึ้น', 'ลง'], ['หนุน', 'กด'], ['เพิ่ม', 'ลด'], ['แข็งแรง', 'อ่อน'], ['ได้แรง', 'โดน'],
+    ];
+    const shape = (text: string) => pairs.reduce((shaped, [a, b]) => shaped.replaceAll(a, '~').replaceAll(b, '~'), text);
+    const sharedRun = (left: string, right: string) => {
+      let longest = 0;
+      for (let start = 0; start < left.length; start += 1) {
+        while (right.includes(left.slice(start, start + longest + 1)) && start + longest < left.length) longest += 1;
+      }
+      return longest;
+    };
+    expect(sharedRun(shape('ตัวเลขนี้ยิ่งสูงยิ่งแปลว่า'), shape('ตัวเลขนี้ยิ่งต่ำยิ่งแปลว่า'))).toBeGreaterThan(20);
+    for (const kind of KINDS) {
+      for (const phrasing of [0, 1, 2]) {
+        const [high, near, low] = (['high', 'near', 'low'] as const)
+          .map((id) => shape(OUTLOOK_COPY[kind]![id].bodies[phrasing]));
+        const name = `${kind} ${phrasing}`;
+        expect(new Set([high, near, low].map((text) => text.slice(0, 6))).size, name).toBe(3);
+        for (const [left, right] of [[high, near], [near, low], [high, low]]) {
+          expect(sharedRun(left, right), name).toBeLessThan(30);
+        }
+      }
+    }
+  });
+
   it('hedges, gives no advice, no odds and no price target', () => {
     for (const { copy } of EVERY_CASE) {
       for (const body of copy.bodies) {
@@ -124,6 +155,50 @@ describe('every sentence', () => {
         expect(body).not.toMatch(/ควรซื้อ|ควรขาย|แนะนำ|เป้าราคา|\d|%|แน่นอน/);
       }
     }
+  });
+});
+
+/**
+ * The Fed raised rates on 2026-12-09, a day on which copy that hoped for a cut
+ * was wrong. Every sentence must hold whichever way the Fed is going.
+ */
+describe('interest rates are never assumed to be heading anywhere', () => {
+  const RATES_MAY_RISE = /ดอกเบี้ย[^ ]*สูงขึ้นหรืออยู่สูงนานขึ้น/;
+  const PRESSURE_MAY_EASE = /แรงกดดันด้านดอกเบี้ย[^ ]*เบาลง/;
+  const ASSUMES_A_PATH = new RegExp([
+    '(ลด|หั่น|ตรึง|คง|เลื่อน)[^ ]{0,12}ดอกเบี้ย',
+    'ขึ้นดอกเบี้ย',
+    'ดอกเบี้ย(?![^ ]{0,8}เบาลง)[^ ]{0,12}(ลง|ลด)',
+    'ดอกเบี้ย[^ ]{0,8}ขาขึ้น|ดอกเบี้ย[^ ]{0,8}ขาลง',
+    'หวัง',
+    '(ไม่|ยัง|ต้อง)[^ ]{0,8}รีบ(?!หาที่หลบภัย)',
+    'Fed[^ ]{0,20}(ช่อง|ผ่อนคลาย|ใจเย็น)',
+  ].join('|'));
+  /** A hot number for prices or growth. Claims are inverted: many is weak. */
+  const isHot = (kind: MarketEventKind, id: string) => (id === 'high') === (kind !== 'JOBLESS_CLAIMS');
+
+  it.each([
+    'คนหวังให้ลดดอกเบี้ย', 'ดอกเบี้ยอาจลดลงช้าลง', 'Fed ก็ไม่ต้องรีบลดดอกเบี้ย', 'ดอกเบี้ยอาจลงช้า',
+    'Fed มีช่องให้ลดดอกเบี้ยมากขึ้น', 'ความหวังเรื่องดอกเบี้ย', 'Fed อาจต้องคงดอกเบี้ยสูงต่อ',
+    'เศรษฐกิจดีจน Fed ต้องขึ้นดอกเบี้ย', 'ดอกเบี้ยมีโอกาสลงเร็วขึ้น',
+  ])('would catch "%s"', (text) => {
+    expect(text).toMatch(ASSUMES_A_PATH);
+  });
+
+  it('says both halves in every sentence with a direction, before and after', () => {
+    const directed = [
+      ...EVERY_CASE.flatMap(({ kind, id, copy }) => copy.bodies.map((text) => ({ kind, id, text }))),
+      ...KINDS.filter(isSummarised).flatMap((kind) => Object.entries(SUMMARY_COPY[kind])
+        .flatMap(([id, bodies]) => bodies.map((text) => ({ kind, id, text })))),
+    ];
+    expect(directed).toHaveLength((7 + 6) * 9);
+    for (const { kind, id, text } of directed) {
+      expect(text).not.toMatch(ASSUMES_A_PATH);
+      if (id === 'near') continue;
+      expect(text).toMatch(isHot(kind, id) ? RATES_MAY_RISE : PRESSURE_MAY_EASE);
+      expect(text).not.toMatch(isHot(kind, id) ? PRESSURE_MAY_EASE : RATES_MAY_RISE);
+    }
+    for (const text of Object.values(WATCH_COPY).flat()) expect(text).not.toMatch(ASSUMES_A_PATH);
   });
 });
 
@@ -135,21 +210,21 @@ it('says nothing on any banned list, in any state of any release', () => {
     OUTLOOK_DISCLAIMER_TH,
     ...EVERY_CASE.flatMap(({ copy }) => [...copy.bodies, copy.stocks, copy.gold]),
   ];
-  for (const event of MARKET_EVENTS) {
-    for (const hours of [-1, 1, 48]) {
-      for (const forecast of [null, 3]) {
-        for (const actual of [null, 1, 3, 3.1, 90]) {
-          for (const previous of [null, 2, 4]) {
-            const row = rowFor(event.kind, { forecast, actual, previous });
-            const now = new Date(Date.parse(event.at) + hours * 3_600_000);
-            const outlook = buildReleaseOutlook(event, row, now, true)!;
-            said.push(outlook.headingTh, outlook.statusTh ?? '', outlook.introTh ?? '', outlook.revisionTh ?? '',
-              outlook.summary?.bodyTh ?? '', outlook.summary?.watchTh ?? '',
-              ...outlook.cases.map((item) => item.titleTh),
-              toReleaseFigure(event, row, now)!.comparisonTh ?? '');
-          }
-        }
-      }
+  // Kind and phrasing decide every sentence, so one release of each pair covers them all.
+  const distinct = new Map(MARKET_EVENTS.map((event) => [`${event.kind} ${phrasingIndex(event)}`, event]));
+  expect(distinct.size).toBeGreaterThan(KINDS.length * 2);
+  const everyState = [-1, 1, 48].flatMap((hours) => [null, 3].flatMap((forecast) =>
+    [null, 1, 3, 3.1, 90].flatMap((actual) => [null, 2, 4].flatMap((previous) =>
+      [true, false].map((direction) => ({ hours, direction, figures: { forecast, actual, previous } }))))));
+  for (const event of distinct.values()) {
+    for (const { hours, direction, figures } of everyState) {
+      const row = rowFor(event.kind, figures);
+      const now = new Date(Date.parse(event.at) + hours * 3_600_000);
+      const outlook = buildReleaseOutlook(event, row, now, true, direction)!;
+      said.push(outlook.headingTh, outlook.statusTh ?? '', outlook.introTh ?? '', outlook.revisionTh ?? '',
+        outlook.summary?.bodyTh ?? '', outlook.summary?.watchTh ?? '',
+        ...outlook.cases.map((item) => item.titleTh),
+        toReleaseFigure(event, row, now)!.comparisonTh ?? '');
     }
   }
   said.push(...KINDS.filter(isSummarised).flatMap((kind) =>
@@ -161,6 +236,11 @@ it('says nothing on any banned list, in any state of any release', () => {
   said.push(...sameTimeViews(MARKET_EVENTS, releasesOf(['PCE', 'GDP'])).map((view) => view.noteTh ?? ''));
   const text = [...new Set(said)].join('\n');
   for (const phrase of banned) expect(text, `must not say "${phrase}"`).not.toContain(phrase);
+  // The forecast is biquote's own. Calling it the market's would be untrue.
+  expect(text).not.toMatch(/ตลาด(คาด|มอง|รอ|ประเมิน)|มองกันไว้/);
+  // The number is Core PCE, so "PCE" alone names something else.
+  expect(text).toContain('Core PCE');
+  expect(text.replaceAll('Core PCE', '')).not.toContain('PCE');
 });
 
 describe('near the forecast', () => {
@@ -238,7 +318,7 @@ describe('before the release', () => {
     expect(titles('FOMC', null)[0]).toBe('เข้มงวดกว่าที่ตลาดคิด');
   });
 
-  it('opens with the move the market has pencilled in, against the revised number', () => {
+  it('opens with the move the forecast implies, against the revised number', () => {
     expect(before('JOBLESS_CLAIMS', { forecast: 184, previous: 181 })!.introTh).toMatch(/184K.*181K|181K.*184K/);
     expect(before('JOBLESS_CLAIMS', { forecast: 184, previous: 181 })!.introTh).toMatch(/เพิ่ม|สูงกว่า/);
     const down = before('JOBLESS_CLAIMS', { forecast: 184, previous: 181, revisedPrevious: 190 })!.introTh;
@@ -261,7 +341,10 @@ describe('after the release', () => {
     const { stocks, gold } = OUTLOOK_COPY[kind]![id];
     const { headingTh } = after(kind, { forecast, actual })!;
     const absent = LEANS.filter((lean) => lean !== stocks && lean !== gold);
-    for (const text of [headingTh, ...SUMMARY_COPY[kind][id]]) {
+    const both = { 'มีโอกาสลง': 'ซึ่งมักกดทั้งหุ้นและทอง', 'มีโอกาสขึ้น': 'ซึ่งมักหนุนทั้งหุ้นและทอง' };
+    for (const said of [headingTh, ...SUMMARY_COPY[kind][id]]) {
+      // The owner's own wording for the two cases where both assets lean one way.
+      const text = Object.entries(both).reduce((all, [lean, clause]) => all.replace(clause, `หุ้นและทอง${lean}`), said);
       expect(text).toContain(stocks);
       expect(text).toContain(gold);
       for (const lean of absent) expect(text, lean).not.toContain(lean);
@@ -301,7 +384,7 @@ describe('after the release', () => {
     for (const event of MARKET_EVENTS) {
       for (const actual of [100, 150, 180, 184, 187, 230]) {
         const row = rowFor(event.kind, { actual, forecast: 184 });
-        expect(JSON.stringify(buildReleaseOutlook(event, row, AFTER, true))).not.toMatch(/[^,:[]\{\w|undefined|NaN/);
+        expect(JSON.stringify(buildReleaseOutlook(event, row, AFTER, true, true))).not.toMatch(/[^,:[]\{\w|undefined|NaN/);
       }
     }
   });
@@ -317,6 +400,13 @@ describe('after the release', () => {
     ['GDP', 4.3, 4.3, 'ตามคาด: หุ้นและทองอาจขยับน้อย'],
   ] as const)('%s %s against %s reads "%s"', (kind, actual, forecast, headline) => {
     expect(after(kind, { actual, forecast })!.headingTh).toBe(headline);
+  });
+
+  it('reads the way the owner wrote it for Core PCE', () => {
+    const [first] = SUMMARY_COPY.PCE.high;
+    expect(first.replace('{a}', '3.4%').replace('{f}', '3.2%')).toBe(
+      'Core PCE ออกมา 3.4% สูงกว่าคาดการณ์ 3.2% แปลว่าเงินเฟ้อยังลงยาก ดอกเบี้ยจึงอาจสูงขึ้นหรืออยู่สูงนานขึ้น ซึ่งมักกดทั้งหุ้นและทอง',
+    );
   });
 
   it('reports a revision only when both numbers are known and differ', () => {
@@ -335,7 +425,7 @@ describe('after the release', () => {
       expect(JSON.stringify(outlook)).not.toMatch(/หุ้น|ทอง/);
       return outlook.introTh;
     };
-    expect(intro('FOMC', { actual: 4.25, previous: 4 })).toMatch(/เพิ่มจากครั้งก่อน.*เทียบกับที่ตลาดคาดไม่ได้/);
+    expect(intro('FOMC', { actual: 4.25, previous: 4 })).toMatch(/เพิ่มจากครั้งก่อน.*ไม่มีตัวเลขคาดการณ์ให้เทียบ/);
     expect(intro('CPI', { actual: 3, previous: 3.7 })).toContain('ลดจากครั้งก่อนที่ 3.7%');
     expect(intro('CPI', { actual: 3.7, previous: 3.7 })).toContain('เท่ากับครั้งก่อน');
     expect(intro('CPI', { actual: 3.7 })).toContain('ไม่มีตัวเลขครั้งก่อนให้เทียบ');
@@ -354,6 +444,60 @@ describe('after the release', () => {
 
   it('does not call it missing when the source could not be read', () => {
     expect(buildReleaseOutlook(EVENT.CPI, null, shifted('CPI', 48), false)).toBeNull();
+  });
+});
+
+describe('with the direction flag off, which is the default', () => {
+  const off = (kind: MarketEventKind, over: Partial<ReleaseRow>, hours = 1) =>
+    buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, hours), true)!;
+
+  it.each([
+    ['PCE', { actual: 3.4, forecast: 3.2, previous: 3.3 }, 'สูงกว่าคาด 0.2 จุดเปอร์เซ็นต์',
+      'Core PCE ออกมา 3.4% สูงกว่าคาดการณ์ 3.2% และสูงกว่าครั้งก่อนที่ 3.3%'],
+    ['GDP', { actual: 4.3, forecast: 4.3, previous: 4.3 }, 'ตามคาด',
+      'GDP ออกมา 4.3% เท่ากับคาดการณ์ 4.3% และเท่ากับครั้งก่อนที่ 4.3%'],
+    ['JOBLESS_CLAIMS', { actual: 180, forecast: 184, previous: 181, revisedPrevious: 179 }, 'ต่ำกว่าคาดเล็กน้อย 4K',
+      'ยอดขอรับสวัสดิการว่างงานออกมา 180K ต่ำกว่าคาดการณ์ 184K และสูงกว่าครั้งก่อนที่ 179K'],
+    ['PPI', { actual: 0, forecast: 0.4 }, 'ต่ำกว่าคาด 0.4 จุดเปอร์เซ็นต์',
+      'เงินเฟ้อฝั่งผู้ผลิตออกมา 0.0% ต่ำกว่าคาดการณ์ 0.4%'],
+  ] as const)('%s states the comparison and stops', (kind, over, heading, intro) => {
+    const outlook = off(kind, over);
+    expect(outlook).toMatchObject({ headingTh: heading, introTh: intro, summary: null, cases: [] });
+    expect(JSON.stringify(outlook)).not.toMatch(/หุ้น|ทอง|มัก|อาจ|มีโอกาส/);
+  });
+
+  it('keeps the revision, and the three cases before the number', () => {
+    expect(off('NFP', { actual: -6, forecast: 37, previous: 165, revisedPrevious: 144 }).revisionTh)
+      .toBe('ครั้งก่อนถูกปรับจาก 165K เป็น 144K');
+    expect(off('PCE', { forecast: 3.2 }, -1).cases).toHaveLength(3);
+    expect(off('PCE', { forecast: 3.2 }, 1)).toMatchObject({ statusTh: 'รอตัวเลขอัปเดต' });
+    expect(off('PCE', { forecast: 3.2 }, 1).cases).toHaveLength(3);
+  });
+
+  it('draws no combined picture either', () => {
+    const releases = Object.fromEntries((['PCE', 'GDP'] as const).map((kind) => {
+      const over = { actual: 3.4, forecast: 3.2 };
+      return [EVENT[kind].id, { ...toReleaseFigure(EVENT[kind], rowFor(kind, over), AFTER)!, outlook: off(kind, over) }];
+    }));
+    expect(sameTimeViews(MARKET_EVENTS, releases)).toEqual([]);
+  });
+
+  it('is what the page gets unless the flag says otherwise', async () => {
+    const loadWith = async (flag: string | undefined) => {
+      vi.stubEnv('MARKET_EVENTS_RESULT_DIRECTION', flag);
+      const load = createReleaseFigureLoader({
+        fetchRows: async () => [rowFor('PCE', { actual: 3.4, forecast: 3.2 })],
+        readDurable: (_day, _age, refresh) => refresh(),
+        clock: () => Date.parse(AFTER),
+      });
+      const view = (await load([EVENT.PCE.id]))[EVENT.PCE.id];
+      vi.unstubAllEnvs();
+      expect(view.comparisonTh).toBe('สูงกว่าคาด');
+      return view.outlook!.summary;
+    };
+    expect(await loadWith(undefined)).toBeNull();
+    expect(await loadWith('false')).toBeNull();
+    expect(await loadWith('true')).toMatchObject({ stocks: 'มีโอกาสลง', gold: 'มีโอกาสลง' });
   });
 });
 
@@ -412,10 +556,10 @@ describe('releases at the same instant', () => {
 
   it.each([
     // [PCE vs 3.2, GDP vs 4.3, stocks, gold, what it is put down to]
-    [3.4, 4.3, 'มีโอกาสลง', 'มีโอกาสลง', 'PCE สูงกว่าคาด ส่วน GDP ตามคาด ภาพรวมจึงเอนไปทาง PCE'],
+    [3.4, 4.3, 'มีโอกาสลง', 'มีโอกาสลง', 'Core PCE สูงกว่าคาด ส่วน GDP ตามคาด ภาพรวมจึงเอนไปทาง Core PCE'],
     [3.2, 3, 'ไปได้สองทาง', 'มีโอกาสขึ้น', 'ภาพรวมจึงเอนไปทาง GDP'],
-    [3.4, 5, 'ไปได้สองทาง', 'มีโอกาสลง', 'ฝั่งทองมีโอกาสลง เพราะ PCE กับ GDP ให้ภาพเดียวกัน'],
-    [3, 5, 'ไปได้สองทาง', 'ไปได้สองทาง', 'เพราะ PCE เอนไปทางขึ้น แต่ GDP เอนไปทางลง'],
+    [3.4, 5, 'ไปได้สองทาง', 'มีโอกาสลง', 'ฝั่งทองมีโอกาสลง เพราะ Core PCE กับ GDP ให้ภาพเดียวกัน'],
+    [3, 5, 'ไปได้สองทาง', 'ไปได้สองทาง', 'เพราะ Core PCE เอนไปทางขึ้น แต่ GDP เอนไปทางลง'],
     [3.2, 4.3, 'อาจขยับน้อย', 'อาจขยับน้อย', 'ตามคาดเหมือนกัน'],
   ] as const)('PCE %s with GDP %s: stocks %s, gold %s', (pce, gdp, stocks, gold, reason) => {
     const { noteTh, overall } = only(pair(pce, gdp));
@@ -428,7 +572,7 @@ describe('releases at the same instant', () => {
 
   it('only warns while one is still out, or has no forecast to be held to', () => {
     for (const releases of [releasesOf(['PCE', 'GDP']), pair(3.4, null), pair(3.4, 4.3, null)]) {
-      expect(only(releases)).toEqual({ noteTh: 'PCE กับ GDP ออกเวลาเดียวกัน ผลอาจหักล้างกัน', overall: null });
+      expect(only(releases)).toEqual({ noteTh: 'Core PCE กับ GDP ออกเวลาเดียวกัน ผลอาจหักล้างกัน', overall: null });
     }
     const unread = pair(3.4, 4.3);
     unread[EVENT.GDP.id].outlook = null;
@@ -449,6 +593,7 @@ it('turns from the three cases into one summary when the number arrives', async 
     fetchRows: async () => [rowFor('JOBLESS_CLAIMS', { actual, forecast: 184, previous: 181 })],
     readDurable: (_day, _age, refresh) => refresh(),
     clock: () => now,
+    resultDirection: () => true,
   });
   const outlook = async () => (await load([EVENT.JOBLESS_CLAIMS.id]))[EVENT.JOBLESS_CLAIMS.id].outlook!;
   expect(await outlook()).toMatchObject({ statusTh: null, summary: null });
