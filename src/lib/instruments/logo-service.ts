@@ -6,7 +6,7 @@ import { LogoFiles } from './logo-files';
 import { createLogoSource } from './logo-source';
 import { createSupabaseLogoStorage } from './logo-storage';
 import { persistInstrumentLogos } from './logo-store';
-import { isLogoFileUrl, logoFileUrl, parseLogoSymbol } from './logo-url';
+import { isCurrentLogoFileUrl, isLogoFileUrl, logoFileUrl, parseLogoSymbol } from './logo-url';
 
 let instance: LogoFiles | null = null;
 
@@ -40,8 +40,13 @@ export function getLogoFiles(): LogoFiles | null {
  * returned untouched, exactly as before this route existed.
  */
 export function servedLogoUrl(symbol: string, persisted: string | null): string | null {
-  if (isLogoFileUrl(persisted)) return persisted;
-  if (persisted?.startsWith('/')) return persisted;
+  if (isCurrentLogoFileUrl(persisted)) return persisted;
   const canonical = parseLogoSymbol(symbol);
+  /*
+   * An older preparation: ask without the version, because browsers were told to
+   * keep the versioned address for 30 days and would never reach the new file.
+   */
+  if (isLogoFileUrl(persisted)) return canonical ? logoFileUrl(canonical) : persisted;
+  if (persisted?.startsWith('/')) return persisted;
   return canonical && serverEnv.LOGO_DEV_SECRET_KEY ? logoFileUrl(canonical) : persisted;
 }

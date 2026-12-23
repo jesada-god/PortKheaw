@@ -1,5 +1,6 @@
 import { normalizeLogoImage } from './logo-image';
 import type { LogoSource } from './logo-source';
+import { isCurrentLogoVersion } from './logo-url';
 
 /**
  * One stored logo per symbol, shared by every reader.
@@ -141,7 +142,8 @@ export class LogoFiles {
       if (bytes) {
         return {
           status: 'found', version: state.version, bytes,
-          refreshDue: due && this.deps.source !== null,
+          refreshDue: this.deps.source !== null
+            && (due || (!isCurrentLogoVersion(state.version) && !state.reason)),
         };
       }
       return null;
@@ -192,7 +194,7 @@ export class LogoFiles {
 
   private async fetchAndStore(symbol: string, source: LogoSource): Promise<void> {
     const previous = await this.readJson<LogoState>(statePath(symbol));
-    const held = previous?.version
+    const held = previous?.version && isCurrentLogoVersion(previous.version)
       && await this.deps.storage.read(filePath(symbol, previous.version)) ? previous : null;
     const fetched = await source(symbol, held?.etag ?? null);
     const image = fetched.status === 'found' ? await normalizeLogoImage(fetched.bytes) : null;

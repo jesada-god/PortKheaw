@@ -7,6 +7,7 @@ import type { ProviderResult, SymbolSearchResult } from '@/src/lib/market-data/t
 import type { InstrumentAssetType } from './types';
 import { normalizeLogoUrl } from './logo-policy';
 import { servedLogoUrl } from './logo-service';
+import { isLogoFileUrl } from './logo-url';
 
 export interface InstrumentSearchOptions {
   assetType?: InstrumentAssetType;
@@ -53,7 +54,7 @@ async function readPersistedLogos(
   const closest = new Set(symbols.slice(0, SEARCH_LOGO_FETCH_LIMIT));
   for (const row of (data ?? []) as unknown as Array<{ symbol: string; logo_url: string | null }>) {
     const persisted = normalizeLogoUrl(row.logo_url);
-    logos.set(row.symbol, closest.has(row.symbol) ? servedLogoUrl(row.symbol, persisted) : persisted);
+    logos.set(row.symbol, closest.has(row.symbol) || isLogoFileUrl(persisted) ? servedLogoUrl(row.symbol, persisted) : persisted);
   }
   return logos;
 }

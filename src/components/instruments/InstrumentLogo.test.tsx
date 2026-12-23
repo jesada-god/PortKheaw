@@ -70,7 +70,10 @@ describe('InstrumentLogo', () => {
     expect(logo.style.width).toBe('40px');
     expect(logo.style.getPropertyValue('--instrument-logo-desktop-size')).toBe('44px');
     expect(logo.style.getPropertyValue('--instrument-logo-mobile-size')).toBe('40px');
-    for (const token of ['rounded-full', 'bg-white', 'overflow-hidden', 'shrink-0']) {
+    // Inline, not `bg-white`: the dark themes repaint that class.
+    expect(logo.style.backgroundColor).toBe('rgb(255, 255, 255)');
+    expect(logo.className).not.toContain('bg-white');
+    for (const token of ['rounded-full', 'overflow-hidden', 'shrink-0']) {
       expect(logo.className).toContain(token);
     }
     // Unknown artwork is inset so the circle never cuts its corners.

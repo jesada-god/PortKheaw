@@ -9,7 +9,7 @@ import {
 } from './logo-files';
 import { LOGO_SIZE, MAX_LOGO_BYTES, normalizeLogoImage } from './logo-image';
 import { createLogoSource, type LogoFetchResult } from './logo-source';
-import { parseLogoSymbol } from './logo-url';
+import { isCurrentLogoVersion, parseLogoSymbol } from './logo-url';
 
 /** What the bucket keeps. It outlives any one `LogoFiles`, as a restart needs. */
 class MemoryStorage implements LogoStorage {
@@ -127,6 +127,21 @@ describe('LogoFiles', () => {
     expect(await files.resolve('NVDA')).toEqual(first);
   });
 
+  it('remakes a file prepared by older rules, serving it meanwhile and asking once', async () => {
+    const files = instance();
+    await files.resolve('NVDA');
+    const old = { version: 'abc123', etag: 'red', checkedAt: clock, nextCheckAt: clock + LOGO_RECHECK_MS };
+    storage.objects.set('NVDA/state.json', new TextEncoder().encode(JSON.stringify(old)));
+    storage.objects.set('NVDA/abc123.webp', new Uint8Array([1]));
+    expect(await files.resolve('NVDA')).toMatchObject({ version: 'abc123', refreshDue: true });
+    await files.refresh('NVDA');
+    // No etag is offered: the source must send the picture again.
+    expect(source).toHaveBeenLastCalledWith('NVDA', null);
+    const remade = await files.resolve('NVDA');
+    expect(remade).toMatchObject({ status: 'found', refreshDue: false });
+    expect(remade.status === 'found' && isCurrentLogoVersion(remade.version)).toBe(true);
+  });
+
   it('gives a changed picture a new version', async () => {
     const files = instance();
     const first = await files.resolve('NVDA');
@@ -198,6 +213,40 @@ describe('normalizeLogoImage', () => {
     }
     expect((right - left) / (bottom - top)).toBeCloseTo(2, 1);
     expect(Math.hypot(right - left, bottom - top)).toBeLessThanOrEqual(LOGO_SIZE);
+  });
+
+  /** A 100x100 tile with a block of another colour on it, prepared and read back. */
+  async function prepared(tile: string, mark: string, size: number, at: number) {
+    const input = await sharp(await picture(tile, 100, 100))
+      .composite([{ input: await picture(mark, size, size), left: at, top: at }]).png().toBuffer();
+    const image = await normalizeLogoImage(input);
+    if (!image.ok) throw new Error('expected an image');
+    const { data, info } = await sharp(image.bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    return (x: number, y: number) => [...data.subarray((y * info.width + x) * 4, (y * info.width + x) * 4 + 4)];
+  }
+  const isBlue = ([r, , b, alpha]: number[]) => alpha === 255 && b! > 150 && r! < 80;
+
+  it('carries a coloured tile to the edge of the circle, with the mark uncut', async () => {
+    // The mark fills the tile corner to corner, so a plain crop would cut it.
+    const at = await prepared('#0000cc', '#ffffff', 90, 5);
+    for (const [x, y] of [[0, 0], [127, 127], [64, 2], [2, 64], [18, 18], [109, 109]]) {
+      expect(isBlue(at(x!, y!))).toBe(true);
+    }
+    expect(at(64, 64)[0]).toBeGreaterThan(240);
+  });
+
+  it('enlarges a small mark lost on a white tile', async () => {
+    const at = await prepared('#ffffff', '#0000cc', 20, 40);
+    expect(isBlue(at(30, 30))).toBe(true);
+    expect(at(4, 64)[0]).toBeGreaterThan(240);
+  });
+
+  it('lets a mark that is a disc fill the circle', async () => {
+    const disc = await sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><circle cx="100" cy="100" r="60" fill="#0000cc"/></svg>')).png().toBuffer();
+    const image = await normalizeLogoImage(disc);
+    if (!image.ok) throw new Error('expected an image');
+    const { data } = await sharp(image.bytes).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    expect(data[(64 * LOGO_SIZE + 2) * 4 + 3]).toBeGreaterThan(200);
   });
 
   it('refuses a strip of lettering from a source but accepts it by hand', async () => {

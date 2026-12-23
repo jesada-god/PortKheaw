@@ -52,7 +52,10 @@ function initial(symbol: string): string {
  * and does not change with the theme; the letter sits on the same tile so a
  * list with a gap in it still reads as one column.
  */
-const TILE = 'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border)] bg-white';
+const TILE = 'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:ring-1 after:ring-inset after:ring-[var(--border)]';
+
+/** Inline, because the theme layer repaints `bg-white` and slate text as theme surfaces. */
+const TILE_COLOURS = { backgroundColor: '#ffffff', color: '#334155' } as const;
 
 export function InstrumentLogo({
   symbol,
@@ -108,6 +111,7 @@ export function InstrumentLogo({
     if (node.naturalWidth === 0) fail();
   };
   const style = {
+    ...TILE_COLOURS,
     position: 'relative',
     width: mobileSize ?? size,
     height: mobileSize ?? size,
@@ -116,10 +120,10 @@ export function InstrumentLogo({
   } as CSSProperties;
   const responsiveSize = 'sm:!size-[var(--instrument-logo-desktop-size)]';
   /*
-   * Our own files are prepared to fit the circle. Anything else is a square of
-   * unknown artwork, so it is inset until its corners fall inside the edge.
+   * Our own files and the bundled marks are drawn to fill the circle. Anything
+   * else is a square of unknown artwork, inset until its corners fall inside.
    */
-  const inset = ownFile ? '' : 'p-[14.6%]';
+  const inset = ownFile || localLogo ? '' : 'p-[14.6%]';
 
   if (!normalizedLogoUrl || failed) {
     return (
@@ -127,7 +131,7 @@ export function InstrumentLogo({
         role="img"
         aria-label={`โลโก้สำรอง ${companyName || symbol}`}
         style={style}
-        className={cn(responsiveSize, TILE, 'figure text-sm font-bold text-slate-700', className)}
+        className={cn(responsiveSize, TILE, 'figure text-sm font-bold', className)}
       >
         {initial(symbol)}
       </span>
