@@ -182,7 +182,7 @@ export function NewsFeed({
   /*
     The age cut is taken against the time the feed arrived, not the render
     clock, so a re-render can never change which stories are listed. The list
-    reaches back a week; only the summary is held to 48 hours.
+    reaches back two weeks; only the summary is held to 48 hours.
   */
   const items = useMemo(() => {
     if (feed.key !== feedKey) return EMPTY_ARTICLES;

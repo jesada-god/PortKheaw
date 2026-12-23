@@ -73,8 +73,8 @@ function summaryCiting(urls: string[], hours = 3): { summary: NewsSummary; stale
 }
 
 describe('the Home news feed', () => {
-  it('lists the last week, holdings first, and nothing older', async () => {
-    mockFetch([article('market', 1), article('holding', 5, ['ASTS']), article('older', 60), article('ancient', 24 * 8)]);
+  it('lists the last two weeks, holdings first, and nothing older', async () => {
+    mockFetch([article('market', 1), article('holding', 5, ['ASTS']), article('older', 60), article('ancient', 24 * 15)]);
     await mount(<NewsFeed home withScopeFilter portfolioSymbols={['ASTS']} watchlistSymbols={[]} />);
     const titles = titlesIn(container);
     expect(titles[0]).toContain('Headline holding');
@@ -108,15 +108,15 @@ describe('the Home news feed', () => {
     expect(titlesIn(container)).toHaveLength(10);
   });
 
-  it('says there is nothing new in 48 hours, over the week\'s stories', async () => {
+  it('says there is nothing new in 48 hours, over the older stories', async () => {
     mockFetch([article('old', 60), article('older', 90)]);
     await mount(<NewsFeed home marketWide />);
     expect(container.querySelector('[data-testid="news-home-no-fresh"]')?.textContent).toBe('ยังไม่มีข่าวใหม่ใน 48 ชั่วโมง · ข่าวล่าสุดที่มี');
     expect(titlesIn(container)).toHaveLength(2);
   });
 
-  it('shows the empty state when the week has nothing', async () => {
-    mockFetch([article('ancient', 24 * 9)]);
+  it('shows the empty state when two weeks have nothing', async () => {
+    mockFetch([article('ancient', 24 * 15)]);
     await mount(<NewsFeed home marketWide />);
     expect(container.querySelector('[data-testid="news-home-empty"]')?.textContent).toBe('ยังไม่มีข่าวใหม่ใน 48 ชั่วโมง');
   });

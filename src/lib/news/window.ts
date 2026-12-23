@@ -5,11 +5,12 @@
 export const MARKET_NEWS_MAX_AGE_HOURS = 48;
 
 /**
- * The Home list under the summary reaches back a week: the news source runs
- * about a day behind, so 48 hours alone leaves two or three stories. Each row
+ * The Home list under the summary reaches back two weeks: the news source runs
+ * about a day behind and a week holds only six to eight market stories, so 48 hours
+ * alone leaves two or three and a week stops short of ten. Each row
  * carries its date, and the summary itself still uses only the last 48 hours.
  */
-export const HOME_NEWS_LIST_MAX_AGE_HOURS = 7 * 24;
+export const HOME_NEWS_LIST_MAX_AGE_HOURS = 14 * 24;
 /** Home shows five stories, and five more behind "ดูเพิ่มเติม". */
 export const HOME_NEWS_PREVIEW_COUNT = 5;
 export const HOME_NEWS_MAX_COUNT = 10;
