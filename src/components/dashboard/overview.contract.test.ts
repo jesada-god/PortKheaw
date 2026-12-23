@@ -41,11 +41,12 @@ describe('Overview dashboard contracts', () => {
     expect(dashboard).not.toContain('provider error');
   });
 
-  it('keeps mobile market cards scroll-contained and desktop cards in a grid', () => {
-    const dashboard = read('src/components/dashboard/DashboardClient.tsx');
-    expect(dashboard).toContain('overflow-x-auto');
-    expect(dashboard).toContain('snap-mandatory');
-    expect(dashboard).toContain('xl:grid-cols-4');
+  it('draws the market as one scroll-contained strip', () => {
+    const strip = read('src/components/dashboard/MarketTodaySection.tsx');
+    const css = read('src/themes/foundation.css');
+    expect(strip).toContain('home-strip');
+    const rule = css.slice(css.indexOf('.home-strip {'));
+    expect(rule.slice(0, rule.indexOf('}'))).toContain('overflow-x: auto');
   });
 
   it('keeps the compact service status readable without truncating its Thai label', () => {
@@ -80,7 +81,7 @@ describe('Overview dashboard contracts', () => {
    */
   it('renders Home sections from the ordered list, with the portfolio leading', () => {
     const dashboard = read('src/components/dashboard/DashboardClient.tsx');
-    const body = dashboard.slice(dashboard.indexOf('<main className="mx-auto w-full max-w-[1440px]'));
+    const body = dashboard.slice(dashboard.indexOf('<main className="home-stack mx-auto w-full max-w-[1440px]'));
     const run = body.indexOf('{sections.map((key) => (');
     expect(run).toBeGreaterThan(-1);
     expect(dashboard).toContain('orderedOverviewSections({');
@@ -102,7 +103,7 @@ describe('Overview dashboard contracts', () => {
       '<WatchlistSection',
       '<UpcomingSection',
       '<NewsSection',
-      '<MarketEventsCard',
+      '<NextEventsCard',
     ]) {
       expect(dashboard.indexOf(marker), `${marker} must be in sectionNodes`)
         .toBeGreaterThan(-1);

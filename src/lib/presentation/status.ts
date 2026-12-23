@@ -110,7 +110,8 @@ export interface StatusPresentation {
 
 export const STATUS_PRESENTATION: Readonly<Record<StatusLevel, StatusPresentation>> = {
   good: { icon: 'trending_up', dot: '🟢', token: '--positive', soft: '--positive-soft', line: '--positive-line', fallbackLabel: 'แข็งแรง' },
-  neutral: { icon: 'trending_flat', dot: '🟡', token: '--warning', soft: '--warning-soft', line: '--warning-line', fallbackLabel: 'ทรงตัว' },
+  /* Gray, not amber: a flat reading is not a warning (see `--flat`). */
+  neutral: { icon: 'trending_flat', dot: '⚫', token: '--flat', soft: '--flat-soft', line: '--flat-line', fallbackLabel: 'ทรงตัว' },
   /*
    * `--caution` rather than a second use of `--warning`. 🟡 and 🟠 are two
    * different sentences — "ปกติ ระวังไว้" and "อ่อนแรงแล้ว" — and painting them

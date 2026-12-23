@@ -185,7 +185,7 @@ export const PHASE2_FLAGS = [
     requires: [],
     forbids: [],
     requiresAuth: false,
-    markers: ['market-today-strip', 'market-today-status', 'market-today-reasons'],
+    markers: ['market-today-strip', 'market-today-sentence'],
     note: 'The only flag that spends: six provider quotes behind a 60s shared '
       + 'cache. Visible signed out.',
   },

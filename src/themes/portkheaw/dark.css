@@ -7,16 +7,16 @@
 */
 html[data-theme="portkheaw"][data-appearance="dark"],
 html[data-theme="portkheaw"]:not([data-appearance]) {
-  --bg: #070A08;
-  --surface: #0D120F;
-  --surface-elevated: #121A15;
-  --surface-hover: #172019;
-  --surface-selected: #1B261E;
-  --text: #F4F7F5;
-  --text-secondary: #B7C1BA;
-  --text-muted: #89958D;
-  --border: #223128;
-  --border-strong: #304438;
+  --bg: #0B0C0E;
+  --surface: #17191D;
+  --surface-elevated: #1F2227;
+  --surface-hover: #23262B;
+  --surface-selected: #2A2E34;
+  --text: #F4F5F7;
+  --text-secondary: #B4B8BF;
+  --text-muted: #8D929A;
+  --border: #2A2D33;
+  --border-strong: #3A3E45;
   --accent: #D7FF00;
   --accent-hover: #E2FF4D;
   --accent-active: #C7EC00;
@@ -65,10 +65,10 @@ html[data-theme="portkheaw"]:not([data-appearance]) {
   --role-admin-border: var(--role-admin);
   --role-admin-bg: color-mix(in srgb, var(--role-admin) 18%, transparent);
   --focus-ring: #D7FF00;
-  --input-bg: #0A0F0C;
-  --chart-bg: #0D120F;
-  --chart-grid: #223128;
-  --chart-axis: #89958D;
+  --input-bg: #121417;
+  --chart-bg: #17191D;
+  --chart-grid: #2A2D33;
+  --chart-axis: #8D929A;
   --brand-mark-bg: #000000;
   /*
    * Wordmark green, from the brand guide. Deliberately NOT --accent (lime is

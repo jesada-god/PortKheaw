@@ -1,17 +1,17 @@
 html[data-theme="portkheaw"][data-appearance="light"] {
-  --bg: #F4F7F3;
+  --bg: #F4F5F7;
   --surface: #FFFFFF;
-  --surface-elevated: #EDF2EC;
-  --surface-hover: #E8EEE7;
-  --surface-selected: #E1E9E0;
-  --text: #0B110D;
-  --text-secondary: #445048;
+  --surface-elevated: #EEF0F3;
+  --surface-hover: #ECEEF1;
+  --surface-selected: #E1E4E9;
+  --text: #0E1013;
+  --text-secondary: #454A52;
   /* #68756D reads 4.25:1 on --surface-elevated, just under AA for the 12px
      labels that use it (tab names, metric captions). Two steps darker clears
      4.5:1 on every light surface without changing the grey. */
-  --text-muted: #626E66;
-  --border: #D5DED5;
-  --border-strong: #BAC8BC;
+  --text-muted: #5F656E;
+  --border: #DDE0E5;
+  --border-strong: #C6CAD1;
   /*
    * Darkened from #6F8700, which failed AA twice over: as link/label text on
    * white it reads 4.08:1, and white-on-accent inside a filled button reads the
@@ -64,8 +64,8 @@ html[data-theme="portkheaw"][data-appearance="light"] {
   --focus-ring: #596D00;
   --input-bg: #FFFFFF;
   --chart-bg: #FFFFFF;
-  --chart-grid: #D5DED5;
-  --chart-axis: #68756D;
+  --chart-grid: #DDE0E5;
+  --chart-axis: #5F656E;
   /* The mascot never recolors with appearance; it keeps one black plate so the
      brand mark reads identically in light and dark. */
   --brand-mark-bg: #000000;

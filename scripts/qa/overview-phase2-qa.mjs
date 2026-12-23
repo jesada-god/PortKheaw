@@ -85,13 +85,12 @@ const SECTIONS = [
 /** The states each section can be caught in, by the element that proves it. */
 const STATE_MARKERS = [
   ['marketToday.strip', '[data-testid="market-today-strip"]'],
-  ['marketToday.status', '[data-testid="market-today-status"]'],
-  ['marketToday.reasons', '[data-testid="market-today-reasons"]'],
+  ['marketToday.sentence', '[data-testid="market-today-sentence"]'],
   ['marketToday.stale', '[data-testid="market-today-stale"]'],
   ['marketToday.assets', '[data-testid="market-today-assets"]'],
   ['whatChanged.rows', '[data-testid="overview-changes-list"]'],
   ['whatChanged.empty', '[data-testid="overview-changes-empty"]'],
-  ['watchlist.table', '[data-testid="overview-watchlist-table"]'],
+  ['watchlist.rows', '[data-testid="overview-watchlist-rows"]'],
   ['watchlist.trend', '[data-testid^="overview-watchlist-trend-"]'],
   ['watchlist.alerts', '[data-testid^="overview-watchlist-alerts-"]'],
   ['events.rows', '[data-testid^="overview-event-"]'],

@@ -1,7 +1,15 @@
 import { coverageOf, MARKET_EVENTS } from './calendar';
 import { buildMonthGrid, WEEKDAY_HEADINGS_TH } from './month-grid';
-import { bangkokDayKey, monthKeyOf, thaiMonthLabel, thaiShortDayLabel } from './time';
-import type { MarketEvent, MarketEventImportance } from './types';
+import {
+  addDays,
+  bangkokDayKey,
+  bangkokTimeLabel,
+  monthKeyOf,
+  thaiMonthLabel,
+  thaiShortDayLabel,
+  thaiWeekdayShortDayLabel,
+} from './time';
+import { IMPORTANCE_LABEL_TH, type MarketEvent, type MarketEventImportance } from './types';
 
 /**
  * The overview card's whole payload, resolved on the SERVER.
@@ -42,7 +50,35 @@ export interface MarketEventsCardView {
    */
   coverageNoteTh: string | null;
   totalInMonth: number;
+  /** The next releases from now, soonest first — the Home list. */
+  next: MarketEventsNextItem[];
 }
+
+export interface MarketEventsNextItem {
+  id: string;
+  /** The name a reader scanning a three-line list recognises. */
+  nameTh: string;
+  importance: MarketEventImportance;
+  importanceTh: string;
+  dayKey: string;
+  /** "วันนี้", "พรุ่งนี้", or "ศ. 11 ก.ย.". */
+  dayLabelTh: string;
+  isToday: boolean;
+  /** "20:30 น." in Bangkok. */
+  timeLabelTh: string;
+}
+
+/** How many upcoming releases the Home list names. */
+export const NEXT_EVENTS_COUNT = 3;
+
+/**
+ * Names that read better in a list than the calendar's own title. The month
+ * grid keeps `shortTh` because its cells are a word wide; a list row has room
+ * to say what the number counts.
+ */
+const LIST_NAME_TH: Partial<Record<MarketEvent['kind'], string>> = {
+  JOBLESS_CLAIMS: 'ผู้ขอสวัสดิการว่างงาน',
+};
 
 export function buildMarketEventsCardView({
   now,
@@ -65,7 +101,38 @@ export function buildMarketEventsCardView({
     coverage: coverage.state,
     coverageNoteTh: coverageNoteOf(coverage),
     totalInMonth: grid.total,
+    next: nextEventsOf(now, todayKey, events),
   };
+}
+
+function nextEventsOf(
+  now: string | Date,
+  todayKey: string,
+  events: readonly MarketEvent[],
+): MarketEventsNextItem[] {
+  const nowMs = new Date(now).getTime();
+  const tomorrowKey = addDays(todayKey, 1);
+  return events
+    .filter((event) => new Date(event.at).getTime() >= nowMs)
+    .sort((left, right) => left.at.localeCompare(right.at) || left.id.localeCompare(right.id))
+    .slice(0, NEXT_EVENTS_COUNT)
+    .flatMap((event) => {
+      const dayKey = bangkokDayKey(event.at);
+      const time = bangkokTimeLabel(event.at);
+      if (!dayKey || !time) return [];
+      return [{
+        id: event.id,
+        nameTh: LIST_NAME_TH[event.kind] ?? event.titleTh,
+        importance: event.importance,
+        importanceTh: IMPORTANCE_LABEL_TH[event.importance],
+        dayKey,
+        dayLabelTh: dayKey === todayKey
+          ? 'วันนี้'
+          : dayKey === tomorrowKey ? 'พรุ่งนี้' : thaiWeekdayShortDayLabel(dayKey),
+        isToday: dayKey === todayKey,
+        timeLabelTh: `${time} น.`,
+      }];
+    });
 }
 
 function toCell(cell: ReturnType<typeof buildMonthGrid>['weeks'][number][number]): MarketEventsCardCell {

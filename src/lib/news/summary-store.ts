@@ -69,8 +69,10 @@ export function symbolNewsSummaryScope(symbol: string): NewsSummaryScope {
  * headlines move pays for it.
  */
 export const MARKET_NEWS_SUMMARY_SCOPE: NewsSummaryScope = {
-  key: 'news:summary:market',
-  lockKey: 'news:lock:market',
+  // v2: the Dec 2026 prompt (2–3 points, what happened and what it affects).
+  // A new key so summaries written under the old rules are not served on.
+  key: 'news:summary:market:v2',
+  lockKey: 'news:lock:market:v2',
 };
 
 /**

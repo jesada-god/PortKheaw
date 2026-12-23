@@ -276,7 +276,8 @@ describe('a THB portfolio with no rate to convert with', () => {
     const node = card({ todayChange: 3.2, todayChangePercent: 1.7 }, { baseCurrency: 'THB' });
     expect(node.textContent).toContain('วันนี้');
     expect(node.textContent).toContain('— · +1.70%');
-    expect(marks(node)).toEqual(['bad', 'good']);
+    // Today's move leads now; the total return follows it.
+    expect(marks(node)).toEqual(['good', 'bad']);
   });
 });
 

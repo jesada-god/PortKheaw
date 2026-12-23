@@ -90,7 +90,6 @@ function DockItem({
        */
       draggable={false}
     >
-      <span className="dock__glow" aria-hidden="true" />
       {/*
         `motion.span` in both branches so switching to a pointer device after
         hydration re-styles this node instead of remounting it. With
@@ -104,11 +103,10 @@ function DockItem({
       >
         <Icon aria-hidden="true" strokeWidth={active ? 2.4 : 2} />
       </motion.span>
-      {/* Never painted, at any width: the dock shows icons only, and a name that
-          appeared under the current one made that slot a different size from its
-          four neighbours. Clipped rather than removed so it stays the link's
-          accessible name alongside `aria-label`. */}
-      <span className="dock__label">{item.name}</span>
+      {/* Painted under the icon in every slot, the short form where the full
+          name would not fit a fifth of a phone. `aria-label` keeps the full
+          name as the link's accessible name. */}
+      <span className="dock__label" aria-hidden="true">{item.shortName ?? item.name}</span>
       <span className="dock__tip" aria-hidden="true">{item.name}</span>
     </Link>
   );

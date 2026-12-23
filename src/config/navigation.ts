@@ -3,6 +3,8 @@ import { Home, LogIn, PieChart, Search, Star, Wrench, type LucideIcon } from 'lu
 export interface PrimaryNavItem {
   /** Thai label. Doubles as the link's accessible name and its dock tooltip. */
   readonly name: string;
+  /** Painted under the dock icon when `name` is too long for a fifth of a phone. */
+  readonly shortName?: string;
   readonly href: string;
   readonly icon: LucideIcon;
 }
@@ -17,7 +19,7 @@ export interface PrimaryNavItem {
  */
 export const primaryNavItems: readonly PrimaryNavItem[] = [
   { name: 'ภาพรวม', href: '/', icon: Home },
-  { name: 'รายการติดตาม', href: '/watchlist', icon: Star },
+  { name: 'รายการติดตาม', shortName: 'ติดตาม', href: '/watchlist', icon: Star },
   { name: 'ค้นหา', href: '/search', icon: Search },
   { name: 'พอร์ต', href: '/portfolio', icon: PieChart },
   { name: 'เครื่องมือ', href: '/tools', icon: Wrench },

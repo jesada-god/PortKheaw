@@ -72,6 +72,8 @@ export interface ResolveSummaryPayloadOptions {
   geminiApiKey: string | undefined;
   systemInstruction: string;
   now: () => Date;
+  /** Bullet range for this surface; Stock Detail's when omitted. */
+  pointRange?: { min: number; max: number };
 }
 
 /**
@@ -89,16 +91,17 @@ export async function resolveNewsSummaryPayload({
   geminiApiKey,
   systemInstruction,
   now,
+  pointRange,
 }: ResolveSummaryPayloadOptions): Promise<NewsSummaryPayload | null> {
   if (!cache || !geminiApiKey) return null;
 
-  const callModel = createGeminiNewsSummaryCall(geminiApiKey, { systemInstruction });
+  const callModel = createGeminiNewsSummaryCall(geminiApiKey, { systemInstruction, pointRange });
   try {
     const resolved = await resolveNewsSummary({
       scope,
       articles,
       cache,
-      generate: (input) => summarizeNews({ articles: input, callModel, now }),
+      generate: (input) => summarizeNews({ articles: input, callModel, now, maxPoints: pointRange?.max }),
     });
     return resolved ? { summary: resolved.summary, stale: resolved.stale } : null;
   } catch {

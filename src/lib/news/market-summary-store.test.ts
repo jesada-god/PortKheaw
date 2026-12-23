@@ -63,8 +63,8 @@ function resolveMarket(
 describe('the market news summary scope', () => {
   it('is one key for the whole deployment, with no symbol in it', () => {
     expect(MARKET_NEWS_SUMMARY_SCOPE).toEqual({
-      key: 'news:summary:market',
-      lockKey: 'news:lock:market',
+      key: 'news:summary:market:v2',
+      lockKey: 'news:lock:market:v2',
     });
   });
 

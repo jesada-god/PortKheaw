@@ -3,6 +3,7 @@ import { Sparkles } from 'lucide-react';
 import type { NewsSummary } from '@/src/lib/news/summary-types';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
 import { sourceLabel } from './news-summary-view';
+import { mentionsAnySymbol } from '@/src/lib/news/window';
 
 const DISCLAIMER = 'สรุปโดย AI จากพาดหัวและเนื้อหาย่อของข่าวต้นฉบับ อาจคลาดเคลื่อนจากต้นฉบับได้ และไม่ใช่คำแนะนำการลงทุน';
 
@@ -28,11 +29,20 @@ export function NewsSummaryCard({
   summary,
   stale,
   title = 'สรุปข่าวล่าสุด',
+  variant = 'default',
+  holdingSymbols = [],
 }: {
   summary: NewsSummary;
   stale: boolean;
   title?: string;
+  /** `home`: the flat Home card — dated points, gray provenance, no source list. */
+  variant?: 'default' | 'home';
+  /** Home only: points about these tickers are listed first. */
+  holdingSymbols?: readonly string[];
 }) {
+  if (variant === 'home') {
+    return <HomeNewsSummary summary={summary} stale={stale} title={title} holdingSymbols={holdingSymbols} />;
+  }
   return (
     <section
       aria-label={`${title}โดย AI`}
@@ -102,6 +112,79 @@ export function NewsSummaryCard({
           <p className="mt-1 text-[11px] leading-5 text-slate-500">ข่าวเพิ่งเปลี่ยน — กำลังสรุปรอบใหม่ให้</p>
         )}
       </div>
+    </section>
+  );
+}
+
+/**
+ * The Home card. Each point carries the date of the story it came from, and
+ * its number opens that story; so the separate source list would only say the
+ * same thing again and is left out. Points about the reader's holdings come
+ * first, and the numbers follow the order on screen.
+ *
+ * Provenance stays at the top — gray, not a badge — and the disclaimer stays
+ * at the foot.
+ */
+function HomeNewsSummary({
+  summary,
+  stale,
+  title,
+  holdingSymbols,
+}: {
+  summary: NewsSummary;
+  stale: boolean;
+  title: string;
+  holdingSymbols: readonly string[];
+}) {
+  const ranked = summary.points
+    .map((point, order) => {
+      const source = summary.sources[point.sourceIndex];
+      const holding = holdingSymbols.length > 0 && Boolean(source)
+        && mentionsAnySymbol(`${point.text} ${source.title}`, holdingSymbols);
+      return { point, source, holding, order };
+    })
+    .filter((entry) => entry.source)
+    .sort((left, right) => Number(right.holding) - Number(left.holding) || left.order - right.order);
+
+  return (
+    <section
+      aria-label={`${title}โดย AI`}
+      className="home-card p-4"
+      data-testid="news-ai-summary"
+      data-variant="home"
+    >
+      <p className="home-caption" data-testid="news-ai-provenance">
+        สรุปโดย AI จาก {ranked.length} ข่าว
+      </p>
+      <p className="mt-1 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">
+        {summary.overview}
+      </p>
+      <ol className="mt-3 space-y-3">
+        {ranked.map(({ point, source, holding }, index) => (
+          <li key={`${point.sourceIndex}-${point.text}`} className="flex gap-2" data-holding={holding ? 'true' : undefined}>
+            <span aria-hidden="true" className="mt-[11px] size-1.5 shrink-0 rounded-full bg-[var(--text-muted)]" />
+            <span className="min-w-0">
+              <span className="text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]">
+                {point.text}
+              </span>
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">
+                <a
+                  href={source.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`แหล่งที่มา ${index + 1}: ${source.title}`}
+                  className="inline-flex min-h-6 items-center rounded-sm font-semibold text-[var(--text-secondary)] underline decoration-[var(--border-strong)] underline-offset-2 hover:text-[var(--text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+                >
+                  {sourceLabel(index)}
+                </a>
+                <span className="min-w-0">{source.source} · {formatBangkokDateTime(source.publishedAt)}</span>
+              </span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className="home-caption mt-3">{DISCLAIMER}</p>
+      {stale && <p className="home-caption">ข่าวเพิ่งเปลี่ยน — กำลังสรุปรอบใหม่ให้</p>}
     </section>
   );
 }

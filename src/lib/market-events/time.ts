@@ -164,6 +164,9 @@ export function monthKeyOf(dayKey: string): string {
 const THAI_DAY = new Intl.DateTimeFormat(THAI, {
   timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 });
+const THAI_WEEKDAY_SHORT_DAY = new Intl.DateTimeFormat(THAI, {
+  timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short',
+});
 const THAI_MONTH = new Intl.DateTimeFormat(THAI, {
   timeZone: 'UTC', month: 'long', year: 'numeric',
 });
@@ -197,6 +200,11 @@ function utcMidnight(dayKey: string): Date {
 /** "วันศุกร์ที่ 11 กันยายน 2569" — the detail feed's day heading. */
 export function thaiDayLabel(dayKey: string): string {
   return THAI_DAY.format(utcMidnight(dayKey));
+}
+
+/** "ศ. 11 ก.ย." — a row in a short upcoming list, where the year is implied. */
+export function thaiWeekdayShortDayLabel(dayKey: string): string {
+  return THAI_WEEKDAY_SHORT_DAY.format(utcMidnight(dayKey));
 }
 
 /** "11 ก.ย. 2569" — the compact form, for notes beside a heading. */
