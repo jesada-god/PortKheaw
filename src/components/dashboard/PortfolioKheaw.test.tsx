@@ -53,6 +53,7 @@ describe('Kheaw beside the portfolio — a sentence from real holdings', () => {
     expect(html).toContain('05_loss_big.png');
     expect(html).toContain('data-mood="down"');
     expect(html).toContain('ASTS ลงแรงสุด');
+    expect(html).toMatch(/text-\[var\(--negative\)\][^>]*>-8.30%</);
   });
 
   it('gives nothing away while balances are hidden', () => {

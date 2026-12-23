@@ -11,6 +11,15 @@ import {
 } from '@/src/lib/portfolio/goal-card';
 import { signedPercent } from '@/src/lib/portfolio/presentation';
 import type { PortfolioSummary } from '@/src/lib/portfolio/types';
+import { percentTone } from './overview-ui';
+
+/** The trailing signed percentage of a line, coloured like every other move on the card. */
+function LineWithMove({ line }: { line: string }) {
+  const match = /^(.*\s)([+-]?\d[\d.,]*%)$/.exec(line);
+  if (!match) return <>{line}</>;
+  const percent = Number(match[2].replace(/[,%]/g, ''));
+  return <>{match[1]}<span className={`font-semibold tabular-nums ${percentTone(percent)}`} data-testid="portfolio-kheaw-move">{match[2]}</span></>;
+}
 
 /**
  * KHEAW BESIDE THE PORTFOLIO — one small mascot and one sentence.
@@ -92,7 +101,7 @@ export function PortfolioKheaw({
           data-testid="portfolio-kheaw-line"
           data-mood-variant={state ? (state.emptyPortfolio ? 'emptyPortfolio' : state.specialEvent ?? state.mood) : undefined}
         >
-          {line}
+          <LineWithMove line={line} />
         </p>
       )}
     </div>
