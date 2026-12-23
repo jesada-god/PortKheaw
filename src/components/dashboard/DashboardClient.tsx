@@ -46,9 +46,11 @@ import { comparePortfolio, currentBreadth, sectorEnds } from '@/src/lib/market-o
 import { MarketExtras } from './MarketExtras';
 import { MarketTodaySkeleton, MarketTodayStrip } from './MarketTodaySection';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
-import { RetryButton, SeeAllLink, SectionTitle, formatNumber, percentTone, signed } from './overview-ui';
+import { MiniLine, previousCloseOf } from './MiniLine';
+import { WatchlistWide } from './WatchlistWide';
+import { RetryButton, SeeAllLink, SectionTitle, changePill, formatNumber, percentTone, signed } from './overview-ui';
 import { displayCompanyName } from '@/src/lib/instruments/display-name';
-import { isStrongMove, moveOf } from '@/src/lib/presentation/move';
+import { isStrongMove } from '@/src/lib/presentation/move';
 import { ServiceStatus } from './MarketInsights';
 import { PortfolioKheaw } from './PortfolioKheaw';
 import { portfolioAssetCount } from '@/src/lib/portfolio/goal-card';
@@ -68,94 +70,6 @@ const NewsFeed = dynamic(
     ),
   },
 );
-
-/**
- * The fill and the text colour for a signed percentage drawn as a pill.
- *
- * Three states, not two. Zero and unreadable both take the neutral surface,
- * for the reason `tone` above takes the muted text for them: a green wash on
- * "0.00%" states a direction the number does not have, and one on "ยังไม่มี
- * ข้อมูล" states a direction nothing measured.
- *
- * `--positive-soft` and `--negative-soft` are `foundation.css`'s own 12%
- * washes of the two colours the text already uses, so the pill needs no
- * light/dark rule of its own — the wash follows whatever the appearance set
- * `--positive` and `--negative` to.
- */
-function changePill(value: number | null): string {
-  const move = moveOf(value);
-  if (move === 'flat' || move === 'unknown') {
-    return 'bg-[var(--surface-hover)] text-[var(--text-muted)]';
-  }
-  return move === 'up'
-    ? 'bg-[var(--positive-soft)] text-[var(--positive)]'
-    : 'bg-[var(--negative-soft)] text-[var(--negative)]';
-}
-
-/**
- * A price line, drawn at the same three-way the numbers beside it take.
- *
- * IT USED TO TAKE A BOOLEAN, and two states cannot carry three facts:
- * `positive={(item.changePercent ?? 0) >= 0}` painted a flat day AND an
- * unreadable one green, which is a direction neither of them has. It now reads
- * the signed percentage itself, exactly as `tone` and `changePill` above do —
- * up, down, or neither — so no two things on one card can disagree.
- *
- * Fewer than two points keeps the box rather than returning null. These lines
- * sit in a column of cards whose heights would otherwise depend on whether a
- * series arrived, and a list that reflows as prices land is worse than a blank
- * strip.
- *
- * `className` is how the caller sizes it: forty pixels in the market card that
- * owns its full width, shorter in a watchlist row where the line is one of
- * three things sharing one.
- */
-function MiniLine({ values, changePercent, className = 'h-10' }: {
-  values: number[];
-  changePercent: number | null;
-  className?: string;
-}) {
-  if (values.length < 2) return <div className={className} aria-hidden="true" />;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const points = values.map((value, index) => {
-    const x = index / (values.length - 1) * 100;
-    const y = 38 - (value - min) / span * 34;
-    return `${x},${y}`;
-  }).join(' ');
-  // The same line closed down to the baseline, for the wash under it.
-  const area = `0,40 ${points} 100,40`;
-  const move = moveOf(changePercent);
-  const stroke = move === 'up' ? 'var(--positive)' : move === 'down' ? 'var(--negative)' : 'var(--text-muted)';
-  return (
-    /*
-     * `preserveAspectRatio="none"` is what lets the line fill its container.
-     * Without it the 100×40 viewBox kept its ratio, so a 40px-tall line was
-     * 100px wide and sat in the middle of a 300px card with the rest of the
-     * row empty — the `non-scaling-stroke` below was always written for a
-     * stretched line, and this is the half of it that was missing.
-     */
-    <svg
-      viewBox="0 0 100 40"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="กราฟราคาระหว่างวัน"
-      className={`w-full overflow-visible ${className}`}
-    >
-      {/* A flat 8% wash in the line's own colour, not a gradient: it gives
-          the trend a body to read at a glance without adding a new colour. */}
-      <polygon points={area} fill={stroke} fillOpacity={0.08} stroke="none" />
-      <polyline
-        points={points}
-        fill="none"
-        stroke={stroke}
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
 
 const PUBLIC_VALUE_POINTS = [
   {
@@ -565,7 +479,7 @@ function WatchlistSection({
     });
   }, [router]);
   return (
-    <section className="min-w-0" data-testid="overview-watchlist">
+    <section className="min-w-0 lg:mx-auto lg:w-full lg:max-w-[1200px]" data-testid="overview-watchlist">
       <SectionTitle
         title="หุ้นที่ติดตาม"
         action={(
@@ -651,13 +565,16 @@ function WatchlistSection({
         ) : retrying ? (
           <WatchlistRowsSkeleton rows={visible.length} />
         ) : (
-          <ul className="mt-1 divide-y divide-[var(--hairline)]" data-testid="overview-watchlist-rows">
-            {visible.map((item) => (
-              <li key={item.symbol}>
-                <WatchlistRowLink item={item} alerts={alertCounts?.[item.symbol]} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="mt-1 divide-y divide-[var(--hairline)] lg:hidden" data-testid="overview-watchlist-rows">
+              {visible.map((item) => (
+                <li key={item.symbol}>
+                  <WatchlistRowLink item={item} alerts={alertCounts?.[item.symbol]} />
+                </li>
+              ))}
+            </ul>
+            <WatchlistWide items={visible} alertCounts={alertCounts} className="hidden lg:block" />
+          </>
         )}
       </div>
     </section>
@@ -665,6 +582,8 @@ function WatchlistSection({
 }
 
 /**
+ * The row below 1024px; `WatchlistWide` draws the wider screens.
+ *
  * One holding, one 64px row: round logo, ticker and a cleaned company name,
  * the shape of the day, then price and percentage. The session and time are
  * printed once above the list rather than on every row.
@@ -681,7 +600,7 @@ function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: numb
       href={stockDetailHref(item.symbol)}
       data-testid={`overview-watchlist-card-${item.symbol}`}
       data-strong={strong ? 'true' : undefined}
-      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] lg:grid-cols-[36px_minmax(0,1fr)_160px_7rem] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
     >
       <span className="block size-9 overflow-hidden rounded-full">
         <InstrumentLogo
@@ -704,7 +623,12 @@ function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: numb
         </span>
       </span>
       <span className="block min-w-0">
-        <MiniLine values={item.sparkline} changePercent={item.changePercent} className="h-6" />
+        <MiniLine
+          values={item.sparkline}
+          previousClose={previousCloseOf(item)}
+          changePercent={item.changePercent}
+          className="h-6"
+        />
       </span>
       <span className="min-w-0 text-right">
         <span className="block whitespace-nowrap text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] tabular-nums text-[var(--text)]">
