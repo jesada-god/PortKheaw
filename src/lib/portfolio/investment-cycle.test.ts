@@ -79,3 +79,10 @@ describe('investment cycles: the return after a portfolio is sold out', () => {
     expect(aggregatePortfolioSummaries([first, second]).totalGainPercent).toBeCloseTo(6.6667, 3);
   });
 });
+
+describe('น้ำหนักในพอร์ต counts the whole portfolio', () => {
+  it('measures a holding against cash and shares together', () => {
+    const result = calculatePortfolio([cash('deposit', '10000'), trade('acquisition', '10', '100')], { AAPL: 100 });
+    expect(result.holdings[0].allocation).toBeCloseTo(10, 6);
+  });
+});

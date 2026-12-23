@@ -419,10 +419,6 @@ export function calculatePortfolio(
     });
   }
 
-  const allocationBasis = number(totalMarketValue);
-  for (const holding of holdings) {
-    holding.allocation = holding.marketValue === null || allocationBasis === 0 ? 0 : holding.marketValue / allocationBasis * 100;
-  }
   holdings.sort((left, right) => (right.marketValue ?? -Infinity) - (left.marketValue ?? -Infinity) || left.symbol.localeCompare(right.symbol));
 
   const stockCostBasis = [...states.values()].reduce((sum, holding) => sum + holding.costBasis, 0n);
@@ -434,6 +430,19 @@ export function calculatePortfolio(
   const totalValueFixed = hasMissingPrices ? null : cash + equityMarketValue! + optionMarketValue!;
   // Lifetime gain minus what earlier cycles already closed off: the gain of the
   // cycle the portfolio is in now. See "Investment cycles" above.
+  /*
+    "น้ำหนักในพอร์ต" — a holding's share of the WHOLE portfolio, cash and
+    contracts included. It used to be measured against shares only, so the last
+    stock left in a portfolio that was mostly cash read 100%. When some price is
+    missing the full total is unknown, and the basis falls back to what is known:
+    priced shares plus the cash on hand.
+  */
+  const allocationBasis = totalValueFixed !== null && totalValueFixed > 0n
+    ? number(totalValueFixed)
+    : number(totalMarketValue + (cash > 0n ? cash : 0n));
+  for (const holding of holdings) {
+    holding.allocation = holding.marketValue === null || allocationBasis <= 0 ? 0 : holding.marketValue / allocationBasis * 100;
+  }
   const totalGainFixed = totalValueFixed === null ? null : totalValueFixed - netDeposited - netTransferred - previousCyclesGain;
   const totalToday = missingTodayPrice || optionLedger.todayChange === null
     ? null

@@ -13,14 +13,16 @@ import {
 import { getFxRate } from '@/src/lib/market-data/fx/service';
 import { entitlementFailure } from '@/src/lib/subscription/entitlement-errors';
 import {
+  currentDateTimeLocal,
   DEFAULT_TRANSACTION_TIME_ZONE,
   resolveTransactionTimeZone,
   validateTransactionDateTime,
 } from '@/src/lib/portfolio/transaction-datetime';
+import { portfolioAssetCount } from '@/src/lib/portfolio/goal-card';
 import { fixed, fixedDivide, fixedToNumber } from '@/src/lib/money/fixed';
 
 export type ReconcilePortfolioValueResult =
-  | { ok: true; plan: PortfolioReconciliationPlan }
+  | { ok: true; plan: PortfolioReconciliationPlan; transactionId?: string }
   | {
     ok: false;
     code: string;
@@ -111,7 +113,7 @@ export async function reconcilePortfolioValueAction(raw: unknown): Promise<Recon
      * `(portfolio_id, idempotency_key)` uniqueness that makes a double submit a
      * no-op all apply here without a second implementation.
      */
-    await new PortfolioRepository(client).create({
+    const transactionId = await new PortfolioRepository(client).create({
       portfolioId: input.data.portfolioId,
       type: plan.type,
       amount: plan.amountUsd.toFixed(2),
@@ -125,8 +127,81 @@ export async function reconcilePortfolioValueAction(raw: unknown): Promise<Recon
     revalidatePath('/portfolio');
     revalidatePath('/portfolio/transactions');
     revalidatePath('/');
-    return { ok: true, plan };
+    return { ok: true, plan, transactionId };
   } catch (error) {
     return failure(error);
+  }
+}
+
+const restartSchema = z.object({
+  portfolioId: z.string().uuid('กรุณาเลือกพอร์ต'),
+  timezone: z.string().trim().min(1).max(64).optional()
+    .default(DEFAULT_TRANSACTION_TIME_ZONE)
+    .transform(resolveTransactionTimeZone),
+  /* Two rows, two keys: a double tap replays both as no-ops instead of moving the cash twice. */
+  withdrawalKey: z.string().uuid(),
+  depositKey: z.string().uuid(),
+}).refine((value) => value.withdrawalKey !== value.depositKey, { message: 'คีย์ซ้ำกัน' });
+
+export type RestartPortfolioCycleResult =
+  | { ok: true; cashUsd: number }
+  | { ok: false; code: string; message: string };
+
+/**
+ * "เริ่มนับรอบใหม่" — for a portfolio that is sold out but still holds cash.
+ *
+ * The cycle rule needs the portfolio to be empty, so this takes the cash out and
+ * puts the same cash straight back in: two ordinary ledger rows, nothing
+ * deleted, the money unchanged, and the gain counted afresh from here. The
+ * server checks the portfolio really is sold out from its own ledger, never from
+ * what the browser shows.
+ */
+export async function restartPortfolioCycleAction(raw: unknown): Promise<RestartPortfolioCycleResult> {
+  const input = restartSchema.safeParse(raw);
+  if (!input.success) return { ok: false, code: 'invalid', message: input.error.issues[0].message };
+
+  const client = await createClient();
+  if (!client) return { ok: false, code: 'unauthorized', message: 'กรุณาเข้าสู่ระบบอีกครั้ง' };
+  const { data: { user } } = await client.auth.getUser();
+  if (!user) return { ok: false, code: 'unauthorized', message: 'กรุณาเข้าสู่ระบบอีกครั้ง' };
+
+  try {
+    const snapshot = await loadPortfolioReconciliationSnapshot(client, input.data.portfolioId);
+    if (!snapshot) return { ok: false, code: 'unauthorized', message: 'ไม่พบพอร์ตนี้' };
+    if (portfolioAssetCount(snapshot.summary) > 0) {
+      return { ok: false, code: 'has-positions', message: 'ยังมีหุ้นหรือสัญญาที่ถืออยู่ ต้องขายหมดก่อนจึงเริ่มนับรอบใหม่ได้' };
+    }
+    const cash = Math.floor(snapshot.summary.cashBalance * 100) / 100;
+    if (!(cash > 0)) {
+      return { ok: false, code: 'no-cash', message: 'พอร์ตนี้ว่างอยู่แล้ว ฝากเงินเข้าเมื่อไหร่ก็เริ่มนับรอบใหม่ทันที' };
+    }
+    const occurredAt = currentDateTimeLocal(input.data.timezone);
+    const repository = new PortfolioRepository(client);
+    const row = (type: 'withdrawal' | 'deposit', idempotencyKey: string) => ({
+      portfolioId: input.data.portfolioId,
+      type,
+      amount: cash.toFixed(2),
+      originalCurrency: 'USD' as const,
+      occurredAt,
+      timezone: input.data.timezone,
+      note: 'เริ่มนับรอบใหม่',
+      idempotencyKey,
+    });
+    const withdrawalId = await repository.create(row('withdrawal', input.data.withdrawalKey));
+    try {
+      await repository.create(row('deposit', input.data.depositKey));
+    } catch (error) {
+      // Never leave the cash taken out: undo the first half, then report.
+      await repository.delete(withdrawalId).catch(() => undefined);
+      throw error;
+    }
+
+    revalidatePath('/portfolio');
+    revalidatePath('/portfolio/transactions');
+    revalidatePath('/');
+    return { ok: true, cashUsd: cash };
+  } catch (error) {
+    const result = failure(error);
+    return result.ok ? { ok: false, code: 'database', message: 'เริ่มนับรอบใหม่ไม่สำเร็จ' } : result;
   }
 }

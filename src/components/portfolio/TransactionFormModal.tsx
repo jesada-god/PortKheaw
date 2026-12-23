@@ -174,7 +174,7 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
           {portfolios.map((portfolio) => <option key={portfolio.id} value={portfolio.id}>{portfolio.name}</option>)}
         </select>
       </Field>
-      <p className="rounded-lg bg-slate-950/50 p-3 text-xs text-slate-400">
+      <p className="rounded-[var(--radius-control)] bg-[var(--surface-hover)] p-3 text-xs text-[var(--text-secondary)]">
         ใช้บันทึกรายการที่เกิดขึ้นแล้วเท่านั้น ระบบนี้ไม่เชื่อมต่อและไม่ส่งคำสั่งไปยังตลาดหรือโบรกเกอร์
       </p>
       <Field label="ประเภทรายการ" error={errors.type} helper={helpers[form.type]}>
@@ -220,11 +220,11 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
       <Field label="หมายเหตุ (ไม่บังคับ)" error={errors.note}>
         <textarea value={form.note} onChange={(event) => onChange('note', event.target.value)} maxLength={500} rows={3} className="form-input h-auto py-3" />
       </Field>
-      <div className={`rounded-xl border p-3 text-sm ${cashAfter !== null && cashAfter < 0 ? 'border-amber-500/40 bg-amber-500/10 text-amber-200' : 'border-slate-800 bg-slate-950/50 text-slate-300'}`}>
+      <div className={`rounded-[var(--radius-control)] border p-3 text-sm ${cashAfter !== null && cashAfter < 0 ? 'border-[color-mix(in_srgb,var(--warning)_40%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] text-[var(--warning)]' : 'border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'}`}>
         <p>เงินสดหลังรายการ: <strong className="font-mono">{cashAfter === null ? 'คำนวณไม่ได้จนกว่าข้อมูลจำนวนเงินจะครบ' : `$${cashAfter.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</strong></p>
         {cashAfter !== null && cashAfter < 0 && <p className="mt-1 text-xs">เงินสดติดลบ โปรดตรวจเงินฝากย้อนหลังหรือสถานะ Margin</p>}
       </div>
-      <div className="sticky bottom-0 -mx-1 flex gap-2 bg-[#151B28] px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-2">
+      <div className="sticky bottom-0 -mx-1 flex gap-2 bg-[var(--surface)] px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-2">
         <Button type="button" variant="outline" className="flex-1" disabled={pending} onClick={onClose}>ยกเลิก</Button>
         <Button type="submit" className="flex-1" disabled={pending}>{pending ? 'กำลังบันทึก…' : 'บันทึกรายการ'}</Button>
       </div>

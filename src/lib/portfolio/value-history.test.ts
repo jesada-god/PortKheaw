@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { buildValueHistory, valueHistorySymbols } from './value-history';
+import type { PortfolioTransaction, PortfolioTransactionType } from './types';
+
+let sequence = 0;
+function tx(type: PortfolioTransactionType, day: string, values: Partial<PortfolioTransaction> = {}): PortfolioTransaction {
+  sequence += 1;
+  const stamp = `${day}T10:00:${String(sequence % 60).padStart(2, '0')}.000Z`;
+  return {
+    id: String(sequence).padStart(4, '0'), portfolioId: 'p1', type, symbol: null, quantity: null, price: null,
+    amount: null, fee: null, originalCurrency: 'USD', occurredAt: day, occurredAtTime: stamp, note: null,
+    createdAt: stamp, updatedAt: stamp, ...values,
+  };
+}
+
+const ledger = [
+  tx('deposit', '2026-03-02', { amount: '1000' }),
+  tx('acquisition', '2026-03-03', { symbol: 'AAPL', quantity: '10', price: '100', fee: '0' }),
+  tx('deposit', '2026-03-05', { amount: '500' }),
+];
+const closes = { AAPL: [
+  { date: '2026-03-02', close: 99 }, { date: '2026-03-03', close: 100 },
+  { date: '2026-03-04', close: 110 }, { date: '2026-03-05', close: 120 },
+] };
+
+describe('มูลค่าพอร์ตย้อนหลัง', () => {
+  it('lists every share the ledger touched', () => {
+    expect(valueHistorySymbols([ledger])).toEqual(['AAPL']);
+  });
+
+  it('replays the ledger to each close and separates deposits from growth', () => {
+    const { points } = buildValueHistory({ ledgers: [ledger], closes, dates: ['2026-03-01', '2026-03-02', '2026-03-03', '2026-03-04', '2026-03-05'] });
+    expect(points).toEqual([
+      { date: '2026-03-02', value: 1000, invested: 1000 },
+      { date: '2026-03-03', value: 1000, invested: 1000 },
+      { date: '2026-03-04', value: 1100, invested: 1000 },
+      { date: '2026-03-05', value: 1700, invested: 1500 },
+    ]);
+  });
+
+  it('carries the last close over a missing day and leaves a gap before any close exists', () => {
+    const { points } = buildValueHistory({
+      ledgers: [ledger],
+      closes: { AAPL: [{ date: '2026-03-04', close: 110 }] },
+      dates: ['2026-03-03', '2026-03-04', '2026-03-05'],
+    });
+    expect(points.map((point) => point.value)).toEqual([null, 1100, 1600]);
+  });
+
+  it('sums several portfolios day by day', () => {
+    const other = [tx('deposit', '2026-03-04', { amount: '200' })];
+    const { points } = buildValueHistory({ ledgers: [ledger, other], closes, dates: ['2026-03-04'] });
+    expect(points[0]).toEqual({ date: '2026-03-04', value: 1300, invested: 1200 });
+  });
+});

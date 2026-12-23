@@ -8,6 +8,8 @@ interface Toast {
   title: string
   message?: string
   type?: 'success' | 'error' | 'info'
+  /** One follow-up, such as "ย้อนกลับ". A toast that carries one stays long enough to reach it. */
+  action?: { label: string; onClick: () => void }
 }
 
 interface ToastStore {
@@ -23,6 +25,7 @@ interface ToastStore {
  */
 export const TOAST_DURATION_MS = 3000
 export const TOAST_ERROR_DURATION_MS = 5000
+export const TOAST_ACTION_DURATION_MS = 7000
 
 /*
  * A counter rather than `Date.now()`: two toasts raised in the same
@@ -39,7 +42,7 @@ export const useToast = create<ToastStore>((set) => ({
     set((state) => ({ toasts: [...state.toasts, { ...toast, id }] }))
     setTimeout(() => {
       set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) }))
-    }, toast.type === 'error' ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS)
+    }, toast.action ? TOAST_ACTION_DURATION_MS : toast.type === 'error' ? TOAST_ERROR_DURATION_MS : TOAST_DURATION_MS)
   },
   removeToast: (id) => set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
 }))
@@ -88,6 +91,13 @@ export function Toaster() {
               <h4 className="text-sm font-semibold leading-5">{toast.title}</h4>
               {toast.message && <p className="mt-0.5 text-xs leading-5 text-[var(--text-secondary)]">{toast.message}</p>}
             </div>
+            {toast.action && <button
+              type="button"
+              onClick={() => { removeToast(toast.id); toast.action!.onClick() }}
+              className="-my-1.5 min-h-9 flex-none rounded-full border border-[var(--border-strong)] px-3 text-xs font-bold text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)]"
+            >
+              {toast.action.label}
+            </button>}
             <button
               type="button"
               onClick={() => removeToast(toast.id)}

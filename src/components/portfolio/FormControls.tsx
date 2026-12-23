@@ -4,8 +4,8 @@ import { useEffect, useRef } from 'react';
 import { safeScrollIntoView } from './focus';
 
 export function Field({ label, error, helper, children }: { label: string; error?: string; helper?: string; children: React.ReactNode }) {
-  return <label className="block text-sm font-medium text-slate-200">{label}<span className="mt-1.5 block">{children}</span>
-    {helper && <span className="mt-1 block text-xs font-normal text-slate-500">{helper}</span>}{error && <span className="mt-1 block text-xs font-normal text-red-400">{error}</span>}</label>;
+  return <label className="block text-sm font-medium text-[var(--text)]">{label}<span className="mt-1.5 block">{children}</span>
+    {helper && <span className="mt-1 block text-xs font-normal text-[var(--text-muted)]">{helper}</span>}{error && <span className="mt-1 block text-xs font-normal text-[var(--negative)]">{error}</span>}</label>;
 }
 
 export function DecimalInput({ value, onChange, placeholder = '0.00', signed = false }: { value: string; onChange: (value: string) => void; placeholder?: string; signed?: boolean }) {

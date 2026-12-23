@@ -4,15 +4,16 @@ import { useCallback, useEffect, useMemo, useState, useTransition, type FormEven
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  AlertTriangle, ArrowDownCircle, ArrowLeft, ArrowUpCircle, CandlestickChart, Eraser, Eye, EyeOff,
+  AlertTriangle, ArrowDownCircle, ArrowLeft, ArrowUpCircle, CandlestickChart, Eraser, Eye, EyeOff, FileUp,
   History, Layers, LoaderCircle, Lock, MoreHorizontal, PencilLine, Plus, RefreshCw, Repeat2, Target,
   Trash2,
 } from 'lucide-react';
 import {
   createPortfolioTransactionAction,
+  deletePortfolioTransactionAction,
   setPortfolioBaseCurrencyAction,
 } from '@/app/portfolio/actions';
-import { reconcilePortfolioValueAction } from '@/app/portfolio/reconcile-actions';
+import { reconcilePortfolioValueAction, restartPortfolioCycleAction } from '@/app/portfolio/reconcile-actions';
 import { Button } from '@/src/components/ui/Button';
 import { rememberInstrumentLogo } from '@/src/components/instruments/InstrumentLogoProvider';
 import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
@@ -28,6 +29,7 @@ import type { OptionQuoteInput, OptionTarget } from '@/src/lib/portfolio/options
 import type {
   DeletedPortfolioSummary,
   MarketPriceInput,
+  HoldingSummary,
   PortfolioGoal,
   PortfolioRecord,
   PortfolioSummary,
@@ -50,6 +52,8 @@ import {
 import { OptionsSection } from './OptionsSection';
 import { PortfolioManager, type PortfolioManagerRequest } from './PortfolioManager';
 import { PortfolioValueSheet, type PortfolioValueSubmission } from './PortfolioValueSheet';
+import { HoldingReconcileSheet, type HoldingReconcileSubmission } from './HoldingReconcileSheet';
+import { CsvImportSheet } from './CsvImportSheet';
 import { TransactionFormModal, type TransactionFormState } from './TransactionFormModal';
 import { AssetCategoryCard } from './tracker/AssetCategoryCard';
 import { DailyInsightCard } from './tracker/DailyInsightCard';
@@ -58,6 +62,7 @@ import { HoldingCard } from './tracker/HoldingCard';
 import { OptionPositionCard } from './tracker/OptionPositionCard';
 import { PositionToolAction } from './PositionToolAction';
 import { PortfolioSummaryCard } from './tracker/PortfolioSummaryCard';
+import { PortfolioValueHistory } from './tracker/PortfolioValueHistory';
 import {
   AccountingDetails,
   EmptyAssets,
@@ -197,6 +202,10 @@ export function PortfolioClient({
    * double submit lands on the same row instead of two.
    */
   const [valueSheetKey, setValueSheetKey] = useState('');
+  const [reconcileTarget, setReconcileTarget] = useState<{ portfolioId: string; holding: HoldingSummary; key: string } | null>(null);
+  const [reconcileError, setReconcileError] = useState('');
+  // Remounted on every opening, so a previous file never lingers.
+  const [csvImportKey, setCsvImportKey] = useState<string | null>(null);
   // Which portfolio the sheet opens on: the one being looked at, not always the first.
   const [valueSheetPortfolioId, setValueSheetPortfolioId] = useState(portfolio.id);
   const [form, setForm] = useState<TransactionFormState>(() => emptyForm(portfolio?.id, timezone));
@@ -293,6 +302,8 @@ export function PortfolioClient({
     assetTypeBySymbol: assetTypes,
   }), [assetTypes, portfolios, summaries]);
 
+  const allLedgers = useMemo(() => portfolios.map((item) => item.transactions), [portfolios]);
+
   const allocation = useMemo<HeroAllocationSlice[]>(() => {
     const priced = categories.filter((group) => group.value !== null && group.value > 0);
     const total = priced.reduce((sum, group) => sum + (group.value ?? 0), 0);
@@ -356,6 +367,68 @@ export function PortfolioClient({
     setValueSheetOpen(true);
   }
 
+  function openHoldingReconcile(portfolioId: string, holding: HoldingSummary) {
+    setReconcileError('');
+    setReconcileTarget({ portfolioId, holding, key: crypto.randomUUID() });
+  }
+
+  /*
+   * "ย้อนกลับ" on a confirmation toast: deletes the one ledger row that was
+   * just written, through the same guarded action the ledger's delete uses, so
+   * an undo that would leave a negative position is refused the same way.
+   */
+  function undoTransaction(transactionId: string | undefined) {
+    if (!transactionId) return undefined;
+    return {
+      label: 'ย้อนกลับ',
+      onClick: () => startTransition(async () => {
+        const result = await deletePortfolioTransactionAction(transactionId);
+        addToast(result.ok
+          ? { title: 'ย้อนกลับแล้ว', message: 'ลบรายการที่เพิ่งบันทึกออกจาก Ledger แล้ว', type: 'info' }
+          : { title: 'ย้อนกลับไม่สำเร็จ', message: result.message, type: 'error' });
+        router.refresh();
+      }),
+    };
+  }
+
+  function restartCycle(portfolioId: string) {
+    if (pending || !isOnline) return;
+    startTransition(async () => {
+      const result = await restartPortfolioCycleAction({
+        portfolioId,
+        timezone,
+        withdrawalKey: crypto.randomUUID(),
+        depositKey: crypto.randomUUID(),
+      });
+      addToast(result.ok
+        ? { title: 'เริ่มนับรอบใหม่แล้ว', message: 'เงินสดยังอยู่ครบ กำไร/ขาดทุนจะเริ่มนับจากตอนนี้', type: 'success' }
+        : { title: 'เริ่มนับรอบใหม่ไม่สำเร็จ', message: result.message, type: 'error' });
+      if (result.ok) router.refresh();
+    });
+  }
+
+  function submitHoldingReconcile(submission: HoldingReconcileSubmission) {
+    if (pending || !isOnline) return;
+    setReconcileError('');
+    startTransition(async () => {
+      const result = await createPortfolioTransactionAction(submission);
+      if (!result.ok) {
+        setReconcileError(result.message);
+        return;
+      }
+      setReconcileTarget(null);
+      addToast({
+        title: `ปรับ ${submission.symbol} ให้ตรงกับโบรกแล้ว`,
+        message: submission.type === 'initial_position'
+          ? `เพิ่ม ${submission.quantity} หุ้นเป็นรายการนำเข้า`
+          : `บันทึกขาย ${submission.quantity} หุ้น`,
+        type: 'success',
+        action: undoTransaction(result.transactionId),
+      });
+      router.refresh();
+    });
+  }
+
   function requestPortfolioWrite() {
     if (portfolio.archivedAt || !isOnline) return false;
     if (writeBlock) {
@@ -407,7 +480,12 @@ export function PortfolioClient({
        * in rather than after the server round trip.
        */
       rememberInstrumentLogo(result.symbol ?? '', result.logoUrl);
-      addToast({ title: 'เพิ่มรายการแล้ว', message: 'พอร์ตจะคำนวณใหม่จาก Ledger ทั้งหมด', type: 'success' });
+      addToast({
+        title: 'เพิ่มรายการแล้ว',
+        message: 'พอร์ตจะคำนวณใหม่จาก Ledger ทั้งหมด',
+        type: 'success',
+        action: undoTransaction(result.transactionId),
+      });
       router.refresh();
     });
   }
@@ -427,12 +505,16 @@ export function PortfolioClient({
         return;
       }
       setValueSheetOpen(false);
+      const moved = `${result.plan.deltaUsd > 0 ? '+' : '−'}${formatPortfolioMoney(Math.abs(result.plan.deltaUsd), currency, rate, true)}`;
       addToast({
-        title: submission.mode === 'deposit' ? 'ฝากเงินแล้ว'
-          : submission.mode === 'withdrawal' ? 'ถอนเงินแล้ว'
-          : result.plan.type === 'deposit' ? 'ปรับยอดขึ้นแล้ว' : 'ปรับยอดลงแล้ว',
-        message: 'บันทึกเป็นเงินเข้า–ออกใน Ledger จำนวนสินทรัพย์และกำไร/ขาดทุนไม่เปลี่ยน',
+        title: submission.mode === 'deposit' ? `ฝากเงินแล้ว ${moved}`
+          : submission.mode === 'withdrawal' ? `ถอนเงินแล้ว ${moved}`
+          : result.plan.type === 'deposit' ? `ปรับยอดขึ้นแล้ว ${moved}` : `ปรับยอดลงแล้ว ${moved}`,
+        message: result.plan.targetTotalUsd === null
+          ? 'บันทึกเป็นเงินเข้า–ออกใน Ledger จำนวนสินทรัพย์ไม่เปลี่ยน'
+          : `ยอดพอร์ตตอนนี้ ${formatPortfolioMoney(result.plan.targetTotalUsd, currency, rate, true)}`,
         type: 'success',
+        action: undoTransaction(result.transactionId),
       });
       router.refresh();
     });
@@ -614,6 +696,9 @@ export function PortfolioClient({
     ? portfolios.find((item) => item.id === activeScreen.id) ?? portfolio
     : portfolio;
   const detailSummary = summaries[detailPortfolio.id];
+  // The portfolio a new cash row should land in by default: the one on screen.
+  const detailLedgers = useMemo(() => [detailPortfolio.transactions], [detailPortfolio.transactions]);
+  const viewedPortfolioId = activeScreen.kind === 'portfolio' ? detailPortfolio.id : portfolio.id;
   const detailWriteBlock = portfolioWriteBlock(effectiveTier, detailPortfolio, writableStockId);
   const detailCanWrite = !detailWriteBlock && isOnline && !detailPortfolio.archivedAt;
   const detailIsEmpty = portfolioAssetCount(detailSummary) === 0 && detailSummary.optionPositions.length === 0;
@@ -713,6 +798,8 @@ export function PortfolioClient({
         percent={percent}
         showBalances={showBalances}
       />
+
+      <PortfolioValueHistory ledgers={allLedgers} showBalances={showBalances} money={money} signed={signed} />
 
       {view === 'assets'
         ? <section className="min-w-0 space-y-3" data-testid="asset-category-list">
@@ -937,6 +1024,33 @@ export function PortfolioClient({
         () => { if (requestPortfolioWrite()) openValueSheet(detailPortfolio.id); },
       )}
 
+      {/*
+        Sold out with cash left over: the earlier profit still counts until the
+        portfolio is emptied. One tap starts the count again without moving the
+        money anywhere.
+      */}
+      {detailCanWrite && portfolioAssetCount(detailSummary) === 0 && detailSummary.cashBalance > 0.01
+        && (detailSummary.totalGain ?? 0) !== 0 && <section
+        className="panel flex min-w-0 flex-wrap items-center justify-between gap-3 p-4"
+        data-testid="portfolio-restart-cycle"
+      >
+        <span className="min-w-0 flex-1">
+          <strong className="block text-sm font-bold text-[var(--text)]">ขายหมดแล้ว อยากเริ่มนับกำไรใหม่ไหม?</strong>
+          <span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">
+            เงินสดยังอยู่ครบ แต่กำไร/ขาดทุนและ % จะเริ่มนับจากศูนย์ ส่วนกำไรรอบนี้จะย้ายไปอยู่ใน &ldquo;รายละเอียดพอร์ต&rdquo;
+          </span>
+        </span>
+        <Button size="sm" variant="outline" disabled={pending} onClick={() => restartCycle(detailPortfolio.id)}>เริ่มนับรอบใหม่</Button>
+      </section>}
+
+      <PortfolioValueHistory
+        key={detailPortfolio.id}
+        ledgers={detailLedgers}
+        showBalances={showBalances}
+        money={money}
+        signed={signed}
+      />
+
       {detailPortfolio.targetValueUsd !== null && (() => {
         const progress = calculateGoalProgress(detailSummary.totalValue, {
           targetValueUsd: detailPortfolio.targetValueUsd,
@@ -1020,9 +1134,10 @@ export function PortfolioClient({
                   signed={signed}
                   hidden={hidden}
                   onToggle={() => setExpandedKey((current) => current === holding.symbol ? null : holding.symbol)}
-                  onBuy={() => openCreate('acquisition', holding.symbol)}
-                  onSell={() => openCreate('disposal', holding.symbol)}
-                  onCloseAll={() => openCreate('disposal', holding.symbol, String(holding.quantity))}
+                  onBuy={() => openCreate('acquisition', holding.symbol, '', detailPortfolio.id)}
+                  onSell={() => openCreate('disposal', holding.symbol, '', detailPortfolio.id)}
+                  onCloseAll={() => openCreate('disposal', holding.symbol, String(holding.quantity), detailPortfolio.id)}
+                  onReconcile={() => openHoldingReconcile(detailPortfolio.id, holding)}
                 />)}
               </div>}
             <p className="text-xs text-[var(--text-muted)]">
@@ -1140,8 +1255,9 @@ export function PortfolioClient({
       <div className="mt-5 border-t border-[var(--border)] pt-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">เงินสดในพอร์ต</h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <ActionChoice icon={<ArrowDownCircle size={20} />} title="เติมเงินจำลอง" detail="เพิ่มเงินสดเข้าพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('deposit'); }} />
-          <ActionChoice icon={<ArrowUpCircle size={20} />} title="ถอนเงินจำลอง" detail="ลดเงินสดออกจากพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('withdrawal'); }} />
+          <ActionChoice icon={<ArrowDownCircle size={20} />} title="เติมเงินจำลอง" detail="เพิ่มเงินสดเข้าพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('deposit', '', '', viewedPortfolioId); }} />
+          <ActionChoice icon={<ArrowUpCircle size={20} />} title="ถอนเงินจำลอง" detail="ลดเงินสดออกจากพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('withdrawal', '', '', viewedPortfolioId); }} />
+          <ActionChoice icon={<FileUp size={20} />} title="นำเข้าจากไฟล์ CSV" detail="เพิ่มรายการซื้อขายและเงินเข้าออกทีละหลายรายการ" testId="add-choice-csv" disabled={activePortfolios.length === 0} onClick={() => { setAddAssetSheetOpen(false); if (requestPortfolioWrite()) setCsvImportKey(crypto.randomUUID()); }} />
           <ActionChoice icon={<Repeat2 size={20} />} title="โอนระหว่างพอร์ต" detail="ย้ายเงินด้วยรายการคู่ใน Ledger" disabled={activePortfolios.length < 2} onClick={() => { setAddAssetSheetOpen(false); requestManager('transfer'); }} />
         </div>
       </div>
@@ -1160,6 +1276,30 @@ export function PortfolioClient({
       onClose={() => !pending && closeForm()}
       onSubmit={submit}
     />
+    {csvImportKey && <CsvImportSheet
+      key={csvImportKey}
+      open
+      portfolios={activePortfolios}
+      defaultPortfolioId={activePortfolios.some((item) => item.id === viewedPortfolioId) ? viewedPortfolioId : activePortfolios[0]?.id ?? portfolio.id}
+      timezone={timezone}
+      onClose={() => setCsvImportKey(null)}
+      onImported={(count) => {
+        addToast({ title: `นำเข้าแล้ว ${count} รายการ`, message: 'พอร์ตคำนวณใหม่จาก Ledger ทั้งหมดแล้ว', type: 'success' });
+        router.refresh();
+      }}
+    />}
+    {reconcileTarget && <HoldingReconcileSheet
+      key={reconcileTarget.key}
+      open
+      portfolioId={reconcileTarget.portfolioId}
+      holding={reconcileTarget.holding}
+      timezone={timezone}
+      pending={pending}
+      error={reconcileError}
+      idempotencyKey={reconcileTarget.key}
+      onClose={() => { setReconcileTarget(null); setReconcileError(''); }}
+      onSubmit={submitHoldingReconcile}
+    />}
     <PortfolioValueSheet
       key={valueSheetKey}
       idempotencyKey={valueSheetKey}
