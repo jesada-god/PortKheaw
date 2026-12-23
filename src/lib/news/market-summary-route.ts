@@ -2,7 +2,7 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { serverEnv } from '@/src/config/env/server';
 import { getNewsCacheClient, type NewsCacheClient } from './cache-client';
-import { selectMarketWideNews } from './market-wide';
+import { MARKET_SUMMARY_SOURCE_LIMIT, selectMarketWideNews } from './market-wide';
 import { getNewsProvider, NewsProviderError } from './provider';
 import {
   NEWS_MARKET_RAW_KEY,
@@ -59,7 +59,7 @@ export async function handleMarketNewsSummaryRequest(
       load: async () => {
         const result = await deps.getProvider().getMarketNews();
         return {
-          articles: selectMarketWideNews(result.data.articles),
+          articles: selectMarketWideNews(result.data.articles, MARKET_SUMMARY_SOURCE_LIMIT),
           asOf: result.asOf ?? deps.now().toISOString(),
         };
       },

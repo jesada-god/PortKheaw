@@ -1,7 +1,13 @@
 import { selectLatestNews } from './feed';
 import type { NewsArticle } from './types';
 
-export const MARKET_WIDE_NEWS_LIMIT = 5;
+/**
+ * Home lists ten market stories (five, then five more) after the two or three
+ * the AI summary cites are taken out, so the feed carries ten plus that many.
+ */
+export const MARKET_WIDE_NEWS_LIMIT = 13;
+/** The summary is still written from the five strongest recent stories. */
+export const MARKET_SUMMARY_SOURCE_LIMIT = 5;
 export const MARKET_WIDE_RELEVANCE_THRESHOLD = 4;
 
 const MACRO_PATTERNS = [
@@ -18,6 +24,15 @@ const MARKET_PATTERNS = [
   /\b(?:stock market|financial markets?|global markets?|equities|wall street)\b/i,
   /\b(?:s&p ?500|nasdaq|dow jones|russell 2000|index futures?|major indices)\b/i,
   /\b(?:stocks|shares)\b.*\b(?:rally|selloff|slump|surge|fall|rise|drop)\b/i,
+  /\bfutures\b/i,
+];
+
+/**
+ * The market itself moving is a catalyst too: "Futures slip as Micron crashes"
+ * names no macro figure, but it is the broad market's direction for the day.
+ */
+const MARKET_MOVE_PATTERNS = [
+  /\b(?:futures|stocks|equities|indices|wall street|markets?)\b[^.]{0,40}?\b(?:rall(?:y|ies)|sell-?off|slump|surge|tumble|plunge|rebound|slip|slide|sink|fall|drop|rise|climb|jump|extend)/i,
 ];
 
 const LOW_SIGNAL_PATTERNS = [
@@ -37,7 +52,8 @@ function articleText(article: NewsArticle): string {
 
 export function marketNewsRelevanceScore(article: NewsArticle): number {
   const text = articleText(article);
-  const macroHits = MACRO_PATTERNS.filter((pattern) => pattern.test(text)).length;
+  const macroHits = MACRO_PATTERNS.filter((pattern) => pattern.test(text)).length
+    + MARKET_MOVE_PATTERNS.filter((pattern) => pattern.test(text)).length;
   const marketHits = MARKET_PATTERNS.filter((pattern) => pattern.test(text)).length;
   const penalty = LOW_SIGNAL_PATTERNS.some((pattern) => pattern.test(text)) ? 5 : 0;
   return Math.min(6, macroHits * 3) + Math.min(4, marketHits * 2) - penalty;

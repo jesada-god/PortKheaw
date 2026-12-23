@@ -4,6 +4,16 @@
  */
 export const MARKET_NEWS_MAX_AGE_HOURS = 48;
 
+/**
+ * The Home list under the summary reaches back a week: the news source runs
+ * about a day behind, so 48 hours alone leaves two or three stories. Each row
+ * carries its date, and the summary itself still uses only the last 48 hours.
+ */
+export const HOME_NEWS_LIST_MAX_AGE_HOURS = 7 * 24;
+/** Home shows five stories, and five more behind "ดูเพิ่มเติม". */
+export const HOME_NEWS_PREVIEW_COUNT = 5;
+export const HOME_NEWS_MAX_COUNT = 10;
+
 export function withinNewsWindow<T extends { publishedAt: string }>(
   articles: readonly T[],
   now: Date,

@@ -34,18 +34,47 @@ describe('market-wide news policy', () => {
     expect(selectMarketWideNews([recommendation, macro])).toEqual([macro]);
   });
 
-  it('deduplicates syndicated headlines, orders newest first and caps the feed at five', () => {
-    const stories = Array.from({ length: 7 }, (_, index) => article(
+  it('admits the broad market moving on its own, and still nothing off-topic', () => {
+    const futures = article(
+      'futures',
+      '"More Inclined To Sell Rallies Than Buy Dips": Futures Slip As Micron Crashes',
+      'Futures Slip As Micron Crashes',
+      '2026-12-18T13:30:01.000Z',
+    );
+    const rebound = article(
+      'rebound',
+      "Futures Extend AI Rebound As Google's Gemini Helium Wows",
+      "Futures Extend AI Rebound As Google's Gemini Helium Wows",
+      '2026-12-21T13:00:21.000Z',
+    );
+    const politics = article(
+      'politics',
+      'How Harvard Law School lost the war on Christmas to a can of Diet Coke',
+      'The war on Christmas came to Harvard Law School this month.',
+      '2026-12-17T09:00:00.000Z',
+    );
+    const company = article(
+      'company',
+      'Oracle Stock Rises: What\'s Going On?',
+      'Oracle shares are slightly higher Monday as the company joins a federal initiative.',
+      '2026-12-21T15:52:55.000Z',
+    );
+    expect(selectMarketWideNews([futures, rebound, politics, company]).map((item) => item.id))
+      .toEqual(['rebound', 'futures']);
+  });
+
+  it('deduplicates syndicated headlines, orders newest first and caps the feed at thirteen', () => {
+    const stories = Array.from({ length: 15 }, (_, index) => article(
       `story-${index}`,
       `Stock market reacts to CPI inflation report ${index}`,
       'S&P 500 index futures moved after the macro release.',
-      `2026-08-01T${String(index + 10).padStart(2, '0')}:00:00.000Z`,
+      `2026-08-01T${String(index + 5).padStart(2, '0')}:00:00.000Z`,
     ));
-    const duplicate = { ...stories[6]!, id: 'duplicate', url: 'https://other.test/story' };
+    const duplicate = { ...stories[14]!, id: 'duplicate', url: 'https://other.test/story' };
     const selected = selectMarketWideNews([...stories, duplicate]);
-    expect(selected).toHaveLength(5);
-    expect(selected[0]?.publishedAt).toBe(stories[6]?.publishedAt);
-    expect(selected.filter((item) => item.title === stories[6]?.title)).toHaveLength(1);
+    expect(selected).toHaveLength(13);
+    expect(selected[0]?.publishedAt).toBe(stories[14]?.publishedAt);
+    expect(selected.filter((item) => item.title === stories[14]?.title)).toHaveLength(1);
   });
 
   it('returns a truthful empty state payload when nothing passes', () => {

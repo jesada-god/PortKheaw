@@ -38,6 +38,12 @@ const articleSchema = z.object({
 const responseSchema = z.object({ status: z.literal('ok'), articles: z.array(articleSchema) });
 const errorSchema = z.object({ status: z.literal('error'), code: z.string().optional(), message: z.string().optional() });
 const PAGE_SIZE = 30;
+/**
+ * The market query is one request either way; asking for the plan's maximum
+ * page gives the market-impact filter a week of stories to choose ten from
+ * instead of the thirty newest, most of which it rejects.
+ */
+const MARKET_PAGE_SIZE = 100;
 
 /**
  * NewsAPI keeps articles whose content the publisher withdrew, replacing every
@@ -60,12 +66,12 @@ export class NewsApiProvider implements NewsProvider {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  private async get(query: string, cursor = '1'): Promise<NewsProviderResult> {
+  private async get(query: string, cursor = '1', pageSize = PAGE_SIZE): Promise<NewsProviderResult> {
     const page = Math.max(1, Number.parseInt(cursor, 10) || 1);
     const url = new URL('https://newsapi.org/v2/everything');
     url.searchParams.set('q', query); url.searchParams.set('searchIn', 'title,description');
     url.searchParams.set('language', 'en'); url.searchParams.set('sortBy', 'publishedAt');
-    url.searchParams.set('pageSize', String(PAGE_SIZE)); url.searchParams.set('page', String(page));
+    url.searchParams.set('pageSize', String(pageSize)); url.searchParams.set('page', String(page));
     let response: Response;
     try {
       response = await this.fetchImpl(url, { headers: { Accept: 'application/json', 'X-Api-Key': this.apiKey }, signal: AbortSignal.timeout(8_000), cache: 'no-store' });
@@ -106,8 +112,8 @@ export class NewsApiProvider implements NewsProvider {
       data: {
         // One ordering/de-duplication rule for every consumer, applied where the
         // data enters the system rather than in each UI.
-        articles: selectLatestNews(articles, PAGE_SIZE),
-        nextCursor: parsed.data.articles.length === PAGE_SIZE ? String(page + 1) : null,
+        articles: selectLatestNews(articles, pageSize),
+        nextCursor: parsed.data.articles.length === pageSize ? String(page + 1) : null,
       },
       status: 'live',
       asOf: this.now().toISOString(),
@@ -117,6 +123,7 @@ export class NewsApiProvider implements NewsProvider {
     return this.get(
       '(Federal Reserve OR FOMC OR inflation OR CPI OR PCE OR payrolls OR GDP OR Treasury OR oil OR geopolitics OR regulation) AND (stock market OR Wall Street OR S&P 500 OR Nasdaq OR Dow)',
       cursor,
+      MARKET_PAGE_SIZE,
     );
   }
   getSymbolNews(symbol: string, cursor?: string) { return this.get(`(${symbol} AND (stock OR company))`, cursor); }

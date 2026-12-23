@@ -26,7 +26,13 @@ import { useStore } from '@/src/store/useStore';
 import { useAppVisible } from '@/src/hooks/useAppVisible';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
-import { MARKET_NEWS_MAX_AGE_HOURS, withinNewsWindow } from '@/src/lib/news/window';
+import {
+  HOME_NEWS_LIST_MAX_AGE_HOURS,
+  HOME_NEWS_MAX_COUNT,
+  HOME_NEWS_PREVIEW_COUNT,
+  MARKET_NEWS_MAX_AGE_HOURS,
+  withinNewsWindow,
+} from '@/src/lib/news/window';
 
 type ApiError = { code: string; message: string; retryable?: boolean; retryAfterSeconds?: number };
 type ApiResponse = { data: NewsPage | null; error: ApiError | null; meta: { timestamp: string; asOf: string | null; status: 'live' | 'cached' | 'stale' | 'unavailable' } };
@@ -174,15 +180,20 @@ export function NewsFeed({
     de-duplication on every keystroke of unrelated state.
   */
   /*
-    The 48-hour cut is taken against the time the feed arrived, not the
-    render clock, so a re-render can never change which stories are listed.
+    The age cut is taken against the time the feed arrived, not the render
+    clock, so a re-render can never change which stories are listed. The list
+    reaches back a week; only the summary is held to 48 hours.
   */
   const items = useMemo(() => {
     if (feed.key !== feedKey) return EMPTY_ARTICLES;
     return home && feed.loadedAt
-      ? withinNewsWindow(feed.articles, new Date(feed.loadedAt))
+      ? withinNewsWindow(feed.articles, new Date(feed.loadedAt), HOME_NEWS_LIST_MAX_AGE_HOURS)
       : feed.articles;
   }, [feed, feedKey, home]);
+  const hasFreshNews = useMemo(
+    () => !home || !feed.loadedAt || withinNewsWindow(items, new Date(feed.loadedAt)).length > 0,
+    [home, items, feed.loadedAt],
+  );
   const expanded = expandedFor === feedKey;
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<ApiError>();
@@ -282,9 +293,6 @@ export function NewsFeed({
       : items),
     [withScopeFilter, items, scope, scopeContext],
   );
-  const visibleItems = withScopeFilter
-    ? scopedItems.slice(0, visibleScopedCount(scopedItems.length, expanded))
-    : items.slice(0, visibleNewsCount(items.length, expanded));
   const fetchedSummary = useMarketNewsSummary((marketWide || home) && ready && visible && isOnline);
   /*
     On Home a cached summary may outlive its stories; points whose story is
@@ -309,9 +317,30 @@ export function NewsFeed({
   const citedUrls = state === 'ready' && marketSummary
     ? new Set(marketSummary.summary.sources.map((source) => source.url))
     : null;
-  const listedItems = citedUrls
-    ? visibleItems.filter((article) => !citedUrls.has(article.url))
-    : visibleItems;
+  /*
+    Cited stories come out BEFORE the list is counted, so Home always has its
+    five (then ten) rows when the feed holds that many, rather than five minus
+    whatever the summary happened to cite. On Home, stories about the reader's
+    holdings move to the top first, so they are among the five shown.
+  */
+  const pool = withScopeFilter ? scopedItems : items;
+  const uncited = citedUrls ? pool.filter((article) => !citedUrls.has(article.url)) : pool;
+  const ordered = home
+    ? [...uncited].sort((left, right) =>
+      Number(right.symbols.some((symbol) => portfolioSymbols.includes(symbol)))
+      - Number(left.symbols.some((symbol) => portfolioSymbols.includes(symbol))))
+    : uncited;
+  const shownCount = home
+    ? Math.min(ordered.length, expanded ? HOME_NEWS_MAX_COUNT : HOME_NEWS_PREVIEW_COUNT)
+    : withScopeFilter
+      ? visibleScopedCount(ordered.length, expanded)
+      : visibleNewsCount(ordered.length, expanded);
+  const listedItems = ordered.slice(0, shownCount);
+  const canExpand = home
+    ? Math.min(ordered.length, HOME_NEWS_MAX_COUNT) > HOME_NEWS_PREVIEW_COUNT
+    : withScopeFilter
+      ? canExpandScopedNews(ordered.length)
+      : canExpandNews(ordered.length);
 
   let content: React.ReactNode;
   if (state === 'loading') {
@@ -353,20 +382,21 @@ export function NewsFeed({
       </div>
     );
   } else if (home) {
-    /* Holdings first, then newest; the feed's own order is kept within each. */
-    const ranked = [...listedItems].sort((left, right) =>
-      Number(right.symbols.some((symbol) => portfolioSymbols.includes(symbol)))
-      - Number(left.symbols.some((symbol) => portfolioSymbols.includes(symbol))));
-    content = ranked.length === 0 ? null : (
+    content = listedItems.length === 0 ? null : (
       <div className="home-card px-4 py-1" data-testid="news-home-list">
+        {!hasFreshNews && (
+          <p className="home-caption pt-3" data-testid="news-home-no-fresh">
+            {`ยังไม่มีข่าวใหม่ใน ${MARKET_NEWS_MAX_AGE_HOURS} ชั่วโมง · ข่าวล่าสุดที่มี`}
+          </p>
+        )}
         <ul className="divide-y divide-[var(--hairline)]">
-          {ranked.map((article, index) => (
+          {listedItems.map((article, index) => (
             <li key={article.id}>
               <a
                 href={article.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex gap-3 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="-mx-2 flex gap-3 rounded-[var(--radius-control)] px-2 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--focus-ring)]"
               >
                 <NewsThumbnail imageUrl={article.imageUrl} saveData={saveData} priority={index === 0} />
                 <span className="flex min-w-0 flex-1 flex-col">
@@ -377,7 +407,7 @@ export function NewsFeed({
             </li>
           ))}
         </ul>
-        {(withScopeFilter ? canExpandScopedNews(scopedItems.length) : canExpandNews(items.length)) && (
+        {canExpand && (
           <button
             type="button"
             aria-expanded={expanded}
@@ -416,7 +446,7 @@ export function NewsFeed({
             </div>
           </a>
         ))}
-        {(withScopeFilter ? canExpandScopedNews(scopedItems.length) : canExpandNews(items.length)) && (
+        {canExpand && (
           <button
             type="button"
             aria-expanded={expanded}
