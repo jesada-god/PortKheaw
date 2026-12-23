@@ -1,4 +1,4 @@
-import { KheawStage } from "@/src/components/brand/KheawStage"
+import { ThemeKheaw } from "@/src/components/brand/ThemeKheaw"
 import { LucideIcon } from "lucide-react"
 import { cn } from "@/src/utils/cn"
 
@@ -46,7 +46,18 @@ export function EmptyState({ icon: Icon, title, description, action, className, 
         // The same artwork at the same 80px, now breathing on its own shadow:
         // a beginning should feel alive. Not interactive — an empty list is
         // not a toy, and the tilt is reserved for the front door.
-        ? <KheawStage pose="laptop" size={80} interactive={false} />
+        // Built from the stage's own classes instead of KheawStage, which belongs
+        // to the portfolio mood and must not follow the theme.
+        ? (
+          <div aria-hidden="true" className="kheaw-stage" style={{ "--kheaw-size": "80px" } as React.CSSProperties}>
+            <div className="kheaw-stage__float">
+              <div className="kheaw-stage__body">
+                <ThemeKheaw art="laptop" width={512} height={512} sizes="80px" draggable={false} className="kheaw-stage__art" />
+              </div>
+            </div>
+            <span className="kheaw-stage__shadow" />
+          </div>
+        )
         : <Icon size={26} aria-hidden="true" className="text-[var(--text-muted)]" />}
       <h3 className={cn("text-base font-bold text-[var(--text)]", mascot ? "mt-4" : "mt-3")}>{title}</h3>
       <p className="mt-1.5 max-w-sm text-sm leading-6 text-[var(--text-secondary)]">{description}</p>

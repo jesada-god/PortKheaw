@@ -26,6 +26,9 @@
  * compat layer below, which is still free to override any of it.
  */
 @import "../src/themes/foundation.css";
+/* The dyed Kheaw per theme, and the tokens that fade when the theme changes. */
+@import "../src/themes/brand-art.css";
+@import "../src/themes/theme-transition.css";
 
 @theme inline {
   /*
@@ -1072,11 +1075,11 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
  * it where clipping text is actually supported, so "Kheaw" can never come out
  * invisible.
  */
-.brand-lockup__kheaw { color: var(--brand-green); }
+.brand-lockup__kheaw { color: var(--brand-word); }
 
 @supports ((background-clip: text) or (-webkit-background-clip: text)) {
   .brand-lockup__kheaw {
-    background-image: linear-gradient(100deg, var(--brand-green) 12%, var(--brand-green-deep) 92%);
+    background-image: linear-gradient(100deg, var(--brand-word) 12%, var(--brand-word-deep) 92%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -1088,7 +1091,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   width: 0.72em;
   height: 0.72em;
   margin-inline-start: 0.18em;
-  color: var(--brand-green);
+  color: var(--brand-word);
   /* Lifted to the cap height of the word it follows, so it rides the top of the
      lettering rather than sitting on the baseline like a sixth letter. */
   transform: translateY(-0.32em);

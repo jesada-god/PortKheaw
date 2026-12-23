@@ -54,6 +54,10 @@ html[data-theme="bitswap"][data-appearance="light"] {
   --brand-mark-bg: #000000;
   --brand-green: #38771B;
   --brand-green-deep: #2B6212;
+  /* The logo wordmark: the theme's accent. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #046A6A;
+  --brand-word-deep: #024D4D;
   --dock-bg: #FFFFFF;
   --dock-border: #D2D9DB;
   --dock-shadow: 0 20px 44px rgba(16, 28, 32, 0.16), 0 2px 8px rgba(16, 28, 32, 0.08);

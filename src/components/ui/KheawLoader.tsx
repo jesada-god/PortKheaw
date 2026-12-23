@@ -1,11 +1,11 @@
-import Image from 'next/image';
+import { ThemeKheaw } from '@/src/components/brand/ThemeKheaw';
 import { cn } from '@/src/utils/cn';
 
 /**
  * The one loading visual in the product: Kheaw bouncing under a speech bubble.
  *
- * Deliberately presentational and server-safe — no hooks, no `'use client'` —
- * because Next's route-level `loading.tsx` files render it during streaming,
+ * Deliberately presentational and server-safe — `ThemeKheaw` only animates a
+ * theme change, and its first paint is markup and CSS — because Next's route-level `loading.tsx` files render it during streaming,
  * before any JavaScript has arrived. Timing comes from elsewhere:
  *   - route fallbacks pass `deferred`, which applies the CSS grace in
  *     `app/globals.css`;
@@ -83,8 +83,8 @@ export function KheawLoader({
     >
       <p className="kheaw-loader__bubble">{message}</p>
       <span className="kheaw-loader__stage">
-        <Image
-          src="/brand/kheaw-loading.webp"
+        <ThemeKheaw
+          art="loading"
           /*
            * Decorative: the status text above says everything the mascot says.
            *
@@ -95,8 +95,6 @@ export function KheawLoader({
            * lossless WebP, cut to the one size it is ever drawn at, so there is
            * nothing left for the optimizer to win.
            */
-          alt=""
-          aria-hidden="true"
           unoptimized
           /*
            * `priority` is what keeps this off the LCP critical path. next/image

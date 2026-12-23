@@ -62,7 +62,7 @@ export function CurrentPlanHero({
           hidden from assistive technology and never carries meaning alone. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_100%_at_100%_0%,color-mix(in_srgb,var(--brand-green)_16%,transparent),transparent_62%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_100%_at_100%_0%,color-mix(in_srgb,var(--brand-word)_16%,transparent),transparent_62%)]"
       />
       <div className="relative flex flex-col gap-5">
         <div className="flex items-start justify-between gap-4">

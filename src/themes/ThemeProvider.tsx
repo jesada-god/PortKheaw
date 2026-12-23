@@ -19,6 +19,7 @@ import {
   type ThemeId,
 } from './types';
 import { readThemePreference, writeThemePreference } from './storage';
+import { fadeTheme } from './theme-transition';
 
 export const APPEARANCE_CHANGE_EVENT = 'portkheaw:appearance-change';
 
@@ -64,10 +65,11 @@ export function ThemeProvider({ premiumThemesAllowed = false, children }: ThemeP
   const [appearance, setAppearanceState] = useState<Appearance>(DEFAULT_APPEARANCE);
   const [resolvedAppearance, setResolvedAppearance] = useState<ResolvedAppearance>('dark');
 
-  const sync = useCallback((nextTheme: ThemeId, nextAppearance: Appearance) => {
+  const sync = useCallback((nextTheme: ThemeId, nextAppearance: Appearance, fade = true) => {
     const nextResolved = resolveAppearance(nextAppearance, systemPrefersDark());
     setResolvedAppearance(nextResolved);
-    applyToDocument(nextTheme, nextResolved);
+    if (fade) fadeTheme(() => applyToDocument(nextTheme, nextResolved));
+    else applyToDocument(nextTheme, nextResolved);
   }, []);
 
   /*
@@ -92,7 +94,8 @@ export function ThemeProvider({ premiumThemesAllowed = false, children }: ThemeP
         theme: allowed,
         appearance: preference.appearance,
       });
-      sync(allowed, preference.appearance);
+      // Reconciling a page load is not a change the reader made: never faded.
+      sync(allowed, preference.appearance, false);
     });
     return () => { active = false; };
   }, [premiumThemesAllowed, sync]);

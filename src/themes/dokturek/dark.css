@@ -56,10 +56,14 @@ html[data-theme="dokturek"]:not([data-appearance]) {
   --chart-bg: #140E20;
   --chart-grid: #2E2440;
   --chart-axis: #9C90B0;
-  /* The mascot plate and the wordmark never recolour with the theme. */
+  /* The mascot plate never recolours with the theme. */
   --brand-mark-bg: #000000;
   --brand-green: #96DD5C;
   --brand-green-deep: #7ECB3C;
+  /* The logo wordmark: the theme's accent. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #A97BFB;
+  --brand-word-deep: #9A68F6;
   --dock-bg: #1B1329;
   --dock-border: #3A2C52;
   --dock-shadow: 0 20px 48px rgba(8, 3, 18, 0.62), 0 2px 10px rgba(8, 3, 18, 0.45);
