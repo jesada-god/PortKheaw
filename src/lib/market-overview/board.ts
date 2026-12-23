@@ -1,10 +1,12 @@
 import 'server-only';
 
+import { ZodError } from 'zod';
 import { getYahooChartProvider } from '@/src/lib/market-data/candles';
 import { canonicalRegularTradingDateAt } from '@/src/lib/market-data/current-session';
 import { activeContractSymbol } from '@/src/lib/market-data/previous-close';
 import { US_EQUITY_TIMEZONE, exchangeSessionDate } from '@/src/lib/market-data/session';
 import { SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { MarketDataError } from '@/src/lib/market-data/errors';
 import {
   buildBoardItem, thinItem, tradingDateOf, unavailableBoardItem, type MarketChart,
 } from './board-build';
@@ -45,6 +47,26 @@ async function history(
   }
 }
 
+/**
+ * Yahoo now and then answers 200 with a chart that has no price in it. That is
+ * asked once more, and if it repeats it is an error, so the cache keeps the last
+ * real price instead of replacing it with nothing. A refused or timed-out
+ * request is not repeated here.
+ */
+async function livePrice(providerSymbol: string): Promise<MarketChart> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const chart = await getYahooChartProvider().getMarketChart(providerSymbol, { interval: '5m', range: '1d' });
+      if (chart.price !== null && chart.time !== null) return chart;
+      throw new MarketDataError('invalid-provider-response', `No price in the chart for ${providerSymbol}`);
+    } catch (error) {
+      const unusable = error instanceof ZodError
+        || (error instanceof MarketDataError && (error.code === 'invalid-provider-response' || error.code === 'not-found'));
+      if (!unusable || attempt === 2) throw error;
+    }
+  }
+}
+
 export async function loadBoardItem(
   instrument: BoardInstrument,
   now: Date = new Date(),
@@ -57,7 +79,7 @@ export async function loadBoardItem(
   try {
     live = await cache.resolve(
       liveKey,
-      () => getYahooChartProvider().getMarketChart(providerSymbol, { interval: '5m', range: '1d' }),
+      () => livePrice(providerSymbol),
       LIVE_POLICY,
     );
   } catch {
