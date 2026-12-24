@@ -131,6 +131,8 @@ async function statePlan() {
 }
 
 beforeEach(() => {
+  // A `?symbol=` left by the test before would re-select that stock mid-test on a slow run.
+  window.history.replaceState({}, '', '/tools/stock-planner');
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(new Date('2026-08-14T18:00:00.000Z'));
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
