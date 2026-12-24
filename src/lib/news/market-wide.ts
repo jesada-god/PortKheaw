@@ -35,6 +35,10 @@ const MARKET_MOVE_PATTERNS = [
   /\b(?:futures|stocks|equities|indices|wall street|markets?)\b[^.]{0,40}?\b(?:rall(?:y|ies)|sell-?off|slump|surge|tumble|plunge|rebound|slip|slide|sink|fall|drop|rise|climb|jump|extend)/i,
 ];
 
+/** One company's paperwork with its exchange. "Nasdaq" here is a landlord, not an index. */
+const ROUTINE_NOTICE = /\b(?:minimum bid|bid price|listing (?:rule|requirement|standard)s?|non-?compliance|delist(?:ed|ing)?|nasdaq (?:notice|notification|deficiency))\b/i;
+export const isRoutineNotice = (title: string) => ROUTINE_NOTICE.test(title);
+
 const LOW_SIGNAL_PATTERNS = [
   /\b(?:stocks? to buy|stocks? to sell|buy rating|sell rating|price target|trading signal)\b/i,
   /\b(?:contract win|partnership agreement|quarterly earnings|earnings beat|earnings miss)\b/i,
@@ -70,6 +74,7 @@ export function marketNewsRelevanceScore(article: MarketNewsText): number {
 export function isMarketWideNews(article: MarketNewsText): boolean {
   const text = openingOf(article);
   const tagged = isTaggedToMarket(article);
+  if (isRoutineNotice(article.title)) return false;
   if (!tagged && !anyMatch(MARKET_PATTERNS, text)) return false;
   if (anyMatch(LOW_SIGNAL_PATTERNS, text)) return false;
   const companyStory = !tagged && article.symbols.length > 0 && article.symbols.length <= 2;

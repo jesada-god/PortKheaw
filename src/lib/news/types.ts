@@ -16,11 +16,24 @@ export const newsArticleSchema = z.object({
   titleTh: z.string().optional(), oneLiner: z.string().optional(), impact: newsImpactSchema.optional(),
   symbols: z.array(z.string()), industries: z.array(z.string()).optional(),
 });
-export const newsPageSchema = z.object({ articles: z.array(newsArticleSchema), nextCursor: z.string().nullable() });
+const basisSchema = z.enum(['source', 'analysis']);
+
+/** What the recent stories add up to. Written by the news job, one for everybody. */
+export const newsOverviewSchema = z.object({
+  headline: z.string().min(1), overview: z.string().min(1), overall_impact: newsImpactSchema,
+  effects: z.array(z.object({
+    area: z.string().min(1), direction: newsImpactSchema, text: z.string().min(1), basis: basisSchema,
+    sources: z.array(z.object({ id: z.string(), title: z.string() })).min(1),
+  })).min(1),
+  watch_next: z.array(z.string()),
+  story_count: z.number(),
+  generated_at: z.string().transform((value) => new Date(value).toISOString()),
+});
+export type NewsOverview = z.infer<typeof newsOverviewSchema>;
+
+export const newsPageSchema = z.object({ articles: z.array(newsArticleSchema), nextCursor: z.string().nullable(), overview: newsOverviewSchema.nullish() });
 export type NewsArticle = z.infer<typeof newsArticleSchema>;
 export type NewsPage = z.infer<typeof newsPageSchema>;
-
-const basisSchema = z.enum(['source', 'analysis']);
 
 /** The stored summary: exactly what the reading page renders. */
 export const newsSummarySchema = z.object({

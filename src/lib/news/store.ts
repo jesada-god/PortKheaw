@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { ProviderArticle } from './providers/contract';
 import { newsContentHash, sourceDepthOf } from './text';
-import { newsSummarySchema, type NewsArticle, type NewsArticleDetail, type NewsSummary } from './types';
+import { newsOverviewSchema, newsSummarySchema, type NewsOverview, type NewsArticle, type NewsArticleDetail, type NewsSummary } from './types';
 import { newsUrlKey, safeExternalUrl } from './url';
 
 /** Calls one SQL function and returns its JSON. Tests bind it to a local Postgres. */
@@ -74,6 +74,17 @@ export function createNewsStore(rpc: NewsRpc) {
     listMarket: (limit: number) => list(null, limit),
     listBySymbols: (symbols: readonly string[], limit: number) => symbols.length ? list(symbols, limit) : Promise.resolve([]),
     get: async (id: string) => toStoredNews(await rpc('get_news_article', { p_id: id })),
+
+    overview: async (): Promise<NewsOverview | null> => {
+      const parsed = newsOverviewSchema.safeParse(await rpc('get_news_market_overview', {}));
+      return parsed.success ? parsed.data : null;
+    },
+    claimOverview: async (fingerprint: string, options: { minSeconds: number; retrySeconds: number; dailyLimit: number }) =>
+      z.string().nullable().parse(await rpc('claim_news_market_overview', {
+        p_fingerprint: fingerprint, p_min_seconds: options.minSeconds, p_retry_seconds: options.retrySeconds, p_daily_limit: options.dailyLimit,
+      })),
+    completeOverview: async (token: string, fingerprint: string, overview: Omit<NewsOverview, 'generated_at'>) =>
+      z.boolean().parse(await rpc('complete_news_market_overview', { p_token: token, p_fingerprint: fingerprint, p_overview: overview })),
 
     followedSymbols: async () => z.array(z.string()).parse(await rpc('list_news_followed_symbols', {})),
     ingestState: async (provider: string) =>

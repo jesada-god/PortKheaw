@@ -1,5 +1,6 @@
 import 'server-only';
 import { NEWS_MAX_COUNT, selectLatestNews, selectPrioritizedNews } from './feed';
+import { loadMarketStories } from './market-list';
 import { toListArticle, type NewsStore } from './store';
 import { canonicalNewsSymbol } from './symbols';
 import type { NewsArticle } from './types';
@@ -36,7 +37,7 @@ export async function loadPersonalizedNews(
   const lists = await Promise.all([
     store.listBySymbols(portfolio.map(canonicalNewsSymbol), limit),
     store.listBySymbols(watchlist.map(canonicalNewsSymbol), limit),
-    store.listMarket(limit),
+    loadMarketStories(store, NEWS_MAX_COUNT),
   ]);
   const mine = [...new Set([...portfolio, ...watchlist])];
   const tabs = lists.map((list) => selectLatestNews(list.map(toListArticle), NEWS_MAX_COUNT));

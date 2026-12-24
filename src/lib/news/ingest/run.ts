@@ -2,8 +2,12 @@ import 'server-only';
 import { recordProviderCall } from '@/src/lib/monitoring/provider-call-meter';
 import { isMarketWideNews } from '../market-wide';
 import type { NewsFetchResult, NewsProvider } from '../providers/contract';
+import { loadMarketStories } from '../market-list';
 import type { ClaimedNews, NewsStore, NewsUpsertItem } from '../store';
 import { canonicalNewsSymbol, isNewsQuerySymbol } from '../symbols';
+import {
+  buildOverviewPrompt, checkOverview, overviewFingerprint, overviewStories, OVERVIEW_MAX_STORIES, OVERVIEW_MIN_STORIES,
+} from './overview';
 import { buildNewsPrompt, NEWS_PROMPT_VERSION, type NewsModelCall } from './summarize';
 import { checkNewsSummary } from './validate';
 
@@ -26,12 +30,19 @@ const FETCH_BUDGET_MS = 22_000;
 const LAST_MODEL_START_MS = 34_000;
 const MODEL_CONCURRENCY = 5;
 const UPSERT_CHUNK = 50;
+/** The overview is rewritten at most hourly, and a failed attempt waits half an hour. */
+const OVERVIEW_MIN_SECONDS = 3_600;
+const OVERVIEW_RETRY_SECONDS = 1_800;
 
 export interface NewsIngestDependencies {
   store: NewsStore;
   getProvider: () => NewsProvider;
   /** `null` when there is no Gemini key: stories are stored and wait. */
   callModel: NewsModelCall | null;
+  /** Writes the market overview; without it none is written. */
+  callOverview?: NewsModelCall | null;
+  /** Collected whether or not anybody follows them. */
+  alwaysFollow?: readonly string[];
   model: string;
   dailyLimit: number;
   now?: () => number;
@@ -46,6 +57,7 @@ export interface NewsIngestReport {
   summarized: number;
   failed: number;
   released: number;
+  overview: boolean;
   errors: string[];
 }
 
@@ -73,7 +85,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
   const log = dependencies.log ?? ((level, entry) => console[level](JSON.stringify(entry)));
   const startedAt = now();
   const report: NewsIngestReport = {
-    provider: null, fetched: 0, created: 0, changed: 0, summarized: 0, failed: 0, released: 0, errors: [],
+    provider: null, fetched: 0, created: 0, changed: 0, summarized: 0, failed: 0, released: 0, overview: false, errors: [],
   };
   const problem = (stage: string, detail: string) => {
     report.errors.push(`${stage}: ${detail}`);
@@ -90,6 +102,11 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
     else problem('summarize', 'GEMINI_API_KEY is not set');
   } catch (cause) {
     problem('summarize', cause instanceof Error ? cause.message : 'unknown error');
+  }
+  try {
+    if (dependencies.callOverview) await writeOverview(dependencies.callOverview);
+  } catch (cause) {
+    problem('overview', cause instanceof Error ? cause.message : 'unknown error');
   }
   log('info', { event: 'news_ingest_run', durationMs: now() - startedAt, ...report });
   return report;
@@ -128,7 +145,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
 
     if (!await take(['market'], 'market', await provider.fetchMarketNews({ since: sinceOf(['market']), deadlineAt }), true)) return;
 
-    const symbols = [...new Set((await store.followedSymbols()).map(canonicalNewsSymbol))].filter(isNewsQuerySymbol);
+    const symbols = [...new Set([...await store.followedSymbols(), ...dependencies.alwaysFollow ?? []].map(canonicalNewsSymbol))].filter(isNewsQuerySymbol);
     const scopeOf = (symbol: string) => `symbol:${symbol}`;
     // A ticker followed since the last run needs a day of history; the others do
     // not. The longest unread go first, so running out of time never starves one.
@@ -170,6 +187,32 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
         }
       }
     }));
+  }
+
+  async function writeOverview(call: NewsModelCall) {
+    if (now() - startedAt > LAST_MODEL_START_MS) return;
+    const stories = overviewStories(await loadMarketStories(store, OVERVIEW_MAX_STORIES), now());
+    if (stories.length < OVERVIEW_MIN_STORIES) return;
+    const fingerprint = overviewFingerprint(stories);
+    const token = await store.claimOverview(fingerprint, {
+      minSeconds: OVERVIEW_MIN_SECONDS, retrySeconds: OVERVIEW_RETRY_SECONDS, dailyLimit,
+    });
+    if (!token) return;
+    const callStartedAt = now();
+    const metered = (outcome: 'success' | 'error') => recordProviderCall({
+      provider: 'gemini', operation: 'news-overview', source: 'provider', outcome, durationMs: now() - callStartedAt,
+    });
+    let answer;
+    try {
+      answer = await call(buildOverviewPrompt(stories));
+    } catch (cause) {
+      metered('error');
+      return problem('overview', `gemini: ${errorName(cause)}`);
+    }
+    metered('success');
+    const checked = checkOverview(answer.text, stories);
+    if (!checked.ok) return problem('overview', checked.reason);
+    report.overview = await store.completeOverview(token, fingerprint, checked.overview);
   }
 
   async function summarizeOne(claim: ClaimedNews, call: NewsModelCall) {
