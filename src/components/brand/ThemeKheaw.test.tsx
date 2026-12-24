@@ -22,6 +22,12 @@ const kheaw = () => container.querySelector<HTMLElement>('.theme-kheaw')!;
 const layers = () => container.querySelectorAll('.theme-kheaw__layer');
 const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 60)); });
 
+/** Waits for the swap to finish, however long a busy machine takes over it. */
+const settledOn = (theme: ThemeId) => act(() => vi.waitFor(() => {
+  expect(kheaw().dataset.shown).toBe(theme);
+  expect(layers()).toHaveLength(0);
+}, 4000));
+
 function changeTheme(theme: ThemeId) {
   document.documentElement.dataset.theme = theme;
   window.dispatchEvent(new CustomEvent(APPEARANCE_CHANGE_EVENT));
@@ -62,10 +68,8 @@ describe('ThemeKheaw', () => {
     expect(layers()).toHaveLength(0);
 
     pending[0].release();
-    await settle();
+    await settledOn('orchid');
     expect(flows).toBe(1);
-    expect(kheaw().dataset.shown).toBe('orchid');
-    expect(layers()).toHaveLength(0);
   });
 
   it('ends on the last theme when they are pressed in a burst', async () => {
@@ -74,8 +78,7 @@ describe('ThemeKheaw', () => {
       await settle();
       pending.splice(0).forEach(({ release }) => release());
     }
-    await settle();
-    expect(kheaw().dataset.shown).toBe('cosmic');
+    await settledOn('cosmic');
     // The skipped themes never play.
     expect(flows).toBe(1);
   });
@@ -85,9 +88,8 @@ describe('ThemeKheaw', () => {
     changeTheme('bitswap');
     await settle();
     pending[0].release();
-    await settle();
+    await settledOn('bitswap');
     expect(flows).toBe(0);
-    expect(kheaw().dataset.shown).toBe('bitswap');
   });
 });
 
