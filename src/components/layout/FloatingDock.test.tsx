@@ -379,6 +379,52 @@ describe('active-route mapping', () => {
 
 const read = (path: string) => readFileSync(resolve(path), 'utf8');
 
+describe('hiding while the reader scrolls down', () => {
+  const scrollTo = (y: number) => act(async () => {
+    vi.stubGlobal('scrollY', y);
+    window.dispatchEvent(new Event('scroll'));
+  });
+  const hidden = () => dockEl().hasAttribute('data-hidden');
+
+  beforeEach(() => {
+    vi.stubGlobal('innerHeight', 800);
+    vi.stubGlobal('scrollY', 0);
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 3_000 });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    Reflect.deleteProperty(document.documentElement, 'scrollHeight');
+  });
+
+  it('leaves on the way down and returns on the way up', async () => {
+    await render('/');
+    expect(hidden()).toBe(false);
+    await scrollTo(400);
+    expect(hidden()).toBe(true);
+    await scrollTo(395); // a trembling thumb is not a change of direction
+    expect(hidden()).toBe(true);
+    await scrollTo(380);
+    expect(hidden()).toBe(false);
+  });
+
+  it('always shows at both ends of the page', async () => {
+    await render('/');
+    await scrollTo(1_000);
+    expect(hidden()).toBe(true);
+    await scrollTo(2_190);
+    expect(hidden()).toBe(false);
+    await scrollTo(1_000);
+    await scrollTo(1_500);
+    expect(hidden()).toBe(true);
+    await scrollTo(0);
+    expect(hidden()).toBe(false);
+  });
+
+  it('comes back for a keyboard reader who tabs into it', () => {
+    expect(read('app/globals.css')).toContain('.dock[data-hidden]:not(:has(:focus-visible)) {');
+  });
+});
+
 describe('the shell it replaces', () => {
   const shell = read('src/components/layout/MainLayout.tsx');
 

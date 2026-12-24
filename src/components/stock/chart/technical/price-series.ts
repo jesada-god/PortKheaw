@@ -41,7 +41,9 @@ export function priceSeriesKind(chartType: CanonicalDisplayMode): PriceSeriesKin
 }
 
 export function addPriceSeries(chart: IChartApi, kind: PriceSeriesKind, pane = 0): PriceSeries {
-  const shared = { lastValueVisible: true, priceLineVisible: false } as const;
+  // The accepted-price line owns the one price chip on the scale. The series' own
+  // last value would print a second, sometimes different, number beside it.
+  const shared = { lastValueVisible: false, priceLineVisible: false } as const;
   if (kind === 'line') {
     return chart.addSeries(LineSeries, { ...shared, color: ACCENT, lineWidth: 2 }, pane);
   }

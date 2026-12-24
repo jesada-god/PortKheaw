@@ -104,6 +104,8 @@ vi.mock('lightweight-charts', () => {
         timeScale: vi.fn(() => timeScale),
         subscribeCrosshairMove: vi.fn(),
         unsubscribeCrosshairMove: vi.fn(),
+        subscribeClick: vi.fn(),
+        unsubscribeClick: vi.fn(),
         applyOptions: vi.fn(),
         remove: vi.fn(() => { chart.removed += 1; }),
       };
@@ -329,45 +331,8 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
     await act(async () => root.unmount());
   });
 
-  it('shows the latest plotted EMA value at symbol precision and removes line and label together', async () => {
-    const points = [
-      { time: data[20].time, value: 10.1234 },
-      { time: data[21].time, value: 10.856 },
-    ];
+  it('prints no EMA name or value over the candles', async () => {
     const { host, root } = mount();
-    await act(async () => root.render(
-      <TechnicalChartHost
-        {...baseProps(data)}
-        pricePrecision={2}
-        emaLines={[{ id: 'ema20', label: 'EMA 20', color: '#f59e0b', points }]}
-      />,
-    ));
-    const label = host.querySelector('[data-testid="chart-label-ema20"]');
-    expect(label?.textContent).toContain('EMA 20  10.86');
-    // The EMA belongs to the right edge; the price scale is over there.
-    expect(label?.getAttribute('data-side')).toBe('right');
-
-    await act(async () => root.render(<TechnicalChartHost {...baseProps(data)} emaLines={[]} />));
-    expect(host.querySelector('[data-testid="chart-label-ema20"]')).toBeNull();
-    expect((lightweight.charts[0].series as SeriesStub[]).filter((item) => item.definition === 'Line')).toHaveLength(0);
-    await act(async () => root.unmount());
-  });
-
-  it('leaves an EMA with no plotted value unlabelled rather than printing a zero', async () => {
-    const { host, root } = mount();
-    await act(async () => root.render(
-      <TechnicalChartHost
-        {...baseProps(data)}
-        emaLines={[{ id: 'ema200', label: 'EMA 200', color: '#f472b6', points: [] }]}
-      />,
-    ));
-    expect(host.querySelector('[data-testid="chart-label-ema200"]')).toBeNull();
-    expect(host.querySelector('[data-testid="chart-label-layer"]')?.textContent ?? '').not.toContain('0.00');
-    await act(async () => root.unmount());
-  });
-
-  it('carries the EMA value into the label instead of the chart title, which can only print the name', async () => {
-    const { root } = mount();
     await act(async () => root.render(
       <TechnicalChartHost
         {...baseProps(data)}
@@ -377,6 +342,7 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
     const emaOptions = (lightweight.charts[0].addSeries as ReturnType<typeof vi.fn>).mock.calls
       .find((call) => (call[0] as { name: string }).name === 'Line')?.[1] as { title?: string };
     expect(emaOptions.title).toBe('');
+    expect(host.querySelector('[data-testid="chart-label-layer"]')?.textContent).toBe('');
     await act(async () => root.unmount());
   });
 
@@ -497,7 +463,7 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
 
   it('re-creates the S/R price lines on the new series after a chart-type swap', async () => {
     const short = bars(20);
-    const priceLines = [{ id: 'S1', price: 100, color: '#0f0', title: 'S1 แนวรับที่ 1', labelSide: 'right' as const }];
+    const priceLines = [{ id: 'S1', price: 100, color: '#0f0', title: 'S1 แนวรับที่ 1' }];
     const { root } = mount();
     await act(async () => root.render(<TechnicalChartHost {...baseProps(short)} priceLines={priceLines} />));
     const chart = lightweight.charts[0];
@@ -546,13 +512,13 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
   const data = bars(60);
   const ACCEPTED = 60.64;
   const priceLines = [
-    { id: 'current', price: ACCEPTED, color: '#D4FF00', title: 'ราคาปัจจุบัน', dashed: true, width: 2 as const, labelSide: 'right' as const, axisLabel: true },
-    { id: 'R1', price: 70.23, color: '#ff3b30', labelColor: '#ff3b30', title: 'R1 แนวต้านที่ 1', width: 2 as const, labelSide: 'right' as const },
-    { id: 'R2', price: 76.56, color: '#ff3b30d9', labelColor: '#ff3b30', title: 'R2 แนวต้านที่ 2', width: 2 as const, labelSide: 'right' as const },
-    { id: 'R3', price: 80.17, color: '#ff3b30b3', labelColor: '#ff3b30', title: 'R3 แนวต้านที่ 3', width: 2 as const, labelSide: 'right' as const },
-    { id: 'S1', price: 60.29, color: '#00c57f', labelColor: '#00c57f', title: 'S1 แนวรับที่ 1', width: 2 as const, labelSide: 'right' as const },
-    { id: 'S2', price: 56.68, color: '#00c57fd9', labelColor: '#00c57f', title: 'S2 แนวรับที่ 2', width: 2 as const, labelSide: 'right' as const },
-    { id: 'S3', price: 50.35, color: '#00c57fb3', labelColor: '#00c57f', title: 'S3 แนวรับที่ 3', width: 2 as const, labelSide: 'right' as const },
+    { id: 'current', price: ACCEPTED, color: '#D4FF00', title: '', dashed: true, width: 2 as const, axisLabel: true },
+    { id: 'R1', price: 70.23, color: '#ff3b30', labelColor: '#ff3b30', title: 'R1 แนวต้านที่ 1', width: 2 as const },
+    { id: 'R2', price: 76.56, color: '#ff3b30d9', labelColor: '#ff3b30', title: 'R2 แนวต้านที่ 2', width: 2 as const },
+    { id: 'R3', price: 80.17, color: '#ff3b30b3', labelColor: '#ff3b30', title: 'R3 แนวต้านที่ 3', width: 2 as const },
+    { id: 'S1', price: 60.29, color: '#00c57f', labelColor: '#00c57f', title: 'S1 แนวรับที่ 1', width: 2 as const },
+    { id: 'S2', price: 56.68, color: '#00c57fd9', labelColor: '#00c57f', title: 'S2 แนวรับที่ 2', width: 2 as const },
+    { id: 'S3', price: 50.35, color: '#00c57fb3', labelColor: '#00c57f', title: 'S3 แนวรับที่ 3', width: 2 as const },
   ];
   const emaLines = [
     { id: 'ema20', label: 'EMA 20', color: '#f59e0b', points: [{ time: data[30].time, value: 85.42 }] },
@@ -567,7 +533,7 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
   const currentLineOf = (chart: Record<string, unknown>) => attachedLines(chart)
     .find((line) => line.options.price === ACCEPTED);
 
-  it('labels R1–R3 and S1–S3 only on the right edge, with the shared name and level price', async () => {
+  it('labels R1–R3 and S1–S3 only on the left edge, with the shared name and level price', async () => {
     const { host, root } = mount();
     await act(async () => root.render(withLevels()));
     [
@@ -581,27 +547,52 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
       const id = text.slice(0, 2);
       const node = host.querySelector(`[data-testid="chart-label-${id}"]`);
       expect(node?.textContent).toBe(text);
-      expect(node?.getAttribute('data-side')).toBe('right');
+      expect(node?.getAttribute('data-side')).toBe('left');
     });
-    expect(host.querySelectorAll('[data-side="left"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-side="right"]')).toHaveLength(0);
     await act(async () => root.unmount());
   });
 
-  it('keeps the accepted price, every level and every EMA in one right-edge collision column', async () => {
+  it('names the accepted price once: the chip on the price scale', async () => {
     const { host, root } = mount();
     await act(async () => root.render(withLevels()));
-    const right = [...host.querySelectorAll('[data-side="right"]')].map((node) => node.textContent);
-    expect(right).toEqual([
-      'ราคาปัจจุบัน  60.64',
-      'R1 แนวต้านที่ 1  70.23',
-      'R2 แนวต้านที่ 2  76.56',
-      'R3 แนวต้านที่ 3  80.17',
-      'S1 แนวรับที่ 1  60.29',
-      'S2 แนวรับที่ 2  56.68',
-      'S3 แนวรับที่ 3  50.35',
-      'EMA 20  85.42',
-      'EMA 50  73.18',
-    ]);
+    expect(host.querySelector('[data-testid="chart-label-current"]')).toBeNull();
+    const chart = lightweight.charts[0];
+    const priceOptions = (chart.addSeries as ReturnType<typeof vi.fn>).mock.calls[0][1] as { lastValueVisible: boolean };
+    expect(priceOptions.lastValueVisible).toBe(false);
+    expect(attachedLines(chart).filter((line) => line.options.axisLabelVisible)).toHaveLength(1);
+    await act(async () => root.unmount());
+  });
+
+  it('keeps room between the newest bar and the price scale', async () => {
+    const { root } = mount();
+    await act(async () => root.render(withLevels()));
+    const options = lightweight.charts[0].chartOptions as { timeScale: { rightOffset: number } };
+    expect(options.timeScale.rightOffset).toBeGreaterThan(6);
+    await act(async () => root.unmount());
+  });
+
+  it('points by hover with a mouse, and by tap with a finger until tapped again', async () => {
+    const onPointBar = vi.fn();
+    const { root } = mount();
+    await act(async () => root.render(withLevels({ onPointBar })));
+    const chart = lightweight.charts[0];
+    const hover = (chart.subscribeCrosshairMove as ReturnType<typeof vi.fn>).mock.calls[0][0] as (event: { time?: number }) => void;
+    const tap = (chart.subscribeClick as ReturnType<typeof vi.fn>).mock.calls[0][0] as (event: { time?: number }) => void;
+    const last = () => onPointBar.mock.calls.at(-1)?.[0];
+    hover({ time: data[5].time });
+    expect(last()).toBe(data[5].time);
+    // A mouse click while hovering picks nothing: leaving returns to the latest bar.
+    tap({ time: data[5].time });
+    hover({});
+    expect(last()).toBeNull();
+    tap({ time: data[7].time });
+    expect(last()).toBe(data[7].time);
+    tap({ time: data[7].time });
+    expect(last()).toBeNull();
+    tap({ time: data[7].time });
+    tap({});
+    expect(last()).toBeNull();
     await act(async () => root.unmount());
   });
 
@@ -674,7 +665,7 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
   });
 
   it('follows a moving accepted price instead of pinning the first one drawn', async () => {
-    const { host, root } = mount();
+    const { root } = mount();
     await act(async () => root.render(withLevels()));
     const moved = priceLines.map((line) => (line.id === 'current' ? { ...line, price: 61.5 } : line));
     await act(async () => root.render(
@@ -683,11 +674,10 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
     const lines = attachedLines(lightweight.charts[0]);
     expect(lines.filter((line) => line.options.lineStyle === 2)).toHaveLength(1);
     expect(lines.find((line) => line.options.lineStyle === 2)?.options.price).toBe(61.5);
-    expect(host.querySelector('[data-testid="chart-label-current"]')?.textContent).toBe('ราคาปัจจุบัน  61.50');
     await act(async () => root.unmount());
   });
 
-  it('reaches the overlay primitive with one label per level, EMA and price', async () => {
+  it('reaches the overlay primitive with one label per level', async () => {
     const { root } = mount();
     await act(async () => root.render(withLevels()));
     const primitive = candlesOf(lightweight.charts[0]).attachPrimitive.mock.calls[0][0] as {
@@ -695,7 +685,7 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
     };
     const lines = primitive.currentSpec().lines;
     expect(lines.map((line) => line.id)).toEqual([
-      'current', 'R1', 'R2', 'R3', 'S1', 'S2', 'S3', 'ema20', 'ema50',
+      'R1', 'R2', 'R3', 'S1', 'S2', 'S3',
     ]);
     // The strokes belong to the price lines and the EMA series; this layer is text.
     expect(lines.every((line) => line.drawLine === false)).toBe(true);

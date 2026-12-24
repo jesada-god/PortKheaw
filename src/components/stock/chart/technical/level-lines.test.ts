@@ -28,7 +28,7 @@ describe('buildPriceLineSpecs', () => {
   it('draws the accepted price as a dashed line at exactly that price', () => {
     const current = build().find((line) => line.id === 'current');
     expect(current).toMatchObject({
-      price: 343.43, dashed: true, color: ACCEPTED_PRICE_COLOR, labelSide: 'right', axisLabel: true,
+      price: 343.43, dashed: true, color: ACCEPTED_PRICE_COLOR, axisLabel: true, title: '',
     });
   });
 
@@ -90,13 +90,6 @@ describe('buildPriceLineSpecs', () => {
     expect(lines.find((line) => line.id === 'R2')?.color).toBe(`${RESISTANCE_COLOR}d9`);
     expect(lines.find((line) => line.id === 'R3')?.color).toBe(`${RESISTANCE_COLOR}b3`);
     expect(lines.find((line) => line.id === 'S1')?.color).toBe(SUPPORT_COLOR);
-  });
-
-  it('labels every level and the accepted price on the right collision column', () => {
-    const sides = Object.fromEntries(build().map((line) => [line.id, line.labelSide]));
-    expect(sides).toEqual({
-      current: 'right', R1: 'right', R2: 'right', R3: 'right', S1: 'right', S2: 'right', S3: 'right',
-    });
   });
 
   it('keeps only the accepted price on the price scale, so six chips cannot pile up there', () => {

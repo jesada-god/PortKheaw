@@ -752,6 +752,13 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Out of the way while reading down the page. A keyboard reader who tabs into it
+   brings it back; a tap does not leave it pinned open. */
+.dock { transition: transform 220ms ease; }
+.dock[data-hidden]:not(:has(:focus-visible)) {
+  transform: translate(-50%, calc(100% + var(--dock-inset) + 8px));
+}
+
 /*
  * Frosted glass. The tint stays at 86% so an unselected icon keeps 3:1 over
  * whatever scrolls underneath, black or white, in every theme.

@@ -31,12 +31,12 @@ describe('zone overlay', () => {
     bands.forEach((band) => expect(band.label).toBe(''));
   });
 
-  it('writes a one-line right-edge label with no score', () => {
-    expect(zoneChartLabel(zone({}), { precision: 2 })).toBe('R-Zone 1 · 144.85–150.59');
+  it('writes a short left-edge label with no score, clear of the newest candles', () => {
+    expect(zoneChartLabel(zone({}), { precision: 2 })).toBe('ต้าน 1 · 144.85–150.59');
     expect(zoneChartLabel(zone({ role: 'demand', rank: 2, isFlipped: true, low: 136.78, high: 139.11 }), { precision: 2 }))
-      .toBe('S-Zone 2 · 136.78–139.11 · FLIP');
+      .toBe('รับ 2 · 136.78–139.11');
     const { labels } = buildZoneOverlay({ zones: [zone({})], highlightedId: null, precision: 2, colors });
-    expect(labels[0]).toMatchObject({ side: 'right', drawLine: false, price: 147.72 });
+    expect(labels[0]).toMatchObject({ side: 'left', drawLine: false, price: 147.72 });
     expect(labels[0].label).not.toContain('82');
   });
 

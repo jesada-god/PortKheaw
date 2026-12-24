@@ -4,8 +4,8 @@
  * Pure on purpose: which boxes are drawn, how opaque, which edge is stroked and
  * what each label reads are decided here and asserted in tests. The primitive
  * only maps prices to pixels. Labels are emitted as `drawLine: false` overlay
- * lines on the right edge so they share the EMA/price collision column instead
- * of printing on top of it.
+ * lines on the LEFT edge, away from the newest candles, where they share one
+ * collision column with the plan and Options labels.
  */
 
 import type { BandSpec, LineSpec } from '@/src/lib/analytics/institutional-sr/overlay-spec';
@@ -29,11 +29,11 @@ const HIGHLIGHT_BOOST = 0.12;
  */
 export const ZONE_OPACITY = 0.14;
 
-/** Short one-line label: `R-Zone 1 · 144.85–150.59`. */
+/** Short one-line label: `ต้าน 1 · 144.85–150.59`. The card carries the rest. */
 export function zoneChartLabel(zone: SRZone, options: { precision: number }): string {
-  const name = zone.role === 'supply' ? `R-Zone ${zone.rank}` : zone.role === 'demand' ? `S-Zone ${zone.rank}` : 'In-Zone';
+  const name = zone.role === 'supply' ? `ต้าน ${zone.rank}` : zone.role === 'demand' ? `รับ ${zone.rank}` : 'ในโซน';
   const range = `${formatPrice(zone.low, { precision: options.precision })}–${formatPrice(zone.high, { precision: options.precision })}`;
-  return [name, range, zone.isFlipped ? 'FLIP' : null].filter(Boolean).join(' · ');
+  return `${name} · ${range}`;
 }
 
 export interface ZoneOverlayInput {
@@ -69,17 +69,14 @@ export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; 
       color: labelColor,
       label: zoneChartLabel(zone, { precision: input.precision }),
       dashed: false,
-      side: 'right',
+      side: 'left',
       drawLine: false,
     });
   }
   return { bands, labels };
 }
 
-/**
- * Entry / stop / target lines for the zone trade plan. Dashed and labelled on
- * the LEFT edge, so they never compete with the zone labels on the right.
- */
+/** Entry / stop / target lines for the zone trade plan: dashed, unlike a zone edge. */
 export function buildPlanOverlay(
   plan: ZoneTradePlan | null,
   options: { precision: number; colors: { negative: string; positive: string } },

@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'rea
 import { anonymousNavItems, isNavItemActive, primaryNavItems } from '@/src/config/navigation';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { createDockMotion, type DockMotion } from './dock-motion';
+import { useHideOnScroll } from './useHideOnScroll';
 
 /** A press held this long, or moved this far, becomes a drag. */
 export const HOLD_MS = 160;
@@ -40,6 +41,7 @@ export default function FloatingDock({ authenticated }: {
   const pathname = usePathname();
   const router = useRouter();
   const reducedMotion = useReducedMotion();
+  const hidden = useHideOnScroll();
   // Everything below reads this list, never `primaryNavItems`: the render and
   // the drag have to agree on what each slot is.
   const navItems = authenticated ? primaryNavItems : anonymousNavItems(pathname);
@@ -157,6 +159,7 @@ export default function FloatingDock({ authenticated }: {
     <nav
       aria-label="เมนูหลัก"
       className="dock"
+      data-hidden={hidden ? '' : undefined}
       onPointerDown={onPointerDown}
       // A held press is a drag here, not a request for the link's context menu.
       onContextMenu={(event) => { if (press.current) event.preventDefault(); }}

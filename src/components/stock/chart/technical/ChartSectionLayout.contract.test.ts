@@ -96,40 +96,15 @@ describe('Responsive rules below the chart', () => {
 });
 
 /**
- * The crosshair readout and the in-pane labels compete for the same surface.
- * Levels, EMAs and the accepted price share the right edge, so the readout needs
- * to leave that collision column clear — a rule jsdom cannot measure, hence a
- * source contract.
+ * The bar's values are a strip above the plot, in normal flow. Anything placed
+ * over the pane would sooner or later sit on the newest candle.
  */
-describe('Crosshair readout placement', () => {
-  const readoutClasses = chart.match(/className="([^"]*)"[^>]*data-testid="chart-tooltip"/)?.[1] ?? '';
-
-  it('is positioned by the shared crosshair readout element', () => {
-    expect(readoutClasses).not.toBe('');
-    expect(readoutClasses).toContain('relative');
-  });
-
-  it('flows after the whole chart on phones, where no horizontal position can clear both label columns', () => {
-    // The readout follows the fixed-height chart host in normal flow. Unlike a
-    // bottom anchor, wrapping at 320px can only make the wrapper taller downward:
-    // its top edge can never intrude into the price pane.
-    expect(readoutClasses).toContain('mt-2');
-    expect(readoutClasses).toContain('mx-2');
-    expect(readoutClasses).toContain('w-[calc(100%-1rem)]');
-    expect(readoutClasses).not.toMatch(/(^|\s)absolute(\s|$)/);
-    expect(readoutClasses).not.toMatch(/(^|\s)bottom-\d/);
-    expect(readoutClasses).not.toMatch(/(^|\s)top-\d/);
-    expect(readoutClasses).not.toMatch(/(^|\s)left-\d/);
-  });
-
-  it('returns to the top from sm up with a capped width that leaves the right label column clear', () => {
-    expect(readoutClasses).toContain('sm:absolute');
-    expect(readoutClasses).toContain('sm:top-2');
-    expect(readoutClasses).toContain('sm:left-24');
-    // Release the phone flow sizing/margins when the readout becomes an overlay.
-    expect(readoutClasses).toContain('sm:m-0');
-    expect(readoutClasses).toContain('sm:w-auto');
-    expect(readoutClasses).toContain('sm:max-w-[calc(100%-12rem)]');
+describe('Bar readout placement', () => {
+  it('comes before the chart host and never floats over it', () => {
+    expect(chart.indexOf('<ChartReadout')).toBeGreaterThan(-1);
+    expect(chart.indexOf('<ChartReadout')).toBeLessThan(chart.indexOf('<TechnicalChartHost'));
+    expect(chart).not.toContain('chart-tooltip');
+    expect(read('src/components/stock/chart/technical/ChartReadout.tsx')).not.toMatch(/\b(absolute|fixed|sticky)\b/);
   });
 });
 

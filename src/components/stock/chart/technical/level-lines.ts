@@ -2,9 +2,8 @@
  * The horizontal lines drawn on the price pane: the accepted price and the
  * classic-pivot levels.
  *
- * Pure on purpose — what is drawn, at which price, in which weight and on which
- * edge its label sits is decided here and asserted in tests, while the chart host
- * only turns these into lightweight-charts price lines. No price is ever computed
+ * Pure on purpose — what is drawn, at which price and in which weight is decided
+ * here and asserted in tests, while the chart host only turns these into lightweight-charts price lines. No price is ever computed
  * or adjusted here; the levels arrive from the level engine and the accepted price
  * from the market source, and both are passed through untouched.
  */
@@ -55,7 +54,6 @@ export function buildPriceLineSpecs(input: LevelLineInput): ChartPriceLineSpec[]
       labelColor: input.colors.negative,
       title: formatSupportResistanceLevelLabel(`R${index + 1}`),
       width: LEVEL_LINE_WIDTH,
-      labelSide: 'right',
     }));
     input.levels.support.forEach((price, index) => lines.push({
       id: `S${index + 1}`,
@@ -64,7 +62,6 @@ export function buildPriceLineSpecs(input: LevelLineInput): ChartPriceLineSpec[]
       labelColor: input.colors.positive,
       title: formatSupportResistanceLevelLabel(`S${index + 1}`),
       width: LEVEL_LINE_WIDTH,
-      labelSide: 'right',
     }));
   }
   if (input.acceptedPrice != null && Number.isFinite(input.acceptedPrice)) {
@@ -78,10 +75,10 @@ export function buildPriceLineSpecs(input: LevelLineInput): ChartPriceLineSpec[]
       id: 'current',
       price: input.acceptedPrice,
       color: input.colors.accent,
-      title: 'ราคาปัจจุบัน',
+      // Named by its chip on the price scale: one label for the price, not two.
+      title: '',
       dashed: true,
       width: LEVEL_LINE_WIDTH,
-      labelSide: 'right',
       axisLabel: true,
     });
   }

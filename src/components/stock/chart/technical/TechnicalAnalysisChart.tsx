@@ -8,7 +8,6 @@ import {
   finalizedBars,
   type CanonicalBar,
   type CanonicalBarInput,
-  type DisplayBar,
 } from '@/src/lib/analytics/canonical-bars';
 import {
   MACD_FAST,
@@ -44,6 +43,7 @@ import { useEntitlement } from '@/src/components/subscription/EntitlementProvide
 import { buildPriceLineSpecs } from './level-lines';
 import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
 import { OptionsLevelsPanel } from './OptionsLevelsPanel';
+import { ChartReadout, type ReadoutStudy } from './ChartReadout';
 import { ChartAttribution } from '../ChartAttribution';
 import { TechnicalChartHost, type ChartPriceLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
 import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
@@ -147,7 +147,7 @@ export function TechnicalAnalysisChart({
 }: TechnicalAnalysisChartProps) {
   const { can } = useEntitlement();
   const [visibleRange, setVisibleRange] = useState<VisibleLogicalRange | null>(null);
-  const [tooltipBar, setTooltipBar] = useState<DisplayBar | null>(null);
+  const [pointedTime, setPointedTime] = useState<number | null>(null);
   const [highlightedZone, setHighlightedZone] = useState<string | null>(null);
   const [planOnChart, setPlanOnChart] = useState(false);
   const [actions, setActions] = useState<{ reset: () => void; fit: () => void } | null>(null);
@@ -195,6 +195,17 @@ export function TechnicalAnalysisChart({
     const series = macdSeries(bars, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
     return series.status === 'unavailable' ? series.reason : null;
   }, [bars, preferences.macd]);
+
+  // Every study's value belongs to the bar being read, so all of them are printed
+  // in the strip above the chart and none of them over the candles.
+  const studies = useMemo<ReadoutStudy[]>(() => [
+    ...emaLines.map((line) => ({ ...line, precision: pricePrecision })),
+    ...(rsi ? [{ id: 'rsi', label: 'RSI 14', color: '#2dd4bf', precision: 1, points: rsi.points }] : []),
+    ...(macd ? [
+      { id: 'macd', label: 'MACD', color: '#fb7185', precision: 2, points: macd.points.map((point) => ({ time: point.time, value: point.macd })) },
+      { id: 'macd-signal', label: 'Signal', color: '#facc15', precision: 2, points: macd.points.flatMap((point) => (point.signal == null ? [] : [{ time: point.time, value: point.signal }])) },
+    ] : []),
+  ], [emaLines, rsi, macd, pricePrecision]);
 
   // ── VPVR: visible slice of the already-loaded candles, never a fetch ────────
   // The capability gates the CALCULATION, not just the drawing: without
@@ -361,10 +372,9 @@ export function TechnicalAnalysisChart({
   }, [datasetKey, historyBars, interval, liveUpdateSinkRef, symbol]);
 
   const onVisibleRangeChange = useCallback((next: VisibleLogicalRange | null) => setVisibleRange(next), []);
-  const onCrosshairBar = useCallback((bar: DisplayBar | null) => setTooltipBar(bar), []);
+  const onPointBar = useCallback((time: number | null) => setPointedTime(time), []);
   const onReady = useCallback((next: { reset: () => void; fit: () => void } | null) => setActions(next), []);
 
-  const heikin = preferences.chartType === 'heikin-ashi';
   const optionsResult = optionsSr.result;
 
   return (
@@ -396,6 +406,15 @@ export function TechnicalAnalysisChart({
         <p className="border-b border-[#242733] px-3 py-1.5 text-[11px] text-amber-300">{priceAdjustment.downgradeReason}</p>
       )}
 
+      <ChartReadout
+        bars={bars}
+        time={pointedTime}
+        interval={interval}
+        precision={pricePrecision}
+        studies={studies}
+        transformed={preferences.chartType === 'heikin-ashi'}
+      />
+
       <div className="relative">
         <TechnicalChartHost
           bars={bars}
@@ -409,34 +428,9 @@ export function TechnicalAnalysisChart({
           datasetKey={datasetKey}
           pricePrecision={pricePrecision}
           onVisibleRangeChange={onVisibleRangeChange}
-          onCrosshairBar={onCrosshairBar}
+          onPointBar={onPointBar}
           onReady={onReady}
         />
-        {/*
-          Where the crosshair readout may sit, now that the levels, EMAs and the
-          accepted price share the right-edge collision column.
-
-          From `sm` up it stays at the top with a capped width that leaves room
-          for the right label column. Below `sm` the readout is ~270px while the
-          price pane is 228–298px, so mobile keeps it in document flow after the
-          chart host. Its top edge is always below every chart pane, even when a
-          narrow viewport wraps the OHLC row onto another line.
-        */}
-        {tooltipBar && (
-          <div className="pointer-events-none relative z-10 mx-2 mt-2 w-[calc(100%-1rem)] rounded-lg border border-slate-700 bg-[#0F1420]/95 px-2.5 py-2 font-mono text-[11px] text-slate-200 shadow-xl sm:absolute sm:left-24 sm:top-2 sm:m-0 sm:w-auto sm:max-w-[calc(100%-12rem)]" data-testid="chart-tooltip">
-            <div className="text-slate-400">{new Date(tooltipBar.time * 1_000).toLocaleString('th-TH')}</div>
-            {heikin && <div className="text-amber-300">Heikin-Ashi (ราคาแปลงแล้ว)</div>}
-            <div>O {tooltipBar.open.toFixed(2)} · H {tooltipBar.high.toFixed(2)} · L {tooltipBar.low.toFixed(2)} · C {tooltipBar.close.toFixed(2)}</div>
-            {heikin && (
-              <div className="text-slate-400">
-                Raw O {tooltipBar.rawOpen.toFixed(2)} · H {tooltipBar.rawHigh.toFixed(2)} · L {tooltipBar.rawLow.toFixed(2)} · C {tooltipBar.rawClose.toFixed(2)}
-              </div>
-            )}
-            <div className="text-slate-400">
-              Vol {tooltipBar.volume == null ? 'ไม่มีข้อมูล' : tooltipBar.volume.toLocaleString()}
-            </div>
-          </div>
-        )}
       </div>
 
       {/* The chart library's licence notice and link. Unconditional: the plot no

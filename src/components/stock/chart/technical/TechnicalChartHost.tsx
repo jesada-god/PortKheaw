@@ -40,6 +40,8 @@ const RSI_PANE = 2;
 const VOLUME_PANE_HEIGHT = 96;
 const STUDY_PANE_HEIGHT = 110;
 const MIN_PRICE_PANE_HEIGHT = 200;
+/** Empty slots kept after the newest bar, so it never touches the price scale. */
+const RIGHT_OFFSET_BARS = 8;
 
 interface PaneState {
   rsi: boolean;
@@ -84,7 +86,7 @@ function layout() {
     },
     grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
     rightPriceScale: { visible: true, borderColor: colors.border },
-    timeScale: { borderColor: colors.border, timeVisible: true, secondsVisible: false, rightOffset: 6 },
+    timeScale: { borderColor: colors.border, timeVisible: true, secondsVisible: false, rightOffset: RIGHT_OFFSET_BARS },
     crosshair: { vertLine: { color: colors.axis }, horzLine: { color: colors.axis } },
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
@@ -144,7 +146,8 @@ export interface TechnicalChartHostProps {
   /** Provider-declared symbol display precision, when available. */
   pricePrecision?: number;
   onVisibleRangeChange?(range: VisibleLogicalRange | null): void;
-  onCrosshairBar?(bar: DisplayBar | null): void;
+  /** Epoch seconds of the bar pointed at or tapped; `null` when there is none. */
+  onPointBar?(time: number | null): void;
   /** Receives an imperative reset handle for the toolbar. */
   onReady?(actions: { reset: () => void; fit: () => void } | null): void;
   heightClassName?: string;
@@ -174,7 +177,7 @@ export function TechnicalChartHost({
   datasetKey,
   pricePrecision = 2,
   onVisibleRangeChange,
-  onCrosshairBar,
+  onPointBar,
   onReady,
   heightClassName = 'h-[460px] md:h-[560px]',
 }: TechnicalChartHostProps) {
@@ -204,7 +207,7 @@ export function TechnicalChartHost({
   const resizeFrameRef = useRef<number | null>(null);
   const rangeFrameRef = useRef<number | null>(null);
   const rangeHandlerRef = useRef(onVisibleRangeChange);
-  const crosshairHandlerRef = useRef(onCrosshairBar);
+  const pointHandlerRef = useRef(onPointBar);
   const paneStateRef = useRef<PaneState>({ rsi: Boolean(rsi), macd: Boolean(macd) });
   const [ready, setReady] = useState(false);
 
@@ -213,7 +216,7 @@ export function TechnicalChartHost({
   const displayBars = useMemo(() => toDisplayBars(bars, chartType), [bars, chartType]);
   useLayoutEffect(() => { barsRef.current = displayBars; }, [displayBars]);
   useLayoutEffect(() => { rangeHandlerRef.current = onVisibleRangeChange; }, [onVisibleRangeChange]);
-  useLayoutEffect(() => { crosshairHandlerRef.current = onCrosshairBar; }, [onCrosshairBar]);
+  useLayoutEffect(() => { pointHandlerRef.current = onPointBar; }, [onPointBar]);
 
   const paneCount = 2 + (rsi ? 1 : 0) + (macd ? 1 : 0);
   const macdPane = rsi ? RSI_PANE + 1 : RSI_PANE;
@@ -256,12 +259,23 @@ export function TechnicalChartHost({
       primitive.setSpec(overlaySpecRef.current ?? EMPTY_SPEC);
     } catch { /* only throws on a disposed series */ }
 
+    // A mouse points by hovering. A finger has no hover, so its tap picks a bar
+    // and keeps it until the same bar, or empty space, is tapped.
+    let hovering = false;
+    let tapped: number | null = null;
     const crosshair = (parameter: MouseEventParams<Time>) => {
-      if (parameter.time == null) { crosshairHandlerRef.current?.(null); return; }
-      const key = Number(parameter.time);
-      crosshairHandlerRef.current?.(barsRef.current.find((bar) => bar.time === key) ?? null);
+      hovering = parameter.time != null;
+      if (hovering) tapped = null;
+      pointHandlerRef.current?.(hovering ? Number(parameter.time) : tapped);
+    };
+    const click = (parameter: MouseEventParams<Time>) => {
+      if (hovering) return;
+      const time = parameter.time == null ? null : Number(parameter.time);
+      tapped = time === tapped ? null : time;
+      pointHandlerRef.current?.(tapped);
     };
     chart.subscribeCrosshairMove(crosshair);
+    chart.subscribeClick(click);
 
     // Viewport-scoped analytics (VPVR) re-slice the already-loaded candles on
     // pan/zoom. Coalesced through requestAnimationFrame; never a market request.
@@ -301,6 +315,7 @@ export function TechnicalChartHost({
       unsubscribeAppearance();
       observer.disconnect();
       chart.unsubscribeCrosshairMove(crosshair);
+      chart.unsubscribeClick(click);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(emitRange);
       if (resizeFrameRef.current != null) { cancelAnimationFrame(resizeFrameRef.current); resizeFrameRef.current = null; }
       if (rangeFrameRef.current != null) { cancelAnimationFrame(rangeFrameRef.current); rangeFrameRef.current = null; }
@@ -437,8 +452,8 @@ export function TechnicalChartHost({
       const series = chart.addSeries(LineSeries, {
         color: line.color,
         lineWidth: 2,
-        // No built-in title: it can only print the name, never the value. The
-        // overlay label layer draws "EMA 20  85.42" on the right instead.
+        // No built-in title: it would print over the newest candles. The strip
+        // above the chart names the line and gives its value.
         title: '',
         lastValueVisible: false,
         priceLineVisible: false,
@@ -465,7 +480,7 @@ export function TechnicalChartHost({
 
     if (rsi) {
       const line = chart.addSeries(LineSeries, {
-        color: '#2dd4bf', lineWidth: 2, title: 'RSI 14', lastValueVisible: true, priceLineVisible: false,
+        color: '#2dd4bf', lineWidth: 2, title: '', lastValueVisible: true, priceLineVisible: false,
       }, RSI_PANE);
       applyTechnicalPaneLayout(chart, containerRef.current?.clientHeight ?? 0, paneStateRef.current);
       line.setData(linePoints(rsi.points));
@@ -480,7 +495,7 @@ export function TechnicalChartHost({
           lineWidth: 1,
           lineStyle: LineStyle.Dashed,
           axisLabelVisible: true,
-          title: String(reference.value),
+          title: '',
         });
       });
       rsiRefs.current = [line];
@@ -500,11 +515,11 @@ export function TechnicalChartHost({
         color: point.histogram >= 0 ? '#00c57f88' : '#ff3b3088',
       }])));
       const macdLine = chart.addSeries(LineSeries, {
-        color: '#fb7185', lineWidth: 2, title: 'MACD', lastValueVisible: true, priceLineVisible: false,
+        color: '#fb7185', lineWidth: 2, title: '', lastValueVisible: true, priceLineVisible: false,
       }, macdPane);
       macdLine.setData(linePoints(macd.points.map((point) => ({ time: point.time, value: point.macd }))));
       const signalLine = chart.addSeries(LineSeries, {
-        color: '#facc15', lineWidth: 2, title: 'Signal', lastValueVisible: true, priceLineVisible: false,
+        color: '#facc15', lineWidth: 2, title: '', lastValueVisible: true, priceLineVisible: false,
       }, macdPane);
       signalLine.setData(linePoints(macd.points.flatMap((point) => (point.signal == null ? [] : [{ time: point.time, value: point.signal }]))));
       macdRefs.current = [histogram, macdLine, signalLine];
@@ -521,7 +536,7 @@ export function TechnicalChartHost({
     });
     // The stroke stays a lightweight-charts price line — it is pinned to the real
     // price and follows zoom/pan by construction. Its title is deliberately empty:
-    // the label layer draws the text, on the edge each line asked for.
+    // the label layer draws the text, on the left edge.
     priceLineRefs.current = priceLines.map((spec) => candles.createPriceLine({
       price: spec.price,
       color: spec.color,
@@ -540,11 +555,11 @@ export function TechnicalChartHost({
     // when that series is replaced they must be created again on the new one.
   }, [ready, priceLines, seriesKind]);
 
-  // EMA values, the accepted price and every level label are one layer: a single
-  // collision pass per pane edge, so nothing can print on top of anything else.
+  // Every label is one layer with a single collision pass, so nothing can print
+  // on top of anything else.
   const labelLines = useMemo(
-    () => buildChartLabelLines({ emaLines, priceLines, pricePrecision }),
-    [emaLines, priceLines, pricePrecision],
+    () => buildChartLabelLines({ priceLines, pricePrecision }),
+    [priceLines, pricePrecision],
   );
   const labelledSpec = useMemo<InstitutionalOverlaySpec>(() => ({
     ...(overlaySpec ?? EMPTY_SPEC),
@@ -570,7 +585,7 @@ export function TechnicalChartHost({
         strings, same edge, no second visual layer over the price pane.
       */}
       <div className="sr-only" data-testid="chart-label-layer" aria-label="ป้ายกำกับบนกราฟ">
-        {labelLines.map((line) => (
+        {labelledSpec.lines.map((line) => (
           <span key={line.id} data-testid={`chart-label-${line.id}`} data-side={line.side ?? 'left'}>
             {line.label}
           </span>
