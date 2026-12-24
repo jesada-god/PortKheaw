@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
-import { User, Settings, ChevronRight, Shield, BellRing, CreditCard } from 'lucide-react';
+import { User, Settings, ChevronRight, Shield, ShieldCheck, BellRing, CreditCard } from 'lucide-react';
 import Link from 'next/link';
 import Header from '@/src/components/layout/Header';
 import { AuthMessage } from '@/src/components/auth/AuthMessage';
@@ -65,6 +65,22 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <p className="truncate text-sm text-[var(--text-secondary)]">{user.email}</p>
           </div>
         </div>
+
+        {/* Not prefetched: every request to the console runs its access checks. */}
+        {access.isAdmin && (
+          <Link
+            href="/admin"
+            prefetch={false}
+            data-testid="profile-admin-link"
+            className="flex min-h-14 items-center justify-between gap-3 rounded-2xl border border-[var(--role-admin-border)] bg-[var(--role-admin-bg)] p-4 font-medium text-[var(--text)] motion-safe:transition-colors hover:border-[var(--role-admin)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <span className="flex items-center gap-3">
+              <ShieldCheck aria-hidden="true" size={20} className="text-[var(--role-admin-text)]" />
+              เข้าระบบแอดมิน
+            </span>
+            <ChevronRight aria-hidden="true" size={16} className="text-[var(--role-admin-text)]" />
+          </Link>
+        )}
 
         <section
           aria-labelledby="plan-summary-heading"

@@ -60,9 +60,8 @@ export function AdminAccessCard({ access, name }: { access: RequestAccountAccess
 
       <AdminPreviewSelector currentMode={access.adminPreviewMode} expiresAt={access.previewExpiresAt} />
 
-      {/* The way into the operator console. It lives here rather than in the
-          dock because it is not a destination for readers, and the dock's five
-          slots belong to the product. */}
+      {/* The way into the operator console, also offered on the profile and in
+          an administrator's dock. */}
       <Link
         href="/admin"
         className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border-strong)] px-4 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import FloatingDock, { CANCEL_PX, HOLD_MS, SLOP_PX } from './FloatingDock';
-import { isNavItemActive, primaryNavItems } from '@/src/config/navigation';
+import { adminNavItem, isNavItemActive, primaryNavItems } from '@/src/config/navigation';
 
 const pathname = vi.hoisted(() => ({ current: '/' }));
 const push = vi.hoisted(() => vi.fn());
@@ -18,8 +18,8 @@ vi.mock('next/navigation', () => ({
 }));
 
 vi.mock('next/link', () => ({
-  default: ({ href, children, ...rest }: React.ComponentProps<'a'> & { href: string }) =>
-    <a href={href} {...rest}>{children}</a>,
+  default: ({ href, children, prefetch, ...rest }: React.ComponentProps<'a'> & { href: string; prefetch?: boolean }) =>
+    <a href={href} data-prefetch={String(prefetch)} {...rest}>{children}</a>,
 }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -32,9 +32,9 @@ let root: Root;
  * gesture and geometry case was written against, and it must keep behaving
  * exactly as it did.
  */
-async function render(path: string, authenticated = true) {
+async function render(path: string, authenticated = true, isAdmin = false) {
   pathname.current = path;
-  await act(async () => root.render(<FloatingDock authenticated={authenticated} />));
+  await act(async () => root.render(<FloatingDock authenticated={authenticated} isAdmin={isAdmin} />));
 }
 
 const links = () => Array.from(container.querySelectorAll('a'));
@@ -164,7 +164,7 @@ describe('the highlight follows the route', () => {
 
   it('starts on the current page, on the server and after mount', async () => {
     pathname.current = '/portfolio';
-    const html = renderToString(<FloatingDock authenticated />);
+    const html = renderToString(<FloatingDock authenticated isAdmin={false} />);
     expect(html).toContain('translateX(300%)');
     await render('/portfolio');
     expect(pillAt()).toBe(3);
@@ -433,7 +433,7 @@ describe('the shell it replaces', () => {
     // which destinations to offer from it, and a client component that went
     // looking for a session itself would both cost a round trip per page and
     // hydrate against markup the server rendered differently.
-    expect(shell).toContain('<FloatingDock authenticated={authenticated} />');
+    expect(shell).toContain('<FloatingDock authenticated={authenticated} isAdmin={isAdmin} />');
     expect(shell).not.toContain('Sidebar');
     expect(shell).not.toContain('BottomNav');
     for (const path of ['src/components/layout/Sidebar.tsx', 'src/components/layout/BottomNav.tsx']) {
@@ -580,5 +580,45 @@ describe('FloatingDock without a session', () => {
 
     expect(push).toHaveBeenCalledTimes(1);
     expect(String(push.mock.calls[0][0])).toMatch(/^\/auth\/sign-in\?next=/);
+  });
+});
+
+describe('FloatingDock for an administrator', () => {
+  const hrefs = () => links().map((link) => link.getAttribute('href'));
+
+  it('adds the operator console after the five every reader has', async () => {
+    await render('/', true, true);
+    expect(hrefs()).toEqual([...primaryNavItems.map((item) => item.href), '/admin']);
+    expect(links()[5].getAttribute('aria-label')).toBe(adminNavItem.name);
+    expect(links()[5].dataset.prefetch).toBe('false');
+  });
+
+  it('offers it to nobody else', async () => {
+    await render('/', true, false);
+    expect(hrefs()).not.toContain('/admin');
+    // A role without a session is a contradiction, and resolves to signed out.
+    await render('/stock/AAPL', false, true);
+    expect(hrefs()).not.toContain('/admin');
+  });
+
+  it('takes the role from the server, in the root layout', () => {
+    expect(read('app/layout.tsx')).toContain('isAdmin={entitlement.isAdmin}');
+  });
+
+  it('stays selected on every page of the console', async () => {
+    await render('/admin/refunds', true, true);
+    expect(pillAt()).toBe(5);
+    expect(links()[5].getAttribute('aria-current')).toBe('page');
+  });
+
+  it('opens when a drag from another slot is released over it', async () => {
+    vi.useFakeTimers();
+    await render('/', true, true);
+    layOutDock();
+    await fire(dockEl(), pointer('pointerdown', slotCenter(0)));
+    await act(async () => { vi.advanceTimersByTime(HOLD_MS); });
+    await fire(dockEl(), pointer('pointermove', slotCenter(5)));
+    await fire(dockEl(), pointer('pointerup', slotCenter(5)));
+    expect(push).toHaveBeenCalledExactlyOnceWith('/admin');
   });
 });

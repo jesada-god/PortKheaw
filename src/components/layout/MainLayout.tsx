@@ -13,7 +13,7 @@ import { MAINTENANCE_PATH } from '@/src/lib/maintenance/maintenance-gate';
  * strip. It is a prop rather than an import because only the root layout can
  * resolve it, and it must not turn this client component into a server one.
  */
-export default function MainLayout({ children, banner, announcement, authenticated }: {
+export default function MainLayout({ children, banner, announcement, authenticated, isAdmin }: {
   children: ReactNode;
   /**
    * Whether this request carries a session, resolved once on the server in the
@@ -26,6 +26,8 @@ export default function MainLayout({ children, banner, announcement, authenticat
    * session itself.
    */
   authenticated: boolean;
+  /** Whether the stored role is administrator. Read by the dock, for its operator slot. */
+  isAdmin: boolean;
   banner?: ReactNode;
   /**
    * The server-resolved "what's new" popup, passed for the same reason `banner`
@@ -82,7 +84,7 @@ export default function MainLayout({ children, banner, announcement, authenticat
       <OfflineNotice />
       <div data-page-content className="mx-auto w-full max-w-[1600px] flex-1">{children}</div>
     </main>
-    <FloatingDock authenticated={authenticated} />
+    <FloatingDock authenticated={authenticated} isAdmin={isAdmin} />
     {announcement}
   </div>;
 }
