@@ -9,6 +9,8 @@ import {
   snapshotExpiry,
   type DaySnapshot,
 } from './release-figures-service';
+import { periodKeyOf } from './release-period';
+import type { ReleaseArchive } from './release-history';
 import { bangkokDayKey, bangkokTimeLabel } from './time';
 
 const eventOf = (id: string) => {
@@ -30,6 +32,15 @@ const row = (over: Partial<ReleaseRow & ReleaseNumbers> = {}): ReleaseRow & Rele
 const PCE_ROW = row({ eventId: 'a:840010002', utcDay: '2026-12-23', actual: 3.4, forecast: 3.2, previous: 3.3 });
 const GDP_ROW = row({ eventId: 'a:840010007', utcDay: '2026-12-23', actual: 4.3, forecast: 4.3, previous: 4.3 });
 const AFTER = '2026-12-31T00:00:00.000Z';
+/** Knows the releases before December, and nothing about December itself. */
+const ARCHIVE: ReleaseArchive = {
+  published: { 'fomc-2026-10-28': 4, 'cpi-2026-11-10': 3.5, 'pce-2026-11-25': 3.3 },
+  history: {
+    FOMC: [{ period: '2026-10-28', value: 4 }],
+    CPI: [{ period: '2026-10', value: 3.5 }],
+    PCE: [{ period: '2026-09', value: 3.2 }, { period: '2026-10', value: 3.3 }],
+  },
+};
 
 describe('null and zero', () => {
   it('prints a real zero as 0, compares it, and does not call it missing', () => {
@@ -144,7 +155,7 @@ describe('matching', () => {
     const fetchRows = vi.fn(async (utcDay: string) =>
       [row({ eventId: 'a:840050014', utcDay, digits: 2, actual: 4.25 })]);
     const load = createReleaseFigureLoader({
-      fetchRows, readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(AFTER),
+      fetchRows, readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(AFTER), archive: ARCHIVE,
     });
     const figures = await load(['fomc-2026-12-09', 'cpi-2026-12-10']);
     expect(fetchRows.mock.calls.map(([day]) => day).sort()).toEqual(['2026-12-09', '2026-12-10']);
@@ -159,7 +170,7 @@ describe('matching', () => {
  */
 it('keeps the official dates around the holidays', () => {
   const daysOf = (kind: string) => MARKET_EVENTS
-    .filter((event) => event.kind === kind && event.at >= '2026-11-20')
+    .filter((event) => event.kind === kind && event.at >= '2026-11-20' && event.at < '2027')
     .map((event) => event.at.slice(0, 10));
   expect(daysOf('JOBLESS_CLAIMS'))
     .toEqual(['2026-11-25', '2026-12-03', '2026-12-10', '2026-12-17', '2026-12-23', '2026-12-31']);
@@ -294,7 +305,7 @@ describe('when biquote is down', () => {
   it('still answers, with placeholders, and does not retry on every view', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchRows = vi.fn(down);
-    const load = createReleaseFigureLoader({
+    const load = createReleaseFigureLoader({ archive: ARCHIVE,
       fetchRows, readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(AFTER),
     });
     const figures = await load([PCE.id]);
@@ -333,5 +344,62 @@ describe('when biquote is down', () => {
       clock: () => release + 60_000,
     });
     expect((await load([CLAIMS.id]))[CLAIMS.id].actualLabel).toBe('190K');
+  });
+});
+
+describe('old numbers', () => {
+  const loader = (rows: ReleaseRow[], now: string, archive = ARCHIVE) => {
+    const fetchRows = vi.fn(async (_utcDay: string) => rows);
+    return { fetchRows, load: createReleaseFigureLoader({
+      fetchRows, archive, consensus: [], readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(now),
+    }) };
+  };
+
+  it('uses the archive for a release the feed has forgotten, and never over the feed', async () => {
+    const archive = { ...ARCHIVE, published: { ...ARCHIVE.published, [PCE.id]: 9.9 } };
+    expect((await loader([], AFTER, archive).load([PCE.id]))[PCE.id].actualLabel).toBe('9.9%');
+    expect((await loader([PCE_ROW], AFTER, archive).load([PCE.id]))[PCE.id].actualLabel).toBe('3.4%');
+  });
+
+  it('fills an empty previous from the release before, and lists earlier periods newest first', async () => {
+    const { load, fetchRows } = loader([], '2026-12-20T00:00:00.000Z');
+    const view = (await load([PCE.id]))[PCE.id];
+    expect(view).toMatchObject({ actualLabel: 'รอประกาศ', previousLabel: '3.3%' });
+    expect(view.history).toEqual([
+      { periodTh: 'ต.ค. 2569', valueLabel: '3.3%' }, { periodTh: 'ก.ย. 2569', valueLabel: '3.2%' },
+    ]);
+    expect(fetchRows).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds a period that came out after the archive was written', async () => {
+    const next = eventOf('pce-2027-01-28');
+    const { load } = loader([PCE_ROW], '2027-01-02T00:00:00.000Z');
+    const view = (await load([next.id]))[next.id];
+    expect(view.previousLabel).toBe('3.4%');
+    expect(view.history?.[0]).toEqual({ periodTh: 'พ.ย. 2569', valueLabel: '3.4%' });
+  });
+
+  it('asks the feed for two days at a time, and a failure does not hold up the rest', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let running = 0;
+    let most = 0;
+    const load = createReleaseFigureLoader({
+      archive: ARCHIVE, readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse('2026-12-01T00:00:00Z'),
+      fetchRows: async (day) => {
+        most = Math.max(most, running += 1);
+        await new Promise((resolve) => { setTimeout(resolve, 1); });
+        running -= 1;
+        if (day === '2026-12-03') throw new Error('down');
+        return [];
+      },
+    });
+    const ids = MARKET_EVENTS.filter((event) => event.at.startsWith('2026-12')).map((event) => event.id);
+    expect(Object.keys(await load(ids))).toHaveLength(ids.length);
+    expect(most).toBe(2);
+    warn.mockRestore();
+  });
+
+  it('knows the period of every release in the calendar', () => {
+    for (const event of MARKET_EVENTS) expect(periodKeyOf(event), event.id).not.toBeNull();
   });
 });

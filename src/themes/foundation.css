@@ -125,6 +125,28 @@ html {
   /* A rule that is a hair lighter than --border: used inside a panel, where a
      full-strength border reads as a second box rather than as a separation. */
   --hairline: color-mix(in srgb, var(--border) 72%, transparent);
+
+  /*
+   * ECONOMIC RELEASE CARDS (/market-events). One set of five per importance,
+   * read only by `.event-card` below. Fixed by the owner and the same in every
+   * theme and appearance, so the card stays dark on a light page.
+   */
+  --event-ink: #F4F4F4;
+  --event-high-bg: #260F15;
+  --event-high-line: #54202E;
+  --event-high-chip: #4A1524;
+  --event-high-chip-ink: #FF7A92;
+  --event-high-muted: #B99CA3;
+  --event-medium-bg: #211D0F;
+  --event-medium-line: #4A401C;
+  --event-medium-chip: #3D3414;
+  --event-medium-chip-ink: #FFE066;
+  --event-medium-muted: #B3AB92;
+  --event-low-bg: #151617;
+  --event-low-line: #2C2E30;
+  --event-low-chip: #26282A;
+  --event-low-chip-ink: #B8BBBE;
+  --event-low-muted: #9C9FA2;
 }
 
 @layer components {
@@ -170,6 +192,71 @@ html {
     border-radius: 0;
     background: none;
     box-shadow: none;
+  }
+
+  /*
+   * `.event-card` — one economic release. `data-importance` picks the colours;
+   * with none, or one nobody defined, it is the low card.
+   *
+   * It re-points the ordinary text and border tokens for everything inside it,
+   * so its contents keep reading `--text` and `--border` and are legible on
+   * this fixed dark fill even in the light appearance.
+   */
+  .event-card {
+    --event-bg: var(--event-low-bg);
+    --event-line: var(--event-low-line);
+    --event-chip: var(--event-low-chip);
+    --event-chip-ink: var(--event-low-chip-ink);
+    --event-muted: var(--event-low-muted);
+    --text: var(--event-ink);
+    --text-secondary: var(--event-muted);
+    --text-muted: var(--event-muted);
+    --border: var(--event-line);
+    --focus-ring: var(--event-ink);
+    --positive: #10B981;
+    --negative: #EF4444;
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 14px;
+    border: 1px solid var(--event-line);
+    border-radius: 16px;
+    background: var(--event-bg);
+    /* The last row is normally a 44px button, which brings its own air. */
+    padding: 16px 16px 4px;
+    color: var(--text);
+  }
+
+  .event-card:not(:has(summary)) {
+    padding-block-end: 16px;
+  }
+
+  .event-card[data-importance="high"] {
+    --event-bg: var(--event-high-bg);
+    --event-line: var(--event-high-line);
+    --event-chip: var(--event-high-chip);
+    --event-chip-ink: var(--event-high-chip-ink);
+    --event-muted: var(--event-high-muted);
+  }
+
+  .event-card[data-importance="medium"] {
+    --event-bg: var(--event-medium-bg);
+    --event-line: var(--event-medium-line);
+    --event-chip: var(--event-medium-chip);
+    --event-chip-ink: var(--event-medium-chip-ink);
+    --event-muted: var(--event-medium-muted);
+  }
+
+  .event-card__chip {
+    flex: none;
+    border-radius: 999px;
+    background: var(--event-chip);
+    padding: 2px 10px;
+    color: var(--event-chip-ink);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    white-space: nowrap;
   }
 
   /*

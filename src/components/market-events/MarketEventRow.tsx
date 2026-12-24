@@ -8,10 +8,10 @@ import type {
   ReleaseOutlook,
   ReleaseView,
 } from '@/src/lib/market-events/release-outlook';
-import type { MarketEventImportance } from '@/src/lib/market-events/types';
+import { IMPORTANCE_LABEL_TH, type MarketEventImportance } from '@/src/lib/market-events/types';
 
 /**
- * ONE RELEASE, AS A READER MEETS IT — the row the feed and the day panel share.
+ * ONE RELEASE, AS A READER MEETS IT — the card the feed and the day panel share.
  *
  * ===========================================================================
  * WHY IT IS ONE COMPONENT AND NOT TWO THAT LOOK ALIKE
@@ -32,18 +32,14 @@ import type { MarketEventImportance } from '@/src/lib/market-events/types';
  * It is an editorial note about how widely a release is watched — nothing here
  * measured anything — so it is labelled in Thai words rather than as a number
  * or a count of stars, both of which read as something that was computed.
+ *
+ * The card's colours come from `.event-card` in `foundation.css`, picked by
+ * `data-importance`. No colour is named here.
  */
 
-export const IMPORTANCE_CHIP_STYLE: Record<MarketEventImportance, string> = {
-  high: 'bg-[var(--negative-soft)] text-[var(--negative)]',
-  medium: 'bg-[var(--warning-soft)] text-[var(--warning)]',
-  low: 'bg-[var(--surface-hover)] text-[var(--text-secondary)]',
-};
-
 /**
- * The same three ranks as a solid mark, for the grid cell that has no room for
- * a word. The hues match the chip above so the dot a reader learns in the grid
- * is the colour they meet again in the panel.
+ * The three ranks as a solid mark, for the grid cell that has no room for a
+ * word: red, amber and gray, as on the card.
  */
 export const IMPORTANCE_MARK_STYLE: Record<MarketEventImportance, string> = {
   high: 'bg-[var(--negative)]',
@@ -53,15 +49,6 @@ export const IMPORTANCE_MARK_STYLE: Record<MarketEventImportance, string> = {
 
 /**
  * The same three ranks as a WASH behind a whole calendar cell.
- *
- * ===========================================================================
- * THE SAME TOKENS AS THE CHIP, ON PURPOSE
- * ===========================================================================
- * `--negative-soft` and `--warning-soft` are what the chip beside the release
- * name is already filled with, so the colour a reader meets behind the 11th in
- * the grid is the colour they meet again on the row when they open it. A wash
- * mixed from anything else would be a fourth vocabulary for a three-word
- * ranking.
  *
  * Both are `color-mix(… 12–14%, transparent)` — a wash, not a fill. That is
  * what keeps the day number at full contrast on top of it, and it is why the
@@ -112,7 +99,7 @@ export function MarketEventRow({
    * `release` has no source for this row — see `docs/market-events-figures.md`.
    */
   figure?: EventFigureView | null;
-  /** Actual, forecast and previous. Null in the feed, which never shows numbers. */
+  /** Actual, forecast and previous. The feed passes it without the outlook. */
   release?: ReleaseView | null;
   /**
    * Why this is a prop: the panel and the feed can both be on screen showing
@@ -124,36 +111,34 @@ export function MarketEventRow({
 }) {
   // Two sets of numbers under one release would read as a disagreement.
   const showBlsFigure = figure !== null && !release?.hasSource;
+  const meta = [item.timeLabel, item.metricLabel, item.periodTh].filter(Boolean).join(' · ');
   return (
     <li
-      className={`flex min-w-0 items-start gap-x-3 px-3.5 py-2.5 sm:px-4 ${release ? 'flex-wrap' : ''}`}
+      className="event-card"
+      data-importance={item.importance}
       data-testid={`${testIdPrefix}-item-${item.id}`}
     >
-      <span className="shrink-0 pt-0.5 font-mono text-xs tabular-nums text-[var(--text-secondary)]">
-        {item.timeLabel}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium leading-6 text-[var(--text)]">
-          {item.titleTh}
-        </span>
-        <span className="mt-0.5 block text-[11px] leading-4 text-[var(--text-muted)]">
-          {item.referencePeriod}
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-start justify-between gap-3">
+          <p className="min-w-0 flex-1 text-[16px] font-semibold leading-6 text-[var(--text)]">
+            {item.titleTh}
+          </p>
+          <span className="event-card__chip" data-testid={`${testIdPrefix}-importance-${item.id}`}>
+            {item.importanceLabelTh ?? IMPORTANCE_LABEL_TH.low}
+          </span>
+        </div>
+        <p className="mt-1 text-[13px] leading-5 text-[var(--text-secondary)]">
+          <span data-testid={`${testIdPrefix}-meta-${item.id}`}>{meta}</span>
           {item.etNoteTh && (
             <>
               {' · '}
               <span data-testid={`${testIdPrefix}-et-${item.id}`}>{item.etNoteTh}</span>
             </>
           )}
-        </span>
-        {showBlsFigure && <FigureBlock figure={figure} testId={`${testIdPrefix}-figure-${item.id}`} />}
-        {reaction && <ReactionBlock reaction={reaction} testId={`${testIdPrefix}-reaction-${item.id}`} />}
-      </span>
-      <span
-        className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] ${IMPORTANCE_CHIP_STYLE[item.importance]}`}
-        data-testid={`${testIdPrefix}-importance-${item.id}`}
-      >
-        {item.importanceLabelTh}
-      </span>
+        </p>
+      </div>
+      {showBlsFigure && <FigureBlock figure={figure} testId={`${testIdPrefix}-figure-${item.id}`} />}
+      {reaction && <ReactionBlock reaction={reaction} testId={`${testIdPrefix}-reaction-${item.id}`} />}
       {release && !showBlsFigure && (
         <ReleaseBlock release={release} testId={`${testIdPrefix}-release-${item.id}`} />
       )}
@@ -162,60 +147,79 @@ export function MarketEventRow({
 }
 
 /**
- * ตัวเลขจริง | ตลาดคาด | ครั้งก่อน.
- *
- * It takes the full width of the row rather than the title's column: on a 375px
- * phone that column is about 200px, too narrow for three numbers side by side.
- *
- * Green is above consensus and red is below it, by the owner's decision. It says
- * where the number landed, not whether that is good: high inflation is green too.
- * The words under the number say the same thing without the colour.
+ * Where the number landed against consensus, in the owner's three phrases. Green
+ * is above and red is below, even for inflation: it says where the number
+ * landed, not whether that is good. The arrow and the words say the same without
+ * the colour. "เล็กน้อย" is left to the folded detail: the
+ * column is about 90px on a 360px phone.
  */
-const COMPARISON_STYLE: Record<ComparisonLabel, string> = {
-  สูงกว่าคาด: 'text-[var(--positive)]',
-  สูงกว่าคาดเล็กน้อย: 'text-[var(--positive)]',
-  ตามคาด: 'text-[var(--text)]',
-  ต่ำกว่าคาดเล็กน้อย: 'text-[var(--negative)]',
-  ต่ำกว่าคาด: 'text-[var(--negative)]',
+const COMPARISON: Record<ComparisonLabel, { arrow: string | null; text: string; tone: string }> = {
+  สูงกว่าคาด: { arrow: '▲', text: 'สูงกว่าคาด', tone: 'text-[var(--positive)]' },
+  สูงกว่าคาดเล็กน้อย: { arrow: '▲', text: 'สูงกว่าคาด', tone: 'text-[var(--positive)]' },
+  ตามคาด: { arrow: null, text: 'ตามคาด', tone: 'text-[var(--text)]' },
+  ต่ำกว่าคาดเล็กน้อย: { arrow: '▼', text: 'ต่ำกว่าคาด', tone: 'text-[var(--negative)]' },
+  ต่ำกว่าคาด: { arrow: '▼', text: 'ต่ำกว่าคาด', tone: 'text-[var(--negative)]' },
 };
 
+/** ตัวเลขจริง | ตลาดคาด | ครั้งก่อน, in three equal columns. */
 function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: string }) {
-  const tone = release.comparisonTh ? COMPARISON_STYLE[release.comparisonTh] : 'text-[var(--text)]';
+  const comparison = release.comparisonTh ? COMPARISON[release.comparisonTh] : null;
+  const tone = comparison?.tone ?? 'text-[var(--text)]';
+  const label = 'text-[12px] leading-5 text-[var(--text-secondary)]';
+  const history = release.history?.length
+    ? <HistoryList rows={release.history} testId={`${testId}-history`} />
+    : null;
+  const side = 'text-[17px] font-medium leading-8 tabular-nums text-[var(--text)]';
   return (
-    <div
-      className="mt-2 min-w-0 basis-full rounded-lg bg-[var(--surface-elevated)] px-3 py-2"
-      data-testid={testId}
-    >
-      <p className="text-[11px] leading-4 text-[var(--text-muted)]">{release.metricLabel}</p>
-      <dl className="mt-1 grid grid-cols-3 gap-2">
+    <div className="flex min-w-0 flex-col gap-[14px]" data-testid={testId}>
+      <dl className="grid grid-cols-3 gap-2">
         <div className="min-w-0" data-testid={`${testId}-actual`}>
-          <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">ตัวเลขจริง</dt>
-          <dd
-            className={release.actualPending
-              ? 'text-sm font-medium leading-6 text-[var(--text-secondary)]'
-              : `text-lg font-bold leading-6 tabular-nums ${tone}`}
-          >
+          <dt className={label}>ตัวเลขจริง</dt>
+          {/* "รอประกาศ" is a word, not a number, and at 24px it outgrows its column. */}
+          <dd className={release.actualPending ? side : `text-[24px] font-bold leading-8 tabular-nums ${tone}`}>
             {release.actualLabel}
           </dd>
-          {release.comparisonTh && (
-            <dd className={`text-[11px] font-medium leading-4 ${tone}`} data-testid={`${testId}-comparison`}>
-              {release.comparisonTh}
+          {comparison && (
+            <dd
+              className={`whitespace-nowrap text-[12px] font-medium leading-5 ${tone}`}
+              data-testid={`${testId}-comparison`}
+            >
+              {comparison.arrow && <span aria-hidden="true">{comparison.arrow} </span>}
+              {comparison.text}
             </dd>
           )}
         </div>
         <div className="min-w-0" data-testid={`${testId}-forecast`}>
-          <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ตลาดคาด</dt>
-          <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.forecastLabel}</dd>
+          <dt className={label}>ตลาดคาด</dt>
+          <dd className={side}>{release.forecastLabel}</dd>
         </div>
         <div className="min-w-0" data-testid={`${testId}-previous`}>
-          <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ครั้งก่อน</dt>
-          <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.previousLabel}</dd>
-          {release.previousRevised && (
-            <dd className="text-[11px] leading-4 text-[var(--text-muted)]">ปรับแล้ว</dd>
-          )}
+          <dt className={label}>ครั้งก่อน</dt>
+          <dd className={side}>{release.previousLabel}</dd>
+          {release.previousRevised && <dd className={label}>ปรับแล้ว</dd>}
         </div>
       </dl>
-      {release.outlook && <OutlookBlock outlook={release.outlook} testId={`${testId}-outlook`} />}
+      {release.outlook
+        ? <OutlookBlock outlook={release.outlook} testId={`${testId}-outlook`}>{history}</OutlookBlock>
+        : history && <MoreDetail testId={`${testId}-more`}>{history}</MoreDetail>}
+    </div>
+  );
+}
+
+/** The same series, earlier periods, newest first. */
+function HistoryList({ rows, testId }: { rows: NonNullable<ReleaseView['history']>; testId: string }) {
+  return (
+    <div className="pt-1" data-testid={testId}>
+      <p className="font-medium text-[var(--text)]">ตัวเลขย้อนหลัง</p>
+      <dl className="mt-1 space-y-1">
+        {rows.map((row) => (
+          <div key={row.periodTh} className="flex justify-between gap-3">
+            <dt className="min-w-0">{row.periodTh}</dt>
+            <dd className="shrink-0 font-medium tabular-nums text-[var(--text)]">{row.valueLabel}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1 text-[12px]">เป็นค่าหลังปรับแก้ อาจต่างจากวันที่ประกาศ</p>
     </div>
   );
 }
@@ -224,30 +228,34 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
  * What the number tends to mean for US stocks and gold: the directions at a
  * glance, and the reasons behind one tap.
  *
- * The leans are words in neutral chips, so that the green and red above keep one
- * meaning. The disclaimer is printed once for the whole day, by the panel.
+ * The leans are words in neutral chips, never green or red. The disclaimer is printed once for the whole day, by the panel.
  */
-function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: string }) {
+function OutlookBlock({ outlook, testId, children }: {
+  outlook: ReleaseOutlook;
+  testId: string;
+  /** Goes last, inside the fold. */
+  children?: ReactNode;
+}) {
   const { cases, summary } = outlook;
   return (
     <div
-      className="mt-2 border-t border-[var(--hairline)] pt-2 text-xs leading-5 text-[var(--text-secondary)]"
+      className="flex min-w-0 flex-col gap-[14px] text-[13px] leading-5 text-[var(--text-secondary)]"
       data-testid={testId}
     >
       {outlook.statusTh && <p className="font-medium text-[var(--text)]">{outlook.statusTh}</p>}
       {summary && <LeanChips stocks={summary.stocks} gold={summary.gold} />}
       {cases.length > 0 && (
-        <>
+        <div>
           <h4 className="font-semibold text-[var(--text)]">{outlook.headingTh}</h4>
-          <ul className="mt-1 space-y-2">
+          <ul className="mt-2 space-y-3">
             {cases.map((item) => (
               <li key={item.id} data-testid={`${testId}-${item.id}`}>
-                <p className="font-medium text-[var(--text)]">{item.titleTh}</p>
+                <p className="mb-1.5 font-medium text-[var(--text)]">{item.titleTh}</p>
                 <LeanChips stocks={item.stocks} gold={item.gold} />
               </li>
             ))}
           </ul>
-        </>
+        </div>
       )}
       <MoreDetail testId={`${testId}-more`}>
         {cases.length === 0 && <p className="font-semibold text-[var(--text)]">{outlook.headingTh}</p>}
@@ -264,6 +272,7 @@ function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: st
             <span className="font-medium text-[var(--text)]">ดูต่อ:</span> {summary.watchTh}
           </p>
         )}
+        {children}
       </MoreDetail>
     </div>
   );
@@ -272,20 +281,20 @@ function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: st
 /** Closed until asked for. Native, so it opens without any script. */
 export function MoreDetail({ children, testId }: { children: ReactNode; testId: string }) {
   return (
-    <details className="group mt-1 text-xs leading-5 text-[var(--text-secondary)]" data-testid={testId}>
+    <details className="group text-[13px] leading-5 text-[var(--text-secondary)]" data-testid={testId}>
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium text-[var(--text)] [&::-webkit-details-marker]:hidden">
         <span className="group-open:hidden">ดูรายละเอียด</span>
         <span className="hidden group-open:inline">ย่อรายละเอียด</span>
         <span aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none">▾</span>
       </summary>
-      <div className="space-y-1.5 pb-1">{children}</div>
+      <div className="space-y-1.5 pb-3">{children}</div>
     </details>
   );
 }
 
 export function LeanChips({ stocks, gold }: Leans) {
   return (
-    <p className="mt-0.5 flex flex-wrap gap-1.5">
+    <p className="flex flex-wrap gap-1.5">
       <LeanChip asset="หุ้น" lean={stocks} />
       <LeanChip asset="ทอง" lean={gold} />
     </p>
@@ -294,7 +303,7 @@ export function LeanChips({ stocks, gold }: Leans) {
 
 function LeanChip({ asset, lean }: { asset: string; lean: string }) {
   return (
-    <span className="whitespace-nowrap rounded-full border border-[var(--border)] px-2 py-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+    <span className="whitespace-nowrap rounded-full border border-[var(--border)] px-2.5 py-1 text-[12px] leading-4 text-[var(--text-secondary)]">
       {asset}: <span className="font-medium text-[var(--text)]">{lean}</span>
     </span>
   );
@@ -331,7 +340,7 @@ function LeanChip({ asset, lean }: { asset: string; lean: string }) {
  */
 function FigureBlock({ figure, testId }: { figure: EventFigureView; testId: string }) {
   return (
-    <span className="mt-1.5 block" data-testid={testId}>
+    <span className="block min-w-0" data-testid={testId}>
       <span className="block text-[11px] font-medium leading-4 text-[var(--text-secondary)]">
         {figure.headingTh}
       </span>
@@ -354,7 +363,7 @@ function FigureBlock({ figure, testId }: { figure: EventFigureView; testId: stri
       </span>
       {figure.preliminaryNoteTh && (
         <span className="mt-1 block" data-testid={`${testId}-preliminary`}>
-          <span className="inline-block rounded-full bg-[var(--warning-soft)] px-2 py-0.5 text-[10px] leading-4 text-[var(--warning)]">
+          <span className="inline-block rounded-full bg-[var(--event-chip)] px-2 py-0.5 text-[10px] leading-4 text-[var(--event-chip-ink)]">
             {figure.preliminaryNoteTh}
           </span>
           {/*
@@ -431,7 +440,7 @@ const DIRECTION_STYLE: Record<EventReactionView['samples'][number]['direction'],
 
 function ReactionBlock({ reaction, testId }: { reaction: EventReactionView; testId: string }) {
   return (
-    <span className="mt-1.5 block min-w-0" data-testid={testId}>
+    <span className="block min-w-0" data-testid={testId}>
       <span className="block text-[10px] leading-4 text-[var(--text-muted)]">
         {reaction.headingTh} — {reaction.measureLabelTh}
       </span>

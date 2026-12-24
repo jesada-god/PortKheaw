@@ -15,6 +15,8 @@ import {
 } from './release-figures';
 import { fetchReleaseRows } from './release-figures-provider';
 import { buildReleaseOutlook, type ReleaseView } from './release-outlook';
+import { RELEASE_ARCHIVE, type ReleaseArchive } from './release-history';
+import { periodKeyLabelTh, periodKeyOf } from './release-period';
 import type { MarketEvent } from './types';
 
 /**
@@ -32,6 +34,10 @@ const NORMAL_MS = 6 * 60 * 60_000;
 const RELEASE_MS = 60_000;
 const RELEASE_WINDOW_MS = 30 * 60_000;
 const ERROR_MS = 60_000;
+/** Earlier periods listed under a release. */
+const HISTORY_ROWS = 6;
+/** biquote answers about two at a time; a dozen at once ran past the timeout. */
+const PARALLEL_FETCHES = 2;
 
 export interface DaySnapshot {
   fetchedAt: number;
@@ -65,7 +71,8 @@ export function durableMaxAgeSeconds(now: number, events: readonly MarketEvent[]
 }
 
 /**
- * biquote's number wins over a typed one, and biquote's forecast is never read.
+ * biquote's number wins over a typed one, a typed one over the archive, and
+ * biquote's forecast is never read.
  *
  * Consensus is dropped if biquote changes the scale of a series: 165 against
  * 65,000 would be a confident and wrong verdict.
@@ -74,27 +81,37 @@ export function releaseNumbers(
   event: MarketEvent,
   row: ReleaseRow | null,
   entry: ConsensusEntry | null,
+  archived: number | null = null,
 ): ReleaseNumbers | null {
-  if (!row && !entry) return null;
-  const { unit, digits } = CONSENSUS_FORMAT[event.kind];
-  const typed: ReleaseFormat = unit === 'K'
-    ? { unit: 'none', multiplier: 'thousands', digits }
-    : { unit: 'percent', multiplier: 'none', digits };
+  if (!row && !entry && archived === null) return null;
+  const typed = typedFormat(event);
   const sameScale = !row
     || (row.multiplier === typed.multiplier && (row.unit === 'percent') === (typed.unit === 'percent'));
   const consensus = sameScale ? entry?.consensus : undefined;
-  const actual = sameScale && (row?.actual ?? null) === null ? entry?.actual : undefined;
+  const known = sameScale ? entry?.actual?.value ?? archived : null;
   return {
     unit: row?.unit ?? typed.unit,
     multiplier: row?.multiplier ?? typed.multiplier,
     digits: row?.digits ?? typed.digits,
-    actual: row?.actual ?? actual?.value ?? null,
+    actual: row?.actual ?? known,
     forecast: consensus?.value ?? null,
     previous: row?.previous ?? null,
     revisedPrevious: row?.revisedPrevious ?? null,
     hasBiquote: row !== null,
   };
 }
+
+/** How the consensus file and the archive write this kind. */
+function typedFormat(event: MarketEvent): ReleaseFormat {
+  const { unit, digits } = CONSENSUS_FORMAT[event.kind];
+  return unit === 'K'
+    ? { unit: 'none', multiplier: 'thousands', digits }
+    : { unit: 'percent', multiplier: 'none', digits };
+}
+
+const typedNumbers = (event: MarketEvent): ReleaseNumbers => ({
+  ...typedFormat(event), actual: null, forecast: null, previous: null, revisedPrevious: null, hasBiquote: false,
+});
 
 type FetchRows = (utcDay: string) => Promise<ReleaseRow[]>;
 type ReadDurable = (
@@ -106,17 +123,37 @@ type ReadDurable = (
 const readNextDataCache: ReadDurable = (utcDay, maxAgeSeconds, refresh) =>
   unstable_cache(refresh, ['market-event-release-figures-v3', utcDay], { revalidate: maxAgeSeconds })();
 
+/** Runs at most `size` at once, first come first served. */
+function limited<Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>, size: number) {
+  let free = size;
+  const waiting: (() => void)[] = [];
+  return async (...args: Args): Promise<Result> => {
+    if (free > 0) free -= 1;
+    else await new Promise<void>((resolve) => { waiting.push(resolve); });
+    try {
+      return await run(...args);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free += 1;
+    }
+  };
+}
+
 export function createReleaseFigureLoader({
   fetchRows = fetchReleaseRows,
   readDurable = readNextDataCache,
   clock = Date.now,
   consensus = CONSENSUS_ENTRIES,
+  archive = RELEASE_ARCHIVE,
 }: {
   fetchRows?: FetchRows;
   readDurable?: ReadDurable;
   clock?: () => number;
   consensus?: readonly ConsensusEntry[];
+  archive?: ReleaseArchive;
 } = {}) {
+  const fetchLimited = limited(fetchRows, PARALLEL_FETCHES);
   // Keyed by days that exist in the shipped calendar, so all three are bounded by it.
   const held = new Map<string, DaySnapshot>();
   const retryAt = new Map<string, number>();
@@ -147,7 +184,7 @@ export function createReleaseFigureLoader({
   }
 
   async function refreshDay(utcDay: string, events: readonly MarketEvent[]): Promise<DaySnapshot | null> {
-    const fetchSnapshot = async () => ({ rows: await fetchRows(utcDay), fetchedAt: clock() });
+    const fetchSnapshot = async () => ({ rows: await fetchLimited(utcDay), fetchedAt: clock() });
     let best = held.get(utcDay) ?? null;
     try {
       // On a miss this performs the fetch itself, so a failure here has already
@@ -181,30 +218,80 @@ export function createReleaseFigureLoader({
     return request;
   }
 
+  /** Every release of that UTC day, so the shared entry gets one expiry whichever Thai day asked for it. */
+  const loadDayOf = (event: MarketEvent, calendar: readonly MarketEvent[]) => {
+    const day = utcDayOf(event.at);
+    return loadDay(day, calendar.filter((item) => RELEASE_SERIES[item.kind] && utcDayOf(item.at) === day));
+  };
+
+  /** What an already published release said. The feed is asked only when no file knows. */
+  async function publishedValue(event: MarketEvent, calendar: readonly MarketEvent[]): Promise<number | null> {
+    const known = archive.published[event.id] ?? findConsensusEntry(event, consensus)?.actual?.value;
+    if (known !== undefined) return known;
+    const snapshot = await loadDayOf(event, calendar);
+    const row = snapshot && findReleaseRow(event, snapshot.rows);
+    return releaseNumbers(event, row, null)?.actual ?? null;
+  }
+
+  /**
+   * The periods before this one, newest first: the archive, then whatever has
+   * come out since it was written.
+   */
+  async function earlierPeriods(event: MarketEvent, calendar: readonly MarketEvent[], now: number) {
+    const own = periodKeyOf(event);
+    if (own === null) return [];
+    const values = new Map((archive.history[event.kind] ?? []).map(({ period, value }) => [period, value]));
+    const archivedTo = [...values.keys()].pop() ?? '';
+    const newer = calendar.filter((item) => item.kind === event.kind && item.at < event.at
+      && Date.parse(item.at) <= now && (periodKeyOf(item) ?? '') > archivedTo).slice(-HISTORY_ROWS);
+    const found = await Promise.all(newer.map((item) => publishedValue(item, calendar)));
+    newer.forEach((item, index) => {
+      const value = found[index];
+      if (value !== null) values.set(periodKeyOf(item)!, value);
+    });
+    return [...values].filter(([period]) => period < own)
+      .sort(([left], [right]) => (left < right ? 1 : -1))
+      .slice(0, HISTORY_ROWS);
+  }
+
+  /** The release just before this one, once it is out. For when the feed left "previous" empty. */
+  async function previousValue(event: MarketEvent, calendar: readonly MarketEvent[], now: number) {
+    const before = calendar.filter((item) => item.kind === event.kind && item.at < event.at).pop();
+    return before && Date.parse(before.at) <= now ? publishedValue(before, calendar) : null;
+  }
+
   /** Figures by calendar event id. Never rejects. */
   return async function loadReleaseFigures(
     eventIds: readonly string[],
     calendar: readonly MarketEvent[] = MARKET_EVENTS,
   ): Promise<Record<string, ReleaseView>> {
     const events = calendar.filter((event) => eventIds.includes(event.id) && RELEASE_SERIES[event.kind]);
-    // One Thai day can hold two UTC days: an FOMC decision lands at 02:00 the next morning.
-    const days = [...new Set(events.map((event) => utcDayOf(event.at)))];
-    const snapshots = await Promise.all(days.map((day) =>
-      // Every release of that UTC day, not just the selected ones, so the shared
-      // entry gets one expiry whichever Thai day asked for it.
-      loadDay(day, calendar.filter((event) => RELEASE_SERIES[event.kind] && utcDayOf(event.at) === day))));
-    // Neighbouring days overlap, so each release reads only its own day's answer.
-    const byDay = new Map(days.map((day, index) => [day, snapshots[index]]));
-    const now = new Date(clock());
-    return Object.fromEntries(events.flatMap((event) => {
-      const snapshot = byDay.get(utcDayOf(event.at)) ?? null;
+    const views = await Promise.all(events.map(async (event) => {
+      // Neighbouring days overlap, so each release reads only its own day's answer.
+      const [snapshot, earlier] = await Promise.all([
+        loadDayOf(event, calendar), earlierPeriods(event, calendar, clock()),
+      ]);
       const row = snapshot && findReleaseRow(event, snapshot.rows);
-      const numbers = releaseNumbers(event, row, findConsensusEntry(event, consensus));
+      let numbers = releaseNumbers(
+        event, row, findConsensusEntry(event, consensus), archive.published[event.id] ?? null);
+      if ((numbers?.previous ?? null) === null && (numbers?.revisedPrevious ?? null) === null) {
+        const previous = await previousValue(event, calendar, clock());
+        if (previous !== null) {
+          // An empty row carries the kind's own format.
+          numbers = { ...(numbers ?? typedNumbers(event)), previous };
+        }
+      }
+      const now = new Date(clock());
       const view = toReleaseFigure(event, numbers, now);
-      if (!view) return [];
+      if (!view) return null;
       const outlook = buildReleaseOutlook(event, numbers, now, snapshot !== null);
-      return [[event.id, { ...view, outlook }]];
+      const history = earlier.map(([period, value]) => ({
+        periodTh: periodKeyLabelTh(event.kind, period),
+        valueLabel: formatReleaseValue(value, typedFormat(event)),
+      }));
+      return [event.id, { ...view, outlook, history }] as const;
     }));
+    return Object.fromEntries(views.filter((view) => view !== null));
   };
 }
 

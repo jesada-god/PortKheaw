@@ -29,12 +29,16 @@ const company = (over: Partial<CompanyFinancials> = {}): CompanyFinancials => ({
 
 let host: HTMLDivElement;
 let root: Root;
-const text = () => host.textContent ?? '';
+// Sheets are drawn outside the tab, so the whole page is read.
+const text = () => document.body.textContent ?? '';
 const press = async (label: string) => {
-  const button = [...host.querySelectorAll('button')].find((item) => item.textContent?.includes(label));
+  const button = [...document.querySelectorAll('button')].find((item) => item.textContent?.includes(label));
   if (!button) throw new Error(`no button ${label}`);
   await act(async () => button.click());
 };
+const reading = () => host.querySelector('[data-testid="financials-reading"]')!.textContent!;
+const bars = () => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="financials-chart"] button')];
+const dialog = () => document.querySelector('[role="dialog"]');
 const answer = (result: FinancialsResult) => vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: result })));
 const show = async (props: Partial<React.ComponentProps<typeof FinancialsSection>> = {}) => {
   await act(async () => root.render(
@@ -49,70 +53,137 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  window.history.replaceState(null, '');
   host.remove();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('the financials tab', () => {
-  it('reads from summary to source, with year-on-year changes', async () => {
+  it('opens on the latest revenue, with three closed answers and the source', async () => {
     answer({ status: 'available', data: company() });
     await show({ nextReport: { date: '2026-04-23', daysAway: 62, confirmed: false } });
-    expect(host.querySelector('[data-testid="financials-summary"]')?.textContent).toContain('รายได้ กำไร และอัตรากำไรเพิ่มขึ้น');
-    const figures = host.querySelector('[data-testid="financials-key-figures"]')!.textContent!;
-    expect(figures).toContain('12.00 พันล้าน USD');
-    expect(figures).toContain('20.0%');
-    expect(figures).toContain('จุด');
-    expect(text()).toContain('10.0 เท่า'); // P/E 120 / 12, and P/S 480 / 48
-    expect(text()).toContain('วันคาดการณ์');
-    expect(text()).toContain('(SEC)');
+    expect(reading()).toContain('ไตรมาส 4 ปีงบ 2025 (ล่าสุด)');
+    expect(reading()).toContain('12.00 พันล้าน USD');
+    expect(reading()).toContain('+20.0% จากปีก่อน');
+    const rows = [...host.querySelectorAll('[aria-expanded]')];
+    expect(rows.map((row) => row.getAttribute('aria-expanded'))).toEqual(['false', 'false', 'false']);
+    expect(text()).toContain('10.0 เท่า (P/E)');
+    expect(text()).toContain('งบครั้งถัดไป 23 เม.ย. 2569 (คาดการณ์)');
+    expect(text()).toContain('ที่มา: 10-K ยื่น SEC 15 ก.พ. 2569');
+    expect(host.querySelector('a[href="https://www.sec.gov/test"]')).not.toBeNull();
   });
 
-  it('switches both the chart and the tables between quarters and years', async () => {
+  it('keeps the chosen quarter when the figure changes', async () => {
     answer({ status: 'available', data: company() });
     await show();
-    const bars = () => host.querySelectorAll('[data-testid="financials-chart"] button').length;
-    expect(bars()).toBe(8);
+    expect(bars()).toHaveLength(8);
+    await act(async () => bars()[4].click());
+    expect(reading()).toContain('ไตรมาส 1 ปีงบ 2025');
+    expect(reading()).not.toContain('ล่าสุด');
+    await press('กำไรสุทธิ');
+    expect(reading()).toContain('ไตรมาส 1 ปีงบ 2025');
+    expect(reading()).toContain('+50.0% จากปีก่อน · EPS ปรับลด 3.00 USD');
+    await press('อัตรากำไร');
+    expect(reading()).toContain('25.0 %');
+    expect(reading()).toContain('+5.0 จุด จากปีก่อน');
+    expect(bars()[4].getAttribute('aria-pressed')).toBe('true');
+    await act(async () => bars()[0].click());
+    expect(reading()).toContain('ไม่มีข้อมูลปีก่อนให้เทียบ');
+  });
+
+  it('opens one answer at a time', async () => {
+    answer({ status: 'available', data: company() });
+    await show();
+    await press('ฐานะการเงิน');
+    expect(text()).toContain('กระแสเงินสดอิสระ 12 เดือน9.00 พันล้าน USD');
+    expect(text()).toContain('หนี้สินรวมทุกประเภท7.00 พันล้าน USD');
+    await press('ราคาหุ้นเทียบกำไร');
+    expect(host.querySelectorAll('[aria-expanded="true"]')).toHaveLength(1);
+    expect(text()).not.toContain('หนี้สินรวมทุกประเภท');
+    expect(text()).toContain('ธุรกิจเดียวกัน');
+  });
+
+  it('shows what P/E was worked out from, and closes on Escape', async () => {
+    answer({ status: 'available', data: company() });
+    await show();
+    await press('ราคาหุ้นเทียบกำไร');
+    await press('P/E คิดยังไง');
+    expect(dialog()?.textContent).toContain('120.00 USD');
+    expect(dialog()?.textContent).toContain('12.00 USD');
+    expect(dialog()?.textContent).toContain('EPS ปรับลดทั้งปีงบล่าสุด');
+    await act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(dialog()).toBeNull();
+  });
+
+  it('holds the full statements on their own screen, which Back closes', async () => {
+    answer({ status: 'available', data: company({ splits: [{ date: '2024-08-28', ratio: 10 }] }) });
+    await show();
+    await press('ดูงบฉบับเต็ม');
+    expect(dialog()?.querySelectorAll('[data-testid^="statement-"]')).toHaveLength(3);
+    expect(dialog()?.textContent).toContain('แตก 1 เป็น 10 (28 ส.ค. 2567)');
+    expect(dialog()?.textContent).toContain('ดอลลาร์สหรัฐ (USD) ตามที่บริษัทรายงาน');
+    const columns = () => dialog()!.querySelectorAll('[data-testid="statement-income"] thead th').length;
+    expect(columns()).toBe(9);
     await press('รายปี');
-    expect(bars()).toBe(2);
-    expect(host.querySelectorAll('[data-testid="statement-income"] thead th')).toHaveLength(3);
-    await press('รายไตรมาส');
-    expect(bars()).toBe(8);
+    expect(columns()).toBe(3);
+    const statement = dialog()!.querySelector<HTMLButtonElement>('[data-testid="statement-balance"] button')!;
+    await act(async () => statement.click());
+    expect(statement.getAttribute('aria-expanded')).toBe('true');
+    await act(async () => {
+      const landed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      window.history.back();
+      await landed;
+    });
+    expect(dialog()).toBeNull();
+    expect(bars()).toHaveLength(8);
   });
 
-  it('opens and closes a statement', async () => {
+  it('steps back once however often the close button is pressed', async () => {
     answer({ status: 'available', data: company() });
     await show();
-    const button = host.querySelector('[data-testid="statement-balance"] button')!;
-    expect(button.getAttribute('aria-expanded')).toBe('false');
-    await press('งบดุล');
-    expect(button.getAttribute('aria-expanded')).toBe('true');
+    await press('ดูงบฉบับเต็ม');
+    const back = vi.spyOn(window.history, 'back');
+    const close = dialog()!.querySelector<HTMLButtonElement>('[aria-label="ปิดหน้าต่าง"]')!;
+    await act(async () => {
+      const landed = new Promise((resolve) => window.addEventListener('popstate', resolve, { once: true }));
+      close.click();
+      close.click();
+      await landed;
+    });
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
   });
 
   it('says loss, never a negative P/E', async () => {
     answer({ status: 'available', data: company({ ttm: { periodEnd: '2025-12-31', revenue: 48e9, netIncome: -1e9, freeCashFlow: null, dilutedEps: -1, epsMethod: 'full-year' } }) });
     await show();
-    expect(text()).toContain('P/Eขาดทุน');
+    expect(text()).toContain('คิด P/E ไม่ได้ เพราะยังขาดทุน');
     expect(text()).not.toContain('-120');
   });
 
   it('writes "no data" for what was not reported, never zero', async () => {
-    const bare = [quarter(2025, 4, { revenue: 12e9, netIncome: 3e9 })];
+    const bare = [quarter(2025, 4, { revenue: 12e9 })];
     answer({ status: 'available', data: company({ quarters: bare, annual: [], ttm: null }) });
     await show({ marketCapitalization: null });
-    expect(text()).toContain('EPS ปรับลดไม่มีข้อมูล');
-    expect(text()).toContain('เงินสดไม่มีข้อมูล');
+    expect(bars()).toHaveLength(1);
+    await press('กำไรสุทธิ');
+    expect(reading()).toContain('ไม่มีข้อมูล');
+    expect(reading()).not.toContain('EPS');
+    expect(text()).toContain('ฐานะการเงิน ไม่มีข้อมูล');
     expect(text()).toContain('ไม่ครบ 4 ไตรมาส');
-    expect(text()).toContain('ประกาศงบครั้งถัดไป: ไม่มีข้อมูล');
+    expect(text()).toContain('งบครั้งถัดไป: ไม่มีข้อมูล');
+    expect(text()).not.toMatch(/NaN|Infinity|undefined/);
   });
 
-  it('tells a foreign filer’s reader what is missing, in the reported currency', async () => {
+  it('reads a foreign filer by year, in the reported currency', async () => {
     answer({ status: 'available', data: company({ foreignFiler: true, currency: 'TWD', quarters: [], ttm: null }) });
     await show();
-    expect(text()).toContain('หุ้นต่างชาติ');
     expect(text()).toContain('ไม่มีงบรายไตรมาส');
-    expect(text()).toContain('48.00 พันล้าน TWD');
-    expect([...host.querySelectorAll('button')].find((item) => item.textContent === 'รายไตรมาส')?.disabled).toBe(true);
+    expect(reading()).toContain('ปีงบ 2025 (ล่าสุด)');
+    expect(reading()).toContain('48.00 พันล้าน TWD');
+    await press('ดูงบฉบับเต็ม');
+    expect([...dialog()!.querySelectorAll('button')].find((item) => item.textContent === 'รายไตรมาส')?.disabled).toBe(true);
   });
 
   it('explains a fund without asking for its accounts', async () => {
@@ -148,6 +219,7 @@ describe('the financials tab', () => {
         <FinancialsSection symbol="TEST" isFund={false} price={120} priceCurrency="USD" marketCapitalization={480e9} nextReport={null} now="2026-02-20T15:00:00Z" />
       </PriceDisplayProvider>,
     ));
+    await press('ราคาหุ้นเทียบกำไร');
     expect(text()).toContain('14.40 ล้านล้าน THB');
     expect(text()).toContain('12.00 พันล้าน USD');
     expect(text()).toContain('10.0 เท่า');
@@ -157,6 +229,7 @@ describe('the financials tab', () => {
     const splits = [{ date: '2024-08-28', ratio: 10 }];
     answer({ status: 'available', data: company({ splits, splitsVerified: false }) });
     await show();
+    await press('ดูงบฉบับเต็ม');
     expect(text()).toContain('แตก 1 เป็น 10');
     expect(text()).not.toContain('28 ส.ค. 2567');
   });

@@ -1,8 +1,9 @@
-import type { FeedDay } from '@/src/lib/market-events/feed';
+import { FEED_AHEAD_DAYS, type FeedDay } from '@/src/lib/market-events/feed';
+import type { ReleaseView } from '@/src/lib/market-events/release-outlook';
 import { MarketEventRow } from './MarketEventRow';
 
 /**
- * The detail feed: every upcoming day, in day order, with what is on it.
+ * The detail feed: the upcoming days, in day order, with what is on it.
  *
  * ===========================================================================
  * TWO CLOCKS ON PURPOSE
@@ -44,6 +45,7 @@ export function MarketEventsFeed({
   days,
   exposureNoteTh,
   hiddenDayKey = null,
+  releases = {},
 }: {
   days: readonly FeedDay[];
   /** How many symbols the reader holds, already turned into a sentence. */
@@ -53,6 +55,11 @@ export function MarketEventsFeed({
    * or null when nothing was removed. See `splitFeedForPanel`.
    */
   hiddenDayKey?: string | null;
+  /**
+   * Figures by event id. The outlook is dropped here: only the day panel may
+   * describe a tendency, beside its disclaimer.
+   */
+  releases?: Record<string, ReleaseView>;
 }) {
   if (days.length === 0) {
     /*
@@ -83,7 +90,7 @@ export function MarketEventsFeed({
   return (
     <div className="min-w-0 space-y-4" data-testid="market-events-feed">
       <p
-        className="panel-quiet px-3.5 py-2.5 text-xs leading-5 text-[var(--text-secondary)] sm:px-4"
+        className="py-1 text-xs leading-5 text-[var(--text-secondary)]"
         data-testid="market-events-exposure"
       >
         ตัวเลขเศรษฐกิจเหล่านี้กระทบตลาดโดยรวม ไม่เจาะจงหุ้นตัวใดตัวหนึ่ง · {exposureNoteTh}
@@ -93,10 +100,10 @@ export function MarketEventsFeed({
         <section
           key={day.dayKey}
           id={day.dayKey}
-          className="panel min-w-0 scroll-mt-24 overflow-hidden"
+          className="min-w-0 scroll-mt-24 space-y-3 pt-2"
           data-testid={`market-events-day-${day.dayKey}`}
         >
-          <div className="flex min-w-0 items-baseline justify-between gap-3 border-b border-[var(--hairline)] px-3.5 py-3 sm:px-4">
+          <div className="flex min-w-0 items-baseline justify-between gap-3">
             <div className="min-w-0">
               <h2 className="truncate text-sm font-bold text-[var(--text)]">{day.headingTh}</h2>
               {/*
@@ -116,13 +123,20 @@ export function MarketEventsFeed({
             </span>
           </div>
 
-          <ul className="divide-y divide-[var(--hairline)]">
+          <ul className="space-y-3">
             {day.items.map((item) => (
-              <MarketEventRow key={item.id} item={item} />
+              <MarketEventRow
+                key={item.id}
+                item={item}
+                release={releases[item.id] ? { ...releases[item.id], outlook: null } : null}
+              />
             ))}
           </ul>
         </section>
       ))}
+      <p className="text-xs leading-5 text-[var(--text-secondary)]" data-testid="market-events-feed-range">
+        แสดง {FEED_AHEAD_DAYS} วันข้างหน้า วันหลังจากนี้เลื่อนดูได้ในปฏิทินด้านบน
+      </p>
     </div>
   );
 }

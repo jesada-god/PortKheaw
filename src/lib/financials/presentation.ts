@@ -23,14 +23,23 @@ const withCurrency = (magnitude: string, negative: boolean, currency: string | n
   return currency === null ? signed : `${signed} ${currency}`;
 };
 
-function scaled(value: number, digits: number): string {
+/** The size and its Thai unit apart, for a figure that sets them in two sizes. */
+export function amountParts(value: number, digits = 2): { number: string; unit: string } {
   const size = Math.abs(value);
-  const [divisor, unit] = size >= 999.995e9 ? [1e12, ' ล้านล้าน']
-    : size >= 999.995e6 ? [1e9, ' พันล้าน']
-      : size >= 1e6 ? [1e6, ' ล้าน'] : [1, ''];
-  return (size / divisor).toLocaleString('en-US', {
-    minimumFractionDigits: divisor === 1 ? 0 : digits, maximumFractionDigits: divisor === 1 ? 0 : digits,
-  }) + unit;
+  const [divisor, unit] = size >= 999.995e9 ? [1e12, 'ล้านล้าน']
+    : size >= 999.995e6 ? [1e9, 'พันล้าน']
+      : size >= 1e6 ? [1e6, 'ล้าน'] : [1, ''];
+  return {
+    number: (size / divisor).toLocaleString('en-US', {
+      minimumFractionDigits: divisor === 1 ? 0 : digits, maximumFractionDigits: divisor === 1 ? 0 : digits,
+    }),
+    unit,
+  };
+}
+
+function scaled(value: number, digits: number): string {
+  const { number, unit } = amountParts(value, digits);
+  return unit ? `${number} ${unit}` : number;
 }
 
 /** `115.84 พันล้าน USD`. Pass `null` where the unit is already in the heading. */

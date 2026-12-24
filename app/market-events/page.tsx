@@ -1,3 +1,4 @@
+import { Suspense, type ComponentProps } from 'react';
 import { notFound } from 'next/navigation';
 import Header from '@/src/components/layout/Header';
 import { MarketEventsFeed } from '@/src/components/market-events/MarketEventsFeed';
@@ -42,10 +43,11 @@ import { PortfolioRepository } from '@/src/lib/portfolio/repository';
  * where it always did, and that link was shipped before this page had a grid.
  *
  * ===========================================================================
- * NO PROVIDER CALL, AND ONE CHEAP DATABASE READ
+ * CACHED FIGURES, AND ONE CHEAP DATABASE READ
  * ===========================================================================
- * The calendar is a static file in the bundle, so both the grid and the feed
- * cost nothing. The only thing loaded is the reader's own portfolio rows — to
+ * The dates are a static file in the bundle. The figures beside them are cached
+ * per day by `release-figures-service.ts` and never fail the page. The only
+ * other thing loaded is the reader's own portfolio rows — to
  * COUNT them, which is the single honest thing this page can say about their
  * exposure to a market-wide release. No quotes are fetched: a count of holdings
  * does not need their prices, and asking for them would put a market-data call
@@ -66,6 +68,19 @@ export default async function MarketEventsPage({
   const month = buildMarketEventsMonthView({ now, monthParam: m, dayParam: d });
   // Started before the portfolio reads so the two waits overlap. It never rejects.
   const releasesPending = loadReleaseFigures(month?.selected?.items.map((item) => item.id) ?? []);
+  /*
+   * THE PANEL AND THE FEED MUST NOT BOTH DRAW THE SAME DAY.
+   *
+   * The panel under the grid opens on today by default and the feed starts at
+   * today, so the page printed "วันนี้ · 4 ก.ย. · NFP" twice in a row and gave
+   * a reader no way to tell a repeat from a second release. The day the panel
+   * has already expanded comes out of the feed — see `splitFeedForPanel` for
+   * why the day is removed rather than the feed being started a day later.
+   */
+  const { days, hiddenDayKey } = splitFeedForPanel({
+    days: buildEventFeed({ now }),
+    panelDayKey: month?.selected?.dayKey ?? null,
+  });
   const client = await createClient();
   const user = client ? (await client.auth.getUser()).data.user : null;
 
@@ -90,19 +105,7 @@ export default async function MarketEventsPage({
 
   const releases = await releasesPending;
   const sameTime = sameTimeViews(MARKET_EVENTS, releases);
-  /*
-   * THE PANEL AND THE FEED MUST NOT BOTH DRAW THE SAME DAY.
-   *
-   * The panel under the grid opens on today by default and the feed starts at
-   * today, so the page printed "วันนี้ · 4 ก.ย. · NFP" twice in a row and gave
-   * a reader no way to tell a repeat from a second release. The day the panel
-   * has already expanded comes out of the feed — see `splitFeedForPanel` for
-   * why the day is removed rather than the feed being started a day later.
-   */
-  const { days, hiddenDayKey } = splitFeedForPanel({
-    days: buildEventFeed({ now }),
-    panelDayKey: month?.selected?.dayKey ?? null,
-  });
+  const feed = { days, hiddenDayKey, exposureNoteTh: exposureNoteTh(holdingCount) };
 
   return (
     <div className="min-w-0">
@@ -127,12 +130,16 @@ export default async function MarketEventsPage({
           renders and still answers the reader's question.
         */}
         {month && <MonthCalendar view={month} releases={releases} sameTime={sameTime} />}
-        <MarketEventsFeed
-          days={days}
-          hiddenDayKey={hiddenDayKey}
-          exposureNoteTh={exposureNoteTh(holdingCount)}
-        />
+        {/* A dozen days of figures: the dates show at once and the numbers follow. */}
+        <Suspense fallback={<MarketEventsFeed {...feed} />}>
+          <FeedWithFigures {...feed} />
+        </Suspense>
       </div>
     </div>
   );
+}
+
+async function FeedWithFigures(props: ComponentProps<typeof MarketEventsFeed>) {
+  const releases = await loadReleaseFigures(props.days.flatMap((day) => day.items.map((item) => item.id)));
+  return <MarketEventsFeed {...props} releases={releases} />;
 }

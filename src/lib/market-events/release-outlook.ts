@@ -227,7 +227,11 @@ export interface ReleaseOutlook {
 }
 
 /** What the page is handed for one release: its numbers, and what they tend to mean. */
-export type ReleaseView = ReleaseFigureView & { outlook: ReleaseOutlook | null };
+export type ReleaseView = ReleaseFigureView & {
+  outlook: ReleaseOutlook | null;
+  /** Earlier periods of the same series, newest first. */
+  history?: readonly { periodTh: string; valueLabel: string }[];
+};
 
 const CASES: readonly ForecastCase[] = ['high', 'near', 'low'];
 const BEFORE_TH = 'ถ้าตัวเลขออกมา...';

@@ -78,7 +78,8 @@
     "qa:events-calendar-theme": "node --import=tsx --env-file-if-exists=.env.local scripts/qa/market-events-calendar-theme-qa.mts",
     "probe:bls-series": "node --import=tsx --env-file-if-exists=.env.local scripts/probe-bls-series.mts",
     "consensus:missing": "node --conditions=react-server --import=tsx scripts/market-consensus-missing.mts",
-    "backfill:event-figures": "node --import=tsx --env-file-if-exists=.env.local scripts/backfill-event-figures.mts"
+    "backfill:event-figures": "node --import=tsx --env-file-if-exists=.env.local scripts/backfill-event-figures.mts",
+    "backfill:event-history": "node --import=tsx scripts/backfill-event-history.mts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

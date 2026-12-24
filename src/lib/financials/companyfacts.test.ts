@@ -194,3 +194,20 @@ it('answers nothing, not zeros, for a filer without statements', () => {
   expect(parse({ facts: {} })).toBeNull();
   expect(parse(null)).toBeNull();
 });
+
+describe('borrowings', () => {
+  const debtOf = (tags: Record<string, number>) => {
+    const rows = Object.fromEntries(Object.entries(tags).map(([tag, val]) => [tag, { rows: [{ end: Q1.end, filed: Q1.filed, val }] }]));
+    return parse(facts({ NetIncomeLoss: { rows: [{ ...Q1, val: 5 }] }, ...rows }))!.quarters.at(-1)!.values.debt;
+  };
+
+  it('is zero only when every part is reported, never from a blank', () => {
+    expect(debtOf({ LongTermDebtNoncurrent: 0, DebtCurrent: 0 })).toBe(0);
+    expect(debtOf({ DebtLongtermAndShorttermCombinedAmount: 0 })).toBe(0);
+    expect(debtOf({ LongTermDebtNoncurrent: 0 })).toBeUndefined();
+    expect(debtOf({ ShortTermBorrowings: 0 })).toBeUndefined();
+    expect(debtOf({ LongTermDebt: 0 })).toBeUndefined();
+    expect(debtOf({})).toBeUndefined();
+    expect(debtOf({ LongTermDebtNoncurrent: 7 })).toBe(7);
+  });
+});

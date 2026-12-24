@@ -295,7 +295,7 @@ describe('the day panel', () => {
     expect(panel?.getAttribute('role')).toBeNull();
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     // Underneath means underneath: the grid is still in the document above it.
-    expect(at('[data-testid="market-events-calendar"]')?.contains(panel!)).toBe(true);
+    expect(at('[data-testid="market-events-calendar"]')?.nextElementSibling).toBe(panel);
   });
 
   it('shows every release on the selected day, with the Thai clock and no agency', () => {
@@ -555,7 +555,7 @@ describe('the importance wash', () => {
   it('gives every washed cell a label, whatever the rank', () => {
     for (const now of ['2026-10-15T04:00:00.000Z', '2026-11-10T04:00:00.000Z', '2026-12-10T04:00:00.000Z']) {
       render(now);
-      for (const node of container.querySelectorAll<HTMLElement>('[data-importance]')) {
+      for (const node of container.querySelectorAll<HTMLElement>('[data-testid^="market-events-cell-"][data-importance]')) {
         expect(node.getAttribute('aria-label'), `${node.dataset.testid} is washed but unlabelled`)
           .toBeTruthy();
       }
@@ -742,8 +742,8 @@ describe('actual, forecast and previous in the day panel', () => {
 
   it('prints the three slots, the metric, and the revision, and names no source', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
-    expect(slot('')?.textContent).toContain('CPI YoY');
-    expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาด');
+    expect(at('[data-testid="market-events-panel-meta-cpi-dec"]')?.textContent).toBe('20:30 · CPI YoY · พฤศจิกายน 2026');
+    expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%▲ สูงกว่าคาด');
     expect(slot('-forecast')?.textContent).toBe('ตลาดคาด3.5%');
     expect(slot('-previous')?.textContent).toBe('ครั้งก่อน3.4%ปรับแล้ว');
     expect(text()).not.toMatch(/biquote|ข้อมูลตัวเลขจาก/);
@@ -753,17 +753,28 @@ describe('actual, forecast and previous in the day panel', () => {
   });
 
   it.each([
-    ['สูงกว่าคาด', '--positive'], ['สูงกว่าคาดเล็กน้อย', '--positive'],
-    ['ต่ำกว่าคาด', '--negative'], ['ต่ำกว่าคาดเล็กน้อย', '--negative'],
-    ['ตามคาด', null], [null, null],
-  ] as const)('colours the actual by where it landed: %s', (comparisonTh, token) => {
+    ['สูงกว่าคาด', '▲ สูงกว่าคาด', '--positive'], ['สูงกว่าคาดเล็กน้อย', '▲ สูงกว่าคาด', '--positive'],
+    ['ต่ำกว่าคาด', '▼ ต่ำกว่าคาด', '--negative'], ['ต่ำกว่าคาดเล็กน้อย', '▼ ต่ำกว่าคาด', '--negative'],
+    ['ตามคาด', 'ตามคาด', null], [null, undefined, null],
+  ] as const)('says where the actual landed in words and in colour: %s', (comparisonTh, shown, token) => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': { ...RELEASE, comparisonTh } });
-    const colours = slot('-actual')!.outerHTML.match(/--(positive|negative)/g) ?? [];
-    // The number and the words under it, and nothing else in the block.
-    expect(colours).toEqual(token ? [token, token] : []);
-    expect(slot('')!.outerHTML.match(/--(positive|negative)/g) ?? []).toHaveLength(colours.length);
-    // The key appears only when there is a colour to explain.
-    expect(text().includes('เขียว = สูงกว่าคาด')).toBe(comparisonTh !== null);
+    expect(slot('-comparison')?.textContent).toBe(shown);
+    // The number and the words under it, and nothing else in the card.
+    expect(slot('')!.outerHTML.match(/--(positive|negative)/g) ?? []).toEqual(token ? [token, token] : []);
+  });
+
+  it('keeps the old numbers inside the fold, with or without an outlook', () => {
+    const history = [{ periodTh: 'ต.ค. 2569', valueLabel: '3.6%' }];
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': { ...RELEASE, history } });
+    expect(slot('-more')?.contains(slot('-history'))).toBe(true);
+    expect(slot('-history')?.textContent).toContain('ต.ค. 25693.6%');
+  });
+
+  it('draws one card per release, coloured by its importance', () => {
+    render('2026-12-10T04:00:00.000Z');
+    const cards = [...container.querySelectorAll<HTMLElement>('.event-card')];
+    expect(cards.map((card) => card.dataset.importance)).toEqual(['high', 'medium']);
+    expect(at('[data-testid="market-events-calendar"]')?.querySelector('.event-card')).toBeNull();
   });
 
   /** What a reader sees before opening anything. */

@@ -7,6 +7,8 @@ import {
   thaiDayLabel,
   thaiShortDayLabel,
 } from './time';
+import { periodLabelTh } from './period-label';
+import { RELEASE_SERIES } from './release-figures';
 import { IMPORTANCE_LABEL_TH } from './types';
 import type { MarketEvent, MarketEventImportance } from './types';
 
@@ -35,9 +37,15 @@ export interface FeedItem {
    * events.
    */
   etNoteTh: string | null;
-  referencePeriod: string;
+  /** The headline series, "Core PCE YoY". Null for a kind that has none. */
+  metricLabel: string | null;
+  /** The period covered, short and in Thai: "พ.ย.". */
+  periodTh: string;
   source: MarketEvent['source'];
 }
+
+/** How far ahead the feed lists. The month grid reaches the rest. */
+export const FEED_AHEAD_DAYS = 45;
 
 export interface FeedDay {
   dayKey: string;
@@ -51,7 +59,8 @@ export interface FeedDay {
 }
 
 /**
- * The detail feed: every upcoming day that has something on it, in day order.
+ * The detail feed: the next {@link FEED_AHEAD_DAYS} days that have something on
+ * them, in day order.
  *
  * ===========================================================================
  * WHAT THIS DELIBERATELY DOES NOT DO
@@ -74,9 +83,10 @@ export function buildEventFeed({
   const todayKey = bangkokDayKey(now);
   if (!todayKey) return [];
   const tomorrowKey = addDays(todayKey, 1);
+  const lastKey = addDays(todayKey, FEED_AHEAD_DAYS);
 
   return groupByBangkokDay(events)
-    .filter(({ dayKey }) => includePast || dayKey >= todayKey)
+    .filter(({ dayKey }) => dayKey <= lastKey && (includePast || dayKey >= todayKey))
     .map(({ dayKey, events: dayEvents }) => {
       const relative = dayKey === todayKey
         ? 'today' as const
@@ -173,7 +183,8 @@ export function toFeedItem(event: MarketEvent, dayKey: string): FeedItem {
     etNoteTh: etDay && etDay !== dayKey
       ? `ตามเวลาสหรัฐคือ ${thaiShortDayLabel(etDay)}`
       : null,
-    referencePeriod: event.referencePeriod,
+    metricLabel: RELEASE_SERIES[event.kind]?.label ?? null,
+    periodTh: periodLabelTh(event.referencePeriod),
     source: event.source,
   };
 }
