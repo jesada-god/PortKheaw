@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { formatPlanMoney } from '@/src/lib/tools/stock-plan';
 import {
   evaluatePlanOutlook,
@@ -9,6 +10,7 @@ import {
   planToday,
 } from '@/src/lib/tools/stock-plan-outlook';
 import type { SavedPlanView } from '@/src/components/tools/SavedStockPlans';
+import styles from './analysis.module.css';
 
 /**
  * The four figures the Planner card on Stock Detail shows, and where they come from.
@@ -120,7 +122,7 @@ function summaryView(
 
   return {
     hasPlan: true,
-    note: `แผนของคุณ · ถึง ${plan.horizonDate} · ${horizonRemainingLabel(plan.horizonDate, today)}`,
+    note: `แผนของคุณ · ถึง ${formatThaiDateOnly(plan.horizonDate)} · ${horizonRemainingLabel(plan.horizonDate, today)}`,
     figures: [
       { label: 'ราคาเข้า', value: formatPlanMoney(plan.baselinePrice, quoted) },
       { label: 'เป้ากำไร', value: formatPlanMoney(plan.targetPrice, quoted), tone: 'positive' },
@@ -130,25 +132,14 @@ function summaryView(
   };
 }
 
-/**
- * The figures, as a 2×2 on a phone and one row on a desktop.
- *
- * A tone is carried even while the value is an em dash, so the empty card and the
- * filled one are the same card rather than two layouts that swap.
- */
+/** The figures, one per line. */
 export function StockPlanFigures({ view }: { view: StockPlanSummaryView }) {
   return (
-    <dl
-      data-testid="stock-detail-plan-figures"
-      data-has-plan={view.hasPlan ? 'true' : 'false'}
-      className="mt-4 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3"
-    >
+    <dl data-testid="stock-detail-plan-figures" data-has-plan={view.hasPlan ? 'true' : 'false'} className={styles.facts}>
       {view.figures.map((figure) => (
-        <div key={figure.label} className="min-w-0 rounded-xl border border-border bg-bg-base p-3">
-          <dt className="min-w-0 break-words text-[11px] leading-4 text-text-muted">{figure.label}</dt>
-          <dd className={`mt-1 min-w-0 break-words font-mono text-sm font-semibold ${toneClass(figure)}`}>
-            {figure.value}
-          </dd>
+        <div key={figure.label}>
+          <dt>{figure.label}</dt>
+          <dd className={toneClass(figure)}>{figure.value}</dd>
         </div>
       ))}
     </dl>

@@ -7,6 +7,7 @@
  */
 
 import type { HistogramSpec, LineSpec } from '@/src/lib/analytics/institutional-sr/overlay-spec';
+import type { StrikeLine } from '@/src/lib/analytics/chart-layers/strike-lines';
 import type { OptionsSrResult } from '@/src/lib/analytics/options-sr';
 import type { SRZone, ZoneOrigin, ZoneRole, ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 import { formatPrice } from '@/src/utils/format';
@@ -201,6 +202,19 @@ export function buildOptionLevels(result: OptionsSrResult | null, price: number 
       id, price: level.price, color: color ?? colors.text, dashed: false, width: 1,
       tag: { text: tagText(name, level.price, { ...text, precision }), color: color ? tagColor(color, colors.text) : colors.text },
     }];
+  });
+}
+
+/** Lines the reader sent here from the options page, dashed to tell them from the walls. */
+export function buildDrawnLevels(drawn: readonly StrikeLine[], text: LevelText, colors: LevelColors): ChartLine[] {
+  return drawn.map((line) => {
+    const side = line.optionType === 'call' ? 'Call' : 'Put';
+    const name = !line.id.startsWith('expected-move:') ? side : line.id.endsWith(':upper') ? 'กรอบบน' : 'กรอบล่าง';
+    const color = line.optionType === 'call' ? CALL_COLOR : PUT_COLOR;
+    return {
+      id: `drawn-${line.id}`, price: line.price, color, dashed: true, width: 1,
+      tag: { text: tagText(name, line.price, text), color: tagColor(color, colors.text) },
+    };
   });
 }
 

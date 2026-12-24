@@ -86,26 +86,15 @@ export function AnalystTargetSection({
 
   const data = dataSymbol === symbol ? resolvedData : null;
   const error = errorSymbol === symbol ? resolvedError : false;
-  const loading = data === null && !error;
+  // Nothing to say yet, or no target at all: the card is not on the page.
+  if (error || data === null || data.targetPrice === null || data.provider === null) return null;
 
   return (
     <section
       aria-label="Target Price"
       className={`rounded-2xl border border-slate-800 bg-[#151B28] p-5 ${className}`}
     >
-      {loading && (
-        <div aria-label="Loading Analyst Consensus">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Target Price</p>
-          <div className="mt-3 h-8 w-44 animate-pulse rounded bg-slate-800" />
-          <div className="mt-3 h-16 animate-pulse rounded-xl bg-slate-800/70" />
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-slate-300">
-          ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้
-        </p>
-      )}
-      {data && <AnalystTargetBody target={data} clientCached={clientCached} />}
+      <AnalystTargetBody target={data} clientCached={clientCached} />
     </section>
   );
 }
@@ -117,10 +106,6 @@ function AnalystTargetBody({
   target: AnalystConsensusResult;
   clientCached: boolean;
 }) {
-  if (target.targetPrice === null || target.provider === null) {
-    return <p className="text-sm font-semibold text-slate-200">ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้</p>;
-  }
-
   const directionClass = target.upsideDownsidePct === null
     ? 'text-slate-400'
     : target.upsideDownsidePct >= 0 ? 'text-emerald-300' : 'text-red-300';

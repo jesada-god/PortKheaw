@@ -95,14 +95,11 @@ afterEach(async () => {
 });
 
 describe('the Planner card on Stock Detail', () => {
-  it('names the feature and what it is for, above the figures', async () => {
+  it('names the next step and shows no figures before there is a plan', async () => {
     await renderCard();
     const section = container.querySelector('[data-testid="stock-detail-plan-section"]')!;
     expect(section.textContent).toContain('วางแผนเข้า–ออกหุ้นตัวนี้');
-    expect(section.textContent).toContain('กำหนดราคาเข้า • เป้ากำไร • จุดตัดขาดทุน ก่อนเริ่มเทรด');
-    // The four labels are what tells a reader what a plan is, before they make one.
-    const labels = [...section.querySelectorAll('dt')].map((node) => node.textContent);
-    expect(labels).toEqual(['ราคาเข้า', 'เป้ากำไร', 'Cut Loss', 'Risk/Reward']);
+    expect(section.querySelector('dl')).toBeNull();
   });
 
   /*
@@ -110,10 +107,10 @@ describe('the Planner card on Stock Detail', () => {
     an entry, a target or a stop, and printing one under those labels would show
     the reader a decision they have not made.
   */
-  it('shows an em dash in every figure until there is a plan to show', async () => {
+  it('borrows no number from anywhere while there is no plan', async () => {
     await renderCard();
-    expect(figures()).toEqual(['—', '—', '—', '—']);
-    expect(cta()!.textContent).toContain('สร้างแผน');
+    expect(figures()).toEqual([]);
+    expect(cta()!.textContent).toBe('วางแผนเข้า–ออกหุ้นตัวนี้');
     expect(container.querySelector('[data-testid="stock-detail-plan-note"]')).toBeNull();
   });
 
@@ -122,16 +119,18 @@ describe('the Planner card on Stock Detail', () => {
     await renderCard();
     // The ratio is the planner's own evaluation of the stored row: 20% ÷ 10%.
     expect(figures()).toEqual(['$100.00', '$120.00', '$90.00', '1 : 2.0']);
+    const labels = [...container.querySelectorAll('dt')].map((node) => node.textContent);
+    expect(labels).toEqual(['ราคาเข้า', 'เป้ากำไร', 'Cut Loss', 'Risk/Reward']);
     expect(cta()!.textContent).toContain('แก้ไขแผน');
     expect(container.querySelector('[data-testid="stock-detail-plan-note"]')!.textContent)
-      .toContain('2027-12-31');
+      .toContain('31 ธ.ค. 2570');
   });
 
   it('leaves the figures empty when another stock is the one with a plan', async () => {
     listed = [{ ...SAVED_PLAN, symbol: 'MSFT', id: 'other' }];
     await renderCard();
-    expect(figures()).toEqual(['—', '—', '—', '—']);
-    expect(cta()!.textContent).toContain('สร้างแผน');
+    expect(figures()).toEqual([]);
+    expect(cta()!.textContent).toBe('วางแผนเข้า–ออกหุ้นตัวนี้');
   });
 
   it('carries the symbol and nothing else into the planner it always opened', async () => {

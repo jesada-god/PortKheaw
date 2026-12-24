@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Info, Loader2 } from 'lucide-react';
-import { DataStatusBadge } from '@/src/components/market-data/DataProvenance';
+import React, { useEffect, useState } from 'react';
+import { ChevronDown, Loader2 } from 'lucide-react';
+import styles from '@/src/components/stock/analysis.module.css';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { InfoHint } from '@/src/components/ui/InfoHint';
@@ -17,14 +17,14 @@ import type {
   OptionsSignalFactorScore,
 } from '@/src/lib/analytics/options-signal/types';
 import type { GlossaryTermId } from '@/src/lib/analytics/glossary';
-import { formatBangkokDateTimeCE } from '@/src/lib/presentation/datetime';
-import { OPTIONS_SIGNAL_STATUS, STATUS_PRESENTATION } from '@/src/lib/presentation/status';
-import { StatusLabel } from '@/src/components/ui/StatusLabel';
+import { formatBangkokDateTime, formatThaiDateOnly } from '@/src/lib/presentation/datetime';
+import { OPTIONS_SIGNAL_STATUS } from '@/src/lib/presentation/status';
 import {
   distanceAtrText,
   distanceExpectedMovesText,
   distancePercentText,
 } from '@/src/lib/presentation/distance';
+import type { NextReport } from '@/src/components/stock/financials/FinancialsSection';
 import { requestOptionsSignal, type OptionsSignalOutcome } from './signal-client';
 import {
   DATA_STATE_LABEL,
@@ -35,14 +35,11 @@ import {
   OPTIONS_SIGNAL_PRESENTATION,
   STALE_MIX_BADGE,
   describePrimeBlocker,
-  displayStatusOf,
   ivBasisLabel,
   ivPercentileText,
   riskRewardDirectionNote,
   signedPoints,
 } from './presentation';
-
-const DISCLAIMER = 'Options Signal Engine เป็นการสรุปหลักฐานเชิงเทคนิคและข้อมูลตลาดจริงเพื่อการเรียนรู้ ไม่ใช่คำแนะนำซื้อขาย และไม่รับประกันผลลัพธ์';
 
 const FACTOR_ORDER: OptionsSignalFactorId[] = ['macro', 'trend', 'momentum', 'sentiment', 'riskReward'];
 
@@ -50,14 +47,19 @@ export interface OptionsSignalSectionProps {
   symbol: string;
   /** True only while the Analysis tab is mounted, so the signal loads lazily. */
   active: boolean;
+  /** The page's own next report, so both tabs give the same day count. */
+  nextReport?: NextReport | null;
+  /** True outside regular trading hours. */
+  marketClosed?: boolean;
+  onOpenChain?: () => void;
 }
 
 /**
- * Options Signal Engine card.
+ * The options part of the Analysis tab.
  *
  * Everything is computed on the server and served already projected onto the
- * reader's plan: the gauge needs `options.signal.summary`, the numbers behind it
- * need `options.signal.breakdown`. This component renders what arrived and
+ * reader's plan: the headline needs `options.signal.summary`, the numbers behind
+ * it need `options.signal.breakdown`. This component renders what arrived and
  * nothing else — when the breakdown is absent from the payload, it is absent
  * from the page too, and the locked control explains why.
  */
@@ -84,6 +86,7 @@ function OptionsSignalContent({
   active,
   summaryEntitled,
   breakdownEntitled,
+  ...page
 }: OptionsSignalSectionProps & {
   summaryEntitled: boolean;
   breakdownEntitled: boolean;
@@ -108,52 +111,37 @@ function OptionsSignalContent({
 
   if (!summaryEntitled) {
     return (
-      <section aria-label="Options Signal Engine" className="rounded-2xl border border-slate-800 bg-[#151B28] p-5" data-testid="options-signal-locked">
-        <Header timeframe="1D" />
-        <p className="mt-3 text-sm leading-6 text-slate-400">
-          สรุปทิศทางจากข้อมูลตลาดจริง พร้อมคะแนนความมั่นใจ
-        </p>
-        <div className="mt-3">
-          <LockedNotice capability="options.signal.summary" source="analysis.options-signal" />
-        </div>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{DISCLAIMER}</p>
-      </section>
+      <Frame {...page} title="ดูว่าออปชันฝั่งไหนได้เปรียบ" testId="options-signal-locked">
+        <LockedNotice capability="options.signal.summary" source="analysis.options-signal" className="mt-4" />
+      </Frame>
     );
   }
 
   if (!outcome) {
     return (
-      <section aria-label="Options Signal Engine" className="rounded-2xl border border-slate-800 bg-[#151B28] p-5">
-        <Header timeframe="1D" />
-        <p className="mt-3 flex items-center gap-2 text-sm text-slate-400">
+      <Frame {...page} title="–">
+        <p className={`${styles.small} mt-3 flex items-center gap-2`} role="status">
           <Loader2 aria-hidden="true" size={15} className="motion-safe:animate-spin" />
-          {active ? 'กำลังคำนวณสัญญาณจากข้อมูลตลาดจริง' : 'กำลังเตรียมข้อมูลสัญญาณ'}
+          {active ? 'กำลังโหลดผลออปชัน' : 'กำลังเตรียมข้อมูลออปชัน'}
         </p>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{DISCLAIMER}</p>
-      </section>
+      </Frame>
     );
   }
 
   if (outcome.status === 'locked') {
     return (
-      <section aria-label="Options Signal Engine" className="rounded-2xl border border-slate-800 bg-[#151B28] p-5" data-testid="options-signal-locked">
-        <Header timeframe="1D" />
-        <p className="mt-3 text-sm text-slate-400">{outcome.message}</p>
-        <div className="mt-3">
-          <LockedNotice capability="options.signal.summary" source="analysis.options-signal.server-denial" />
-        </div>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{DISCLAIMER}</p>
-      </section>
+      <Frame {...page} title="ดูว่าออปชันฝั่งไหนได้เปรียบ" testId="options-signal-locked">
+        <p className="mt-2 text-[15px] leading-7 text-[var(--a-ink-2)]">{outcome.message}</p>
+        <LockedNotice capability="options.signal.summary" source="analysis.options-signal.server-denial" className="mt-4" />
+      </Frame>
     );
   }
 
   if (outcome.status !== 'ready') {
     return (
-      <section aria-label="Options Signal Engine" className="rounded-2xl border border-slate-800 bg-[#151B28] p-5">
-        <Header timeframe="1D" />
-        <p className="mt-3 text-sm text-slate-400">{outcome.message}</p>
-        <p className="mt-3 text-xs leading-5 text-slate-500">{DISCLAIMER}</p>
-      </section>
+      <Frame {...page} title="ยังไม่มีผลออปชัน">
+        <p className="mt-2 text-[15px] leading-7 text-[var(--a-ink-2)]">{outcome.message}</p>
+      </Frame>
     );
   }
 
@@ -163,17 +151,72 @@ function OptionsSignalContent({
       breakdownEntitled={breakdownEntitled}
       open={open}
       onOpenChange={setOpen}
+      {...page}
     />
   );
 }
 
+type PageProps = Pick<OptionsSignalSectionProps, 'nextReport' | 'marketClosed' | 'onOpenChain'>;
+
+/** The one layout every state shares: headline, facts, the way to the chain, then the rest. */
+function Frame({ title, facts, warnings = [], more, children, testId, data, nextReport = null, marketClosed = false, onOpenChain }: PageProps & {
+  title: string;
+  facts?: React.ReactNode;
+  warnings?: Array<{ id: string; text: string }>;
+  /** Behind the button: reasons, the learning setup, the calculation. */
+  more?: React.ReactNode;
+  children?: React.ReactNode;
+  testId?: string;
+  data?: { signal: string; status?: string };
+}) {
+  const allWarnings = marketClosed
+    ? [{ id: 'market-closed', text: 'ตลาดปิดอยู่ ราคาอาจเปลี่ยนเมื่อตลาดเปิด' }, ...warnings]
+    : warnings;
+  return (
+    <section
+      aria-label="Options Signal Engine"
+      data-signal={data?.signal}
+      data-status={data?.status}
+      data-testid={testId}
+      className={`${styles.section} ${styles.alt}`}
+    >
+      <p className={styles.label}>ออปชัน</p>
+      <h2 className="mt-1 text-[26px] font-semibold leading-snug" data-testid="options-signal-state-headline">{title}</h2>
+      {children}
+      <dl className={`${styles.facts} mt-4 border-b border-[var(--a-line)]`}>
+        {facts}
+        <div>
+          <dt>ประกาศงบ{nextReport && !nextReport.confirmed ? ' (คาด)' : ''}</dt>
+          <dd data-testid="options-signal-next-report">
+            {nextReport ? (
+              <>
+                {nextReport.daysAway === 0 ? 'วันนี้' : `อีก ${nextReport.daysAway} วัน`}
+                <span className="block text-[13px] text-[var(--a-ink-3)]">{formatThaiDateOnly(nextReport.date)}</span>
+              </>
+            ) : '–'}
+          </dd>
+        </div>
+      </dl>
+      {onOpenChain ? (
+        <button type="button" onClick={onOpenChain} className={`${styles.primary} mt-5`} data-testid="open-options-chain">เปิดออปชันเชน</button>
+      ) : null}
+      {allWarnings.length ? (
+        <div className="mt-3 space-y-1">
+          {allWarnings.map((warning) => <p key={warning.id} className={styles.warn} data-testid={`options-signal-${warning.id}`}>{warning.text}</p>)}
+        </div>
+      ) : null}
+      {more}
+    </section>
+  );
+}
+
 /**
- * The card itself, exported so the two probes that cannot go through the
+ * The result itself, exported so the two probes that cannot go through the
  * fetching wrapper can render it: the jsdom test drives the wrapper, while
  * `scripts/qa/options-signal-card-qa.mts` needs the real markup at a real
  * width in a real browser and has no endpoint to answer it.
  */
-export function SignalCard({ signal, breakdownEntitled, open, onOpenChange }: {
+export function SignalCard({ signal, breakdownEntitled, open, onOpenChange, nextReport = null, ...page }: PageProps & {
   signal: OptionsSignalDto;
   breakdownEntitled: boolean;
   open: boolean;
@@ -184,180 +227,128 @@ export function SignalCard({ signal, breakdownEntitled, open, onOpenChange }: {
   // just-expired Elite view from rendering its previous in-memory breakdown
   // during the first client render after the page entitlement drops to Pro.
   const breakdown = breakdownEntitled ? signal.breakdown : null;
+  const event = breakdown?.diagnostics.event;
+  const report = nextReport ?? (event?.reportDate && event.daysToEarnings !== null && event.daysToEarnings >= 0
+    ? { date: event.reportDate, daysAway: event.daysToEarnings, confirmed: false }
+    : null);
 
   if (summary.status === 'insufficient-data' || summary.signalType === null) {
     return (
-      <section aria-label="Options Signal Engine" data-signal="insufficient-data" className="rounded-2xl border border-slate-800 bg-[#151B28] p-5">
-        <Header timeframe={summary.timeframe} />
-        <p className="mt-3 text-sm text-slate-300">ข้อมูลไม่เพียงพอ · {summary.reason ?? 'ปัจจัยหลักยังไม่พร้อม'}</p>
+      <Frame {...page} nextReport={report} title="ข้อมูลไม่เพียงพอ" data={{ signal: 'insufficient-data' }}>
+        <p className="mt-2 text-[15px] leading-7 text-[var(--a-ink-2)]">{summary.reason ?? 'ปัจจัยหลักยังไม่พร้อม'}</p>
         {breakdown && <SourceStates breakdown={breakdown} />}
-        <p className="mt-3 text-xs leading-5 text-slate-500">{DISCLAIMER}</p>
-      </section>
+      </Frame>
     );
   }
 
   const presentation = OPTIONS_SIGNAL_PRESENTATION[summary.signalType];
-  const status = OPTIONS_SIGNAL_STATUS[summary.signalType];
-  const statusTone = STATUS_PRESENTATION[status];
-  const highlights = (breakdown?.reasoning ?? [])
+  const iv = breakdown?.diagnostics.iv;
+
+  return (
+    <Frame
+      {...page}
+      nextReport={report}
+      title={presentation.short}
+      data={{ signal: summary.signalType, status: OPTIONS_SIGNAL_STATUS[summary.signalType] }}
+      warnings={signalWarnings(summary, breakdown)}
+      facts={iv ? (
+        <div>
+          <dt className="flex items-center gap-1.5">
+            {iv.basis === 'iv-rank' || iv.basis === 'iv-percentile' ? 'ค่าออปชันเทียบประวัติตัวเอง' : 'ค่าออปชันเทียบการแกว่งจริง'}
+            <InfoHint term="ivRank" />
+          </dt>
+          <dd data-testid="options-signal-iv-level">
+            {iv.level !== null ? IV_LEVEL_LABEL[iv.level] : iv.levelSuppressedReason ? 'ใกล้งบ ยังตัดสินไม่ได้' : '–'}
+          </dd>
+        </div>
+      ) : null}
+      more={breakdown ? (
+        <Reasons breakdown={breakdown} summary={summary} open={open} onOpenChange={onOpenChange} />
+      ) : (
+        <div className="mt-5 space-y-2" data-testid="options-signal-breakdown-locked">
+          <p className={styles.small} data-testid="options-signal-provenance">
+            {[
+              summary.liquidityGrade === 'good' ? LIQUIDITY_BADGE.good.label : null,
+              summary.asOf ? `ข้อมูล ณ ${formatBangkokDateTime(summary.asOf)}` : null,
+            ].filter(Boolean).join(' · ')}
+          </p>
+          <p className={styles.small}>เหตุผล ค่าออปชันแพงหรือถูก และตัวอย่าง Setup อยู่ในแพ็กเกจที่สูงขึ้น</p>
+          <LockedNotice capability="options.signal.breakdown" source="analysis.signal-breakdown" />
+        </div>
+      )}
+    />
+  );
+}
+
+/** Everything that weakens the result, each as one short sentence. */
+function signalWarnings(summary: OptionsSignalSummaryDto, breakdown: OptionsSignalBreakdownDto | null) {
+  const warnings: Array<{ id: string; text: string }> = [];
+  if (summary.staleMix) warnings.push({ id: 'stale-mix', text: STALE_MIX_BADGE.label });
+  if (summary.historyDegraded) warnings.push({ id: 'history-degraded', text: HISTORY_DEGRADED_NOTICE.label });
+  if (summary.liquidityGrade && summary.liquidityGrade !== 'good') {
+    warnings.push({ id: 'liquidity-badge', text: LIQUIDITY_BADGE[summary.liquidityGrade].label });
+  }
+  const iv = breakdown?.diagnostics.iv;
+  if (iv?.state === 'DELAYED') warnings.push({ id: 'iv-state', text: 'ค่าออปชันเป็นข้อมูลล่าช้า' });
+  if (iv?.state === 'STALE') warnings.push({ id: 'iv-state', text: 'ค่าออปชันเป็นข้อมูลเก่ากว่าปกติ' });
+  return warnings;
+}
+
+function Reasons({ breakdown, summary, open, onOpenChange }: {
+  breakdown: OptionsSignalBreakdownDto;
+  summary: OptionsSignalSummaryDto;
+  open: boolean;
+  onOpenChange(next: boolean): void;
+}) {
+  const iv = breakdown.diagnostics.iv;
+  const presentation = summary.signalType ? OPTIONS_SIGNAL_PRESENTATION[summary.signalType] : null;
+  const highlights = breakdown.reasoning
     .filter((reason) => reason.polarity === 'positive' || reason.polarity === 'caution')
     .slice(0, 4);
 
   return (
-    <section
-      aria-label="Options Signal Engine"
-      data-signal={summary.signalType}
-      data-status={status}
-      className="rounded-[var(--radius-panel)] border p-5"
-      style={{
-        borderColor: `var(${statusTone.line})`,
-        background: `var(${statusTone.soft})`,
-      }}
-    >
-      <Header timeframe={summary.timeframe} />
-
-      {/*
-        THE TWO NUMBERS THAT USED TO SIT HERE ARE IN THE DIALOG.
-
-        The card printed `คะแนนทิศทาง 63 / 100` and `Confidence 60 / 100` at
-        18px, side by side, as the largest thing on it — and a great deal of care
-        had gone into making that pair legible: labelling both, centring each
-        value under its own word, and putting a hairline between the columns so
-        `63` could not be read as Confidence's.
-
-        All of that was solving a problem the numbers themselves created. A score
-        out of 100 invites the reader to compare two stocks by their scores, which
-        is precisely what a signal engine cannot support: 63 and 66 are not three
-        points apart in any sense the reader means. So the card now says which of
-        the seven readings this is, in the identifier and in Thai, and both scores
-        — with the full breakdown, the formula and every deduction — are one tap
-        away in the dialog, where a number can be read next to what produced it.
-
-        Nothing was deleted: `options-signal-score-modal` and
-        `options-signal-confidence-formula` render the same fields they always
-        did, from the same payload.
-      */}
-      <p className="mt-3 flex flex-wrap items-baseline gap-x-2 gap-y-1 break-words font-mono text-base font-bold text-[var(--text)] sm:text-lg">
-        <span>{presentation.title}</span>
-        <span aria-hidden="true" className="font-sans text-sm font-normal text-[var(--text-muted)]">·</span>
-        <StatusLabel
-          level={status}
-          label={presentation.thai}
-          className="font-sans text-sm"
-          data-testid="options-signal-state-headline"
-        />
-      </p>
-      <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">{presentation.headline}</p>
-
-      <SignalBadges summary={summary} />
-
-      {breakdown ? (
-        <EliteBody breakdown={breakdown} summary={summary} highlights={highlights} open={open} onOpenChange={onOpenChange} />
-      ) : (
-        <div className="mt-4 space-y-2" data-testid="options-signal-breakdown-locked">
-          <p className="text-xs leading-5 text-slate-400">
-            คะแนนรายปัจจัย เหตุผล Risk:Reward และ Trade Setup อยู่ในแพ็กเกจที่สูงขึ้น
-          </p>
-          <LockedNotice capability="options.signal.breakdown" source="analysis.signal-breakdown" />
-        </div>
-      )}
-
-      <p className="mt-3 text-xs leading-5 text-slate-400">{DISCLAIMER}</p>
-    </section>
-  );
-}
-
-function EliteBody({ breakdown, summary, highlights, open, onOpenChange }: {
-  breakdown: OptionsSignalBreakdownDto;
-  summary: OptionsSignalSummaryDto;
-  highlights: OptionsSignalBreakdownDto['reasoning'];
-  open: boolean;
-  onOpenChange(next: boolean): void;
-}) {
-  const diagnostics = breakdown.diagnostics;
-  const iv = diagnostics.iv;
-  const event = diagnostics.event;
-  const presentationTitle = summary.signalType
-    ? OPTIONS_SIGNAL_PRESENTATION[summary.signalType].title
-    : 'Options Signal';
-
-  return (
     <>
-      {/*
-        THE FACTOR SCORES ARE NOT ON THE CARD.
-
-        `Macro +12/20 · Trend +18/25 · Momentum +14/20 · Options Sentiment
-        +8/15 · Risk/Reward +12/20` used to sit here, directly under the state
-        line. It was the same mistake as the two headline scores one change
-        earlier, spread over five rows: a reader cannot do anything with +12 out
-        of 20 except compare it to another +12 out of 20, and the comparison is
-        not one the engine supports — the weights differ per factor and the sum
-        is signed, so the five numbers do not add up to anything a reader can
-        see either.
-
-        The dialog has carried the full table all along, with each factor's
-        label, its helper sentence explaining what it measures, its points and
-        its data state. Nothing was moved and nothing was added: this deletes a
-        second, abbreviated copy that stood where the card is supposed to say
-        one thing.
-      */}
-      <dl className="mt-4 space-y-1.5 border-t border-white/10 pt-3 text-sm">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-1">
-          <dt className="flex items-center gap-1.5 text-slate-300">
-            {ivBasisLabel(iv.basis, null, iv.dte)}
-            <InfoHint term="ivRank" />
-          </dt>
-          <dd className="flex items-center gap-2 font-mono text-white">
-            {iv.level === null ? '—' : (
-              <>
-                <span>{iv.basis === 'iv-rank' ? iv.ivRank : `${(iv.ratio ?? 0).toFixed(2)}×`}</span>
-                <span className="font-sans text-xs text-slate-300">{IV_LEVEL_LABEL[iv.level]}</span>
-              </>
-            )}
-            <DataStatusBadge status={displayStatusOf(iv.state)} />
-          </dd>
-        </div>
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-6 gap-y-1">
-          <dt className="flex items-center gap-1.5 text-slate-300">
-            Earnings
-            <InfoHint term="daysToEarnings" />
-          </dt>
-          <dd className="flex items-center gap-2 font-mono text-white">
-            <span>{event.daysToEarnings === null ? '—' : `อีก ${event.daysToEarnings} วัน`}</span>
-            <DataStatusBadge status={displayStatusOf(event.state)} />
-          </dd>
-        </div>
-      </dl>
-
-      <div className="mt-4">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">เหตุผล</h3>
-        <ul className="mt-2 space-y-1.5 text-sm leading-6 text-slate-300">
+      <details className={`${styles.disclosure} mt-3`} data-testid="options-signal-more">
+        <summary>ดูเหตุผลและ Setup <ChevronDown aria-hidden="true" size={18} /></summary>
+        {presentation ? <p className="text-[15px] leading-7 text-[var(--a-ink-2)]">{presentation.headline}</p> : null}
+        <ul className="mt-3 space-y-1.5 text-[15px] leading-7 text-[var(--a-ink-2)]">
           {highlights.map((reason) => (
             <li key={reason.id} className="flex gap-2">
-              <span aria-hidden="true">{reason.polarity === 'caution' ? '⚠' : '•'}</span>
+              <span aria-hidden="true" className={reason.polarity === 'caution' ? 'text-[var(--a-warn)]' : ''}>{reason.polarity === 'caution' ? '!' : '•'}</span>
               <span>{reason.text}</span>
             </li>
           ))}
         </ul>
-      </div>
-
-      <SetupBlock setup={breakdown.suggestedOptionsSetup} />
-
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => onOpenChange(true)}
-        className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-3 text-sm font-semibold text-white hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4FF00] sm:w-auto"
-      >
-        <Info aria-hidden="true" size={17} />
-        ดูรายละเอียดการคำนวณ
-      </button>
+        <dl className={`${styles.facts} mt-4`}>
+          <div>
+            <dt>{ivBasisLabel(iv.basis, null, iv.dte)}</dt>
+            <dd>{iv.basis === 'iv-rank' ? iv.ivRank ?? '–' : iv.basis === 'iv-percentile' ? iv.ivPercentile ?? '–' : iv.ratio === null ? '–' : `${iv.ratio.toFixed(2)}×`}</dd>
+          </div>
+          <div>
+            <dt>ความคล่อง</dt>
+            <dd>{summary.liquidityGrade ? LIQUIDITY_BADGE[summary.liquidityGrade].label : '–'}</dd>
+          </div>
+          <div>
+            <dt>ข้อมูล ณ</dt>
+            <dd>{summary.asOf ? formatBangkokDateTime(summary.asOf) : '–'}</dd>
+          </div>
+        </dl>
+        <SetupBlock setup={breakdown.suggestedOptionsSetup} />
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => onOpenChange(true)}
+          className={`${styles.quiet} mt-4`}
+        >
+          ดูรายละเอียดการคำนวณ
+        </button>
+      </details>
 
       <ResponsiveDialog
         isOpen={open}
         onClose={() => onOpenChange(false)}
-        title={`รายละเอียดการคำนวณ · ${presentationTitle}`}
+        title={`รายละเอียดการคำนวณ · ${presentation?.title ?? 'Options Signal'}`}
       >
         <DetailBody breakdown={breakdown} summary={summary} />
       </ResponsiveDialog>
@@ -365,81 +356,22 @@ function EliteBody({ breakdown, summary, highlights, open, onOpenChange }: {
   );
 }
 
-/**
- * The two things a reader must see before acting, on the card itself.
- *
- * The liquidity grade because the setup warnings already tell them to check it
- * and the engine now actually measures it; STALE-MIX because a signal whose
- * sources are hours apart is not the single-moment reading the layout implies,
- * and the published `asOf` beside it is the OLDEST of them, in CE years like
- * every other year on this card.
- */
-function SignalBadges({ summary }: { summary: OptionsSignalSummaryDto }) {
-  const liquidity = summary.liquidityGrade ? LIQUIDITY_BADGE[summary.liquidityGrade] : null;
-  if (!liquidity && !summary.staleMix && !summary.asOf && !summary.historyDegraded) return null;
-  return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
-      {liquidity && (
-        <span
-          data-testid="options-signal-liquidity-badge"
-          className={`inline-flex items-center rounded-full border px-2 py-1 font-semibold ${liquidity.tone}`}
-        >
-          {liquidity.label}
-        </span>
-      )}
-      {summary.staleMix && (
-        <span
-          data-testid="options-signal-stale-mix"
-          title={STALE_MIX_BADGE.helper}
-          className={`inline-flex items-center rounded-full border px-2 py-1 font-mono font-semibold ${STALE_MIX_BADGE.tone}`}
-        >
-          {STALE_MIX_BADGE.label}
-        </span>
-      )}
-      {summary.historyDegraded && (
-        <span
-          data-testid="options-signal-history-degraded"
-          title={HISTORY_DEGRADED_NOTICE.helper}
-          className={`inline-flex items-center rounded-full border px-2 py-1 font-semibold ${HISTORY_DEGRADED_NOTICE.tone}`}
-        >
-          {HISTORY_DEGRADED_NOTICE.label}
-        </span>
-      )}
-      {summary.asOf && (
-        <span className="text-slate-400">ข้อมูล ณ {formatBangkokDateTimeCE(summary.asOf)}</span>
-      )}
-    </div>
-  );
-}
-
-function Header({ timeframe }: { timeframe: string }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-bold text-white">Options Signal Engine</h2>
-      <span className="rounded-full border border-slate-700 px-2 py-1 font-mono text-[11px] text-slate-300">{timeframe}</span>
-    </div>
-  );
-}
-
 function SetupBlock({ setup }: { setup: OptionsSignalBreakdownDto['suggestedOptionsSetup'] }) {
   return (
-    <div className="mt-4 rounded-xl border border-white/10 bg-black/20 p-3">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-400">Setup เพื่อการเรียนรู้</h3>
+    <div className="mt-4 border-t border-[var(--a-line)] pt-4">
+      <h3 className="text-[15px] font-semibold">Setup เพื่อการเรียนรู้</h3>
       {setup.status === 'suggested' ? (
         <>
-          <p className="mt-1 font-mono text-sm text-white">
-            {setup.dteMin}–{setup.dteMax} DTE · Delta {setup.deltaMin.toFixed(2)}–{setup.deltaMax.toFixed(2)} ·{' '}
-            {setup.direction === 'call' ? 'ฝั่ง Call' : 'ฝั่ง Put'}
+          <p className="mt-1 text-[15px] leading-7">
+            {setup.direction === 'call' ? 'ฝั่ง Call' : 'ฝั่ง Put'} · เหลือ {setup.dteMin}–{setup.dteMax} วัน · Delta {setup.deltaMin.toFixed(2)}–{setup.deltaMax.toFixed(2)}
           </p>
-          <p className="mt-1 text-sm leading-6 text-slate-300">{setup.rationale}</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--a-ink-2)]">{setup.rationale}</p>
         </>
       ) : (
-        <p className="mt-1 text-sm leading-6 text-slate-300">ยังไม่แนะนำรูปแบบสัญญา · {setup.reason}</p>
+        <p className="mt-1 text-sm leading-6 text-[var(--a-ink-2)]">ยังไม่แนะนำรูปแบบสัญญา · {setup.reason}</p>
       )}
-      <ul className="mt-2 space-y-1 text-xs leading-5 text-slate-400">
-        {setup.warnings.map((warning) => (
-          <li key={warning} className="flex gap-2"><span aria-hidden="true">•</span><span>{warning}</span></li>
-        ))}
+      <ul className={`${styles.small} mt-2 list-disc space-y-1 pl-5`}>
+        {setup.warnings.map((warning) => <li key={warning}>{warning}</li>)}
       </ul>
     </div>
   );
@@ -452,7 +384,6 @@ function SourceStates({ breakdown }: { breakdown: OptionsSignalBreakdownDto }) {
       {FACTOR_ORDER.map((id) => (
         <li key={id} className="flex flex-wrap items-center gap-2">
           <span className="text-slate-300">{FACTOR_COPY[id].label}</span>
-          <DataStatusBadge status={displayStatusOf(factors[id].state)} />
           <span>{factors[id].reason ?? DATA_STATE_LABEL[factors[id].state]}</span>
         </li>
       ))}
@@ -485,7 +416,7 @@ function DetailBody({ breakdown, summary }: {
   });
 
   return (
-    <div className="space-y-6 text-sm text-slate-300">
+    <div className={`space-y-6 text-sm text-slate-300 ${styles.readable}`}>
       <section>
         <h3 className="font-semibold text-white">1. คะแนนทิศทางมาจากอะไร</h3>
         <p className="mt-2 leading-6">
@@ -526,8 +457,8 @@ function DetailBody({ breakdown, summary }: {
                   </p>
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
-                  <DataStatusBadge status={displayStatusOf(factor.state)} />
-                  {factor.asOf && <span>{formatBangkokDateTimeCE(factor.asOf)}</span>}
+                  <span>{DATA_STATE_LABEL[factor.state]}</span>
+                  {factor.asOf && <span>{formatBangkokDateTime(factor.asOf)}</span>}
                 </div>
               </div>
             );
@@ -622,7 +553,7 @@ function DetailBody({ breakdown, summary }: {
           (ON = ยังไม่เลือกทาง จึงหั่นความเชื่อมั่นลงครึ่งหนึ่ง) และ RVOL เป็นตัวคูณยืนยัน ทั้งสองอย่างไม่สร้างทิศทางเอง
         </p>
         <dl className="mt-2 divide-y divide-slate-800 rounded-xl border border-slate-800 px-3">
-          <Detail label="สถานะ Squeeze" value={squeeze.state ?? '—'} term="ttmSqueeze" />
+          <Detail label="สถานะ Squeeze" value={squeeze.state ?? '–'} term="ttmSqueeze" />
           <Detail label="Squeeze Momentum" value={numberText(squeeze.momentum)} />
           {/*
             * The measurement and the scale it was put on, as two rows.
@@ -636,10 +567,10 @@ function DetailBody({ breakdown, summary }: {
           <Detail
             label={`หลัง normalize (เพดาน ${squeeze.breakdown.saturation} ATR)`}
             value={squeeze.normalizedMomentum === null
-              ? '—'
+              ? '–'
               : `${squeeze.normalizedMomentum.toFixed(3)}${squeeze.normalizedMomentumCapped ? ' (capped)' : ''}`}
           />
-          <Detail label="RVOL 20 วัน" value={squeeze.relativeVolume === null ? '—' : `${squeeze.relativeVolume.toFixed(2)}×`} term="relativeVolume" />
+          <Detail label="RVOL 20 วัน" value={squeeze.relativeVolume === null ? '–' : `${squeeze.relativeVolume.toFixed(2)}×`} term="relativeVolume" />
           <Detail label="ระดับการยืนยันจาก RVOL" value={squeeze.confirmation === null ? 'ไม่มีข้อมูล' : `${Math.round(squeeze.confirmation * 100)}%`} />
         </dl>
         <p className="mt-2 text-xs leading-5 text-slate-500">
@@ -702,7 +633,7 @@ function DetailBody({ breakdown, summary }: {
           <Detail
             label="Expected Move (ATM straddle)"
             value={riskReward.expectedMove === null
-              ? '—'
+              ? '–'
               : `${numberText(riskReward.expectedMove)} · ${riskReward.expectedMoveDte === null ? 'ไม่ทราบอายุสัญญา' : `เหลือ ${riskReward.expectedMoveDte} วัน`}`}
           />
           <Detail label="R:R ฝั่ง Call" value={numberText(riskReward.callRewardRisk)} />
@@ -717,7 +648,7 @@ function DetailBody({ breakdown, summary }: {
           />
           <Detail
             label="คุณภาพ setup ของฝั่งที่ดีที่สุด"
-            value={riskReward.setupQuality === null ? '—' : `${Math.round(riskReward.setupQuality * 100)}%`}
+            value={riskReward.setupQuality === null ? '–' : `${Math.round(riskReward.setupQuality * 100)}%`}
           />
         </dl>
         {riskReward.expectedMoveHorizonWarning && (
@@ -763,12 +694,12 @@ function DetailBody({ breakdown, summary }: {
             label="IV Percentile (เทียบตัวเอง)"
             value={ivPercentileText(iv.ivPercentile, iv.percentilePending, iv.percentileStoreUnavailable)}
           />
-          <Detail label="IV ปัจจุบัน (ATM)" value={iv.impliedVolatility === null ? '—' : `${(iv.impliedVolatility * 100).toFixed(1)}%`} />
+          <Detail label="IV ปัจจุบัน (ATM)" value={iv.impliedVolatility === null ? '–' : `${(iv.impliedVolatility * 100).toFixed(1)}%`} />
           <Detail
             label={iv.realizedWindowDays === null ? 'ความผันผวนจริง' : `ความผันผวนจริง ${iv.realizedWindowDays} วัน`}
-            value={iv.realizedVolatility === null ? '—' : `${(iv.realizedVolatility * 100).toFixed(1)}%`}
+            value={iv.realizedVolatility === null ? '–' : `${(iv.realizedVolatility * 100).toFixed(1)}%`}
           />
-          <Detail label="อายุสัญญาที่ใช้เทียบ (DTE)" value={iv.dte === null ? '—' : `${iv.dte} วัน`} />
+          <Detail label="อายุสัญญาที่ใช้เทียบ (DTE)" value={iv.dte === null ? '–' : `${iv.dte} วัน`} />
           <Detail label="IV ÷ ความผันผวนจริง" value={numberText(iv.ratio)} />
           <Detail
             label="ระดับความแพง"
@@ -777,7 +708,7 @@ function DetailBody({ breakdown, summary }: {
               : iv.level === null ? 'ไม่พร้อมใช้งาน' : IV_LEVEL_LABEL[iv.level]}
           />
           <Detail label="สถานะข้อมูล IV" value={DATA_STATE_LABEL[iv.state]} />
-          <Detail label="ดึงข้อมูลเมื่อ" value={iv.fetchedAt ? formatBangkokDateTimeCE(iv.fetchedAt) : '—'} />
+          <Detail label="ดึงข้อมูลเมื่อ" value={iv.fetchedAt ? formatBangkokDateTime(iv.fetchedAt) : '–'} />
           <Detail label="Put/Call (Open Interest)" value={diagnostics.factors.sentiment.detail} term="putCallRatio" />
         </dl>
         {/*
@@ -811,11 +742,11 @@ function DetailBody({ breakdown, summary }: {
             label="ระดับสภาพคล่อง"
             value={liquidity.grade === null ? 'ไม่พร้อมใช้งาน' : LIQUIDITY_BADGE[liquidity.grade].label}
           />
-          <Detail label="คะแนนรวม" value={liquidity.score === null ? '—' : `${liquidity.score} / 100`} />
+          <Detail label="คะแนนรวม" value={liquidity.score === null ? '–' : `${liquidity.score} / 100`} />
           <Detail
             label="ตลาดเปิดตอนเก็บข้อมูล"
             value={liquidity.marketOpenAtCapture === null
-              ? '—'
+              ? '–'
               : liquidity.marketOpenAtCapture ? 'เปิด' : 'ปิด'}
           />
           {/*
@@ -837,9 +768,9 @@ function DetailBody({ breakdown, summary }: {
           <Detail label="Volume (ค่ากลาง)" value={numberText(liquidity.medianVolume)} />
           <Detail
             label="ส่วนต่าง Bid/Ask (ค่ากลาง)"
-            value={liquidity.medianSpreadPercent === null ? '—' : `${liquidity.medianSpreadPercent.toFixed(2)}% ของราคากลาง`}
+            value={liquidity.medianSpreadPercent === null ? '–' : `${liquidity.medianSpreadPercent.toFixed(2)}% ของราคากลาง`}
           />
-          <Detail label="สัญญาที่ใช้ประเมิน" value={liquidity.contractsExamined === null ? '—' : `${liquidity.contractsExamined} สัญญา`} />
+          <Detail label="สัญญาที่ใช้ประเมิน" value={liquidity.contractsExamined === null ? '–' : `${liquidity.contractsExamined} สัญญา`} />
           <Detail label="สถานะข้อมูล" value={DATA_STATE_LABEL[liquidity.state]} />
         </dl>
         <p className="mt-2 text-xs leading-5 text-slate-500">
@@ -867,11 +798,11 @@ function DetailBody({ breakdown, summary }: {
       <section>
         <h3 className="font-semibold text-white">6. ความเสี่ยงจากเหตุการณ์ (Earnings)</h3>
         <dl className="mt-2 divide-y divide-slate-800 rounded-xl border border-slate-800 px-3">
-          <Detail label="วันประกาศงบ" value={event.reportDate ?? 'ไม่พร้อมใช้งาน'} />
-          <Detail label="เหลืออีก" value={event.daysToEarnings === null ? '—' : `${event.daysToEarnings} วัน`} />
-          <Detail label="ช่วงเวลา" value={event.timeOfDay ?? '—'} />
+          <Detail label="วันประกาศงบ" value={event.reportDate ? formatThaiDateOnly(event.reportDate) : 'ไม่พร้อมใช้งาน'} />
+          <Detail label="เหลืออีก" value={event.daysToEarnings === null ? '–' : `${event.daysToEarnings} วัน`} />
+          <Detail label="ช่วงเวลา" value={event.timeOfDay ?? '–'} />
           <Detail label="สถานะข้อมูล" value={DATA_STATE_LABEL[event.state]} />
-          <Detail label="ดึงข้อมูลเมื่อ" value={event.fetchedAt ? formatBangkokDateTimeCE(event.fetchedAt) : '—'} />
+          <Detail label="ดึงข้อมูลเมื่อ" value={event.fetchedAt ? formatBangkokDateTime(event.fetchedAt) : '–'} />
         </dl>
         {event.reason && <p className="mt-2 text-xs leading-5 text-amber-300">{event.reason}</p>}
       </section>
@@ -912,7 +843,7 @@ function DetailBody({ breakdown, summary }: {
           */}
         {diagnostics.completeness.inputs.some((entry) => !entry.counted) && (
           <details className="mt-2 rounded-xl border border-slate-800 p-3 text-xs leading-5">
-            <summary className="cursor-pointer text-amber-300" data-testid="options-signal-completeness-missing">
+            <summary className="flex min-h-11 cursor-pointer items-center text-amber-300" data-testid="options-signal-completeness-missing">
               ยังไม่ครบ {diagnostics.completeness.inputs.filter((entry) => !entry.counted).length} อย่าง — กดดูว่าอะไรบ้าง
             </summary>
             {diagnostics.completeness.missing.length > 0 && (
@@ -1036,7 +967,7 @@ function DetailBody({ breakdown, summary }: {
         <h3 className="font-semibold text-white">9. เวลาของข้อมูลแต่ละแหล่ง</h3>
         <p className="mt-2 text-xs leading-5 text-slate-500">
           แหล่งข้อมูลปิดคนละเวลากัน สัญญาณจึงยึด<b className="text-slate-300">เวลาที่เก่าที่สุด</b>เป็นเวลาของตัวเอง
-          เพราะสัญญาณจะใหม่กว่าข้อมูลที่เก่าที่สุดของมันไม่ได้ ทุกปีในหน้านี้เป็น ค.ศ. ทั้งหมด
+          เพราะสัญญาณจะใหม่กว่าข้อมูลที่เก่าที่สุดของมันไม่ได้
         </p>
         {/*
           * TWO columns, because the two were one field and the field meant
@@ -1048,21 +979,21 @@ function DetailBody({ breakdown, summary }: {
         <p className="mt-2 text-xs leading-5 text-slate-500">
           <b className="text-slate-300">เวลาของข้อมูล</b> คือข้อมูลนั้นเป็นภาพของเซสชันไหน ส่วน <b className="text-slate-300">เวลาที่ดึง</b> คือตอนที่ระบบไปขอมา
           ทั้งคู่ไม่ใช่อย่างเดียวกัน — chain ที่ดึงคืนวันเสาร์ก็ยังเป็น chain ของวันศุกร์อยู่ดี
-          STALE-MIX จึงตัดสินจาก<b className="text-slate-300">เวลาของข้อมูล</b>เท่านั้น และนับเป็นจำนวนเซสชันเทรด ไม่ใช่ชั่วโมงตามนาฬิกา
+          ระบบจึงดูว่าข้อมูลมาจากคนละวันหรือไม่จาก<b className="text-slate-300">เวลาของข้อมูล</b>เท่านั้น และนับเป็นจำนวนเซสชันเทรด ไม่ใช่ชั่วโมงตามนาฬิกา
         </p>
         <dl className="mt-2 divide-y divide-slate-800 rounded-xl border border-slate-800 px-3">
-          <Detail label="เวลาของสัญญาณ (เก่าที่สุด)" value={formatBangkokDateTimeCE(provenance.asOf)} />
-          <Detail label="แหล่งที่ใหม่ที่สุด" value={formatBangkokDateTimeCE(provenance.newestAsOf)} />
+          <Detail label="เวลาของสัญญาณ (เก่าที่สุด)" value={formatBangkokDateTime(provenance.asOf)} />
+          <Detail label="แหล่งที่ใหม่ที่สุด" value={formatBangkokDateTime(provenance.newestAsOf)} />
           <Detail
             label="ห่างกัน (ใช้ตัดสิน)"
-            value={provenance.spreadSessions === null ? '—' : `${provenance.spreadSessions} เซสชันเทรด`}
+            value={provenance.spreadSessions === null ? '–' : `${provenance.spreadSessions} เซสชันเทรด`}
           />
           <Detail
             label="ห่างกันตามนาฬิกา (ไม่ใช้ตัดสิน)"
-            value={provenance.spreadHours === null ? '—' : `${provenance.spreadHours} ชั่วโมง`}
+            value={provenance.spreadHours === null ? '–' : `${provenance.spreadHours} ชั่วโมง`}
           />
           <Detail
-            label="STALE-MIX"
+            label="ข้อมูลมาจากคนละวันกันไหม"
             value={provenance.staleMix ? 'ใช่ · ข้อมูลมาจากคนละเซสชันเทรดกัน' : 'ไม่ · ข้อมูลทุกแหล่งเป็นเซสชันเดียวกัน'}
           />
         </dl>
@@ -1078,9 +1009,9 @@ function DetailBody({ breakdown, summary }: {
             <div key={source.id} className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-slate-300">{source.id}</span>
               <span className="flex gap-4 font-mono">
-                <span className="w-40 text-right text-slate-300">{formatBangkokDateTimeCE(source.asOf)}</span>
+                <span className="w-40 text-right text-slate-300">{formatBangkokDateTime(source.asOf)}</span>
                 <span className="w-40 text-right text-slate-500">
-                  {source.fetchedAt ? formatBangkokDateTimeCE(source.fetchedAt) : '—'}
+                  {source.fetchedAt ? formatBangkokDateTime(source.fetchedAt) : '–'}
                 </span>
               </span>
             </div>
@@ -1102,12 +1033,11 @@ function DetailBody({ breakdown, summary }: {
 
       <div className="rounded-xl border border-slate-800 p-3 text-xs leading-5 text-slate-400">
         <p>Timeframe: {summary.timeframe} · แท่งที่ปิดแล้ว: {summary.finalizedCandles}</p>
-        <p>แท่งล่าสุดที่ใช้: {summary.latestCandleAt ?? 'ไม่พร้อมใช้งาน'} (ค.ศ.)</p>
-        <p>ข้อมูล ณ: {formatBangkokDateTimeCE(summary.asOf)}</p>
-        <p>คำนวณเมื่อ: {formatBangkokDateTimeCE(summary.calculatedAt)}</p>
+        <p>แท่งล่าสุดที่ใช้: {summary.latestCandleAt ? formatThaiDateOnly(summary.latestCandleAt) : 'ไม่พร้อมใช้งาน'}</p>
+        <p>ข้อมูล ณ: {formatBangkokDateTime(summary.asOf)}</p>
+        <p>คำนวณเมื่อ: {formatBangkokDateTime(summary.calculatedAt)}</p>
         <p>เวอร์ชันการคำนวณ: {summary.configVersion}</p>
       </div>
-      <p className="text-xs leading-5 text-slate-500">{DISCLAIMER}</p>
     </div>
   );
 }
@@ -1140,7 +1070,7 @@ function Metric({ label, value }: { label: string; value: string }) {
 
 function numberText(value: number | null): string {
   return value === null || !Number.isFinite(value)
-    ? '—'
+    ? '–'
     : value.toLocaleString('en-US', { maximumFractionDigits: 4 });
 }
 

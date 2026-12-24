@@ -171,6 +171,22 @@ async function storyOnHome(page, index) {
   await page.waitForTimeout(500);
   return story;
 }
+/** One expiry with a few strikes, in the shape the options API answers. */
+async function stubOptions(page) {
+  const expiration = new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10);
+  const head = { underlyingSymbol: 'AAPL', expirations: [expiration], provider: 'qa', asOf: now, timestampKind: 'receipt', status: 'delayed', delayedMinutes: 15, warnings: [] };
+  const contract = (type) => (strike) => ({
+    contractSymbol: `AAPL${expiration.slice(2).replaceAll('-', '')}${type === 'call' ? 'C' : 'P'}${String(strike * 1000).padStart(8, '0')}`,
+    underlyingSymbol: 'AAPL', type, expiration, strike, bid: 4.9, ask: 5.1, last: 5, mark: null, volume: 10, openInterest: strike * 10,
+    inTheMoney: null, multiplier: 100, currency: 'USD', provider: 'qa', marketDataProvider: null, marketDataFeed: null, asOf: now, oiAsOf: null,
+    timestampKind: 'receipt', status: 'delayed', delayedMinutes: 15, impliedVolatility: 0.3, delta: 0.5, gamma: 0.02, theta: -0.04, vega: null, rho: null, valuationSource: null,
+  });
+  const strikes = [180, 190, 200, 210, 220];
+  await page.route('**/api/**/options/expirations**', (route) => route.fulfill({ json: { data: head } }));
+  await page.route('**/api/**/options/chain**', (route) => route.fulfill({
+    json: { data: { ...head, spot: 200, expiration, completeness: 0.9, calls: strikes.map(contract('call')), puts: strikes.map(contract('put')) } },
+  }));
+}
 /** The fresh start every walk needs: Home with nothing of the app beneath it. */
 const home = async ({ open, at }) => { await open('/'); await at('/'); };
 
@@ -326,6 +342,44 @@ const WALKS = [
     });
     await stockLink(page).click(); await at('/stock/AAPL'); await arrow(); await at('/watchlist');
     if (await page.evaluate(() => window.moves)) throw new Error('something moved');
+  }],
+  ['16. หุ้น -> บทวิเคราะห์ -> ออปชันเชน -> กลับทีละชั้น รีเฟรชแล้วยังอยู่', {}, async (session) => {
+    const { page, tab, at, back } = session;
+    await stubOptions(page);
+    await home(session); await tab('/watchlist'); await at('/watchlist');
+    await stockLink(page).click(); await at('/stock/AAPL');
+    await page.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).first().click();
+    const opener = page.getByTestId('open-options-chain');
+    const chain = page.getByTestId('options-chain-panel');
+    // The card is drawn again when its signal answers.
+    await opener.waitFor(); await page.waitForTimeout(1500);
+    await opener.scrollIntoViewIfNeeded(); await page.waitForTimeout(300);
+    const before = await scrollY(page);
+    await opener.click(); await chain.waitFor(); await page.waitForTimeout(300);
+    if (await scrollY(page) !== 0) throw new Error('options page did not open at its top');
+    await back(); await chain.waitFor({ state: 'detached' }); await at('/stock/AAPL');
+    const after = await scrollY(page);
+    if (Math.abs(after - before) > 40) throw new Error(`scroll ${before} -> ${after}`);
+    await opener.click(); await chain.waitFor(); await page.waitForTimeout(300);
+    await page.reload(); await chain.waitFor(); await page.waitForTimeout(800);
+    await page.getByLabel('กลับไปบทวิเคราะห์').click(); await opener.waitFor(); await at('/stock/AAPL');
+    await back(); await at('/watchlist');
+    return `scroll ${before} -> ${after}`;
+  }],
+  ['17. ออปชันเชน -> จำลองกำไร–ขาดทุน -> กลับ = ออปชันเชน', {}, async (session) => {
+    const { page, at, open, back } = session;
+    await stubOptions(page);
+    await open('/stock/AAPL');
+    await page.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).first().click();
+    await page.getByTestId('open-options-chain').click();
+    const chain = page.getByTestId('options-chain-panel');
+    await chain.waitFor();
+    if (process.env.QA_SHOTS) { await page.waitForTimeout(1500); await page.screenshot({ path: `${process.env.QA_SHOTS}/17-chain.png` }); }
+    const row = page.getByTestId('options-strike-row').first();
+    if (!await row.waitFor().then(() => true, () => false)) throw new Error('no strikes on screen');
+    await row.locator('button').first().click();
+    await page.getByRole('button', { name: /ลองจำลองกำไร/ }).click(); await at('/tools/monte-carlo');
+    await back(); await at('/stock/AAPL'); await chain.waitFor();
   }],
 ];
 

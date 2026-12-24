@@ -278,7 +278,7 @@ describe('OptionsSignalSection gated DTO rendering', () => {
     expect(section?.getAttribute('data-signal')).toBe('CALL_WATCH');
     // The READING, which is what a Pro reader gets. The confidence score behind
     // it is Elite's, and it is no longer printed on anybody's card.
-    expect(container.textContent).toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.thai);
+    expect(container.textContent).toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.short);
     expect(container.querySelector('[data-testid="options-signal-breakdown-locked"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="locked-options.signal.breakdown"]')).not.toBeNull();
     expect(container.textContent).not.toContain('Macro');
@@ -534,7 +534,7 @@ describe('OptionsSignalSection gated DTO rendering', () => {
     const card = container.querySelector('section[aria-label="Options Signal Engine"]')!;
     expect(card.getAttribute('data-status')).toBe(OPTIONS_SIGNAL_STATUS.CALL_WATCH);
     expect(container.querySelector('[data-testid="options-signal-state-headline"]')?.textContent)
-      .toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.thai);
+      .toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.short);
 
     // Neither score, and neither of the words that introduced them.
     const text = card.textContent ?? '';
@@ -698,17 +698,24 @@ describe('OptionsSignalSection gated DTO rendering', () => {
      * who cannot open the breakdown that would explain a number.
      */
     expect(container.querySelector('[data-testid="options-signal-state-headline"]')?.textContent)
-      .toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.thai);
+      .toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.short);
     expect(container.querySelector('[data-testid="options-signal-breakdown-locked"]')).not.toBeNull();
   });
 
-  it('carries the liquidity badge on the card', async () => {
+  it('states the liquidity, and warns about it only when it is not good', async () => {
     await renderFor('pro');
-    expect(container.querySelector('[data-testid="options-signal-liquidity-badge"]')?.textContent)
-      .toBe('สภาพคล่องดี');
+    expect(container.querySelector('[data-testid="options-signal-provenance"]')?.textContent).toContain('สภาพคล่องดี');
+    expect(container.querySelector('[data-testid="options-signal-liquidity-badge"]')).toBeNull();
+
+    mocks.requestOptionsSignal.mockResolvedValue({
+      status: 'ready',
+      signal: { summary: { ...summary, liquidityGrade: 'thin' }, breakdown: null },
+    });
+    await renderFor('pro', 'NVDA');
+    expect(container.querySelector('[data-testid="options-signal-liquidity-badge"]')?.textContent).toBe('สภาพคล่องต้องระวัง');
   });
 
-  it('raises STALE-MIX only when the payload says the sources diverged', async () => {
+  it('says the sources come from different days only when the payload says the sources diverged', async () => {
     await renderFor('pro');
     expect(container.querySelector('[data-testid="options-signal-stale-mix"]')).toBeNull();
 
@@ -717,10 +724,11 @@ describe('OptionsSignalSection gated DTO rendering', () => {
       signal: { summary: { ...summary, staleMix: true }, breakdown: null },
     });
     await renderFor('pro', 'NVDA');
-    expect(container.querySelector('[data-testid="options-signal-stale-mix"]')?.textContent).toBe('STALE-MIX');
+    expect(container.querySelector('[data-testid="options-signal-stale-mix"]')?.textContent).toBe('ข้อมูลแต่ละส่วนมาจากคนละวัน จึงนับเวลาตามส่วนที่เก่าที่สุด');
+    expect(container.textContent).not.toContain('STALE-MIX');
   });
 
-  it('prints every year in CE, never in the Buddhist era', async () => {
+  it('prints every date in one Thai form, with the พ.ศ. year and no ISO date', async () => {
     mocks.requestOptionsSignal.mockResolvedValue({ status: 'ready', signal: eliteSignal });
     await renderFor('elite');
     const trigger = [...container.querySelectorAll('button')]
@@ -728,10 +736,9 @@ describe('OptionsSignalSection gated DTO rendering', () => {
     await act(async () => trigger?.dispatchEvent(new MouseEvent('click', { bubbles: true })));
 
     const text = document.body.textContent ?? '';
-    expect(text).toContain('2026');
-    // 2026 CE renders as 2569 under the th-TH default calendar.
-    expect(text).not.toContain('2569');
-    expect(text).not.toContain('2570');
+    expect(text).toContain('2569');
+    // The configuration version is an identifier, not a date.
+    expect(text.replaceAll(summary.configVersion, '')).not.toMatch(/\b2026\b|\d{4}-\d{2}-\d{2}/);
   });
 
   it('says how many days an IV percentile still needs instead of "unavailable"', async () => {
@@ -805,7 +812,7 @@ describe('OptionsSignalSection gated DTO rendering', () => {
      * number must not leave the reader with a blank card.
      */
     expect(container.querySelector('[data-testid="options-signal-state-headline"]')?.textContent)
-      .toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.thai);
+      .toContain(OPTIONS_SIGNAL_PRESENTATION.CALL_WATCH.short);
   });
 
   it('shows the expected move with the horizon it was priced over', async () => {
