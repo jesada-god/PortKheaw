@@ -10,7 +10,7 @@ import {
   type ReleaseView,
   type SameTimeView,
 } from '@/src/lib/market-events/release-outlook';
-import { IMPORTANCE_MARK_STYLE, LeanChips, MarketEventRow } from './MarketEventRow';
+import { IMPORTANCE_MARK_STYLE, LeanChips, MarketEventRow, MoreDetail } from './MarketEventRow';
 import {
   dayCellBody,
   dayCellFrame,
@@ -378,6 +378,9 @@ function SelectedDayPanel({
 }) {
   const day = view.selected;
   if (!day) return null;
+  const shown = day.items.flatMap((item) => releases[item.id] ?? []);
+  const compared = shown.some((release) => release.comparisonTh !== null);
+  const leaning = shown.some(({ outlook }) => outlook && (outlook.summary || outlook.cases.length > 0));
 
   return (
     <div
@@ -410,10 +413,12 @@ function SelectedDayPanel({
           className="mx-3.5 mb-3 rounded-lg border border-[var(--border)] px-3 py-2 sm:mx-4"
           data-testid="market-events-overall"
         >
-          <h4 className="text-sm font-semibold leading-6 text-[var(--text)]">{overall.headingTh}</h4>
+          <h4 className="text-sm font-semibold leading-6 text-[var(--text)]">ภาพรวม</h4>
           <LeanChips stocks={overall.stocks} gold={overall.gold} />
-          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">{overall.bodyTh}</p>
-          <p className="mt-1.5 text-[11px] leading-4 text-[var(--text-muted)]">{OUTLOOK_DISCLAIMER_TH}</p>
+          <MoreDetail testId="market-events-overall-more">
+            <p className="font-semibold text-[var(--text)]">{overall.headingTh}</p>
+            <p>{overall.bodyTh}</p>
+          </MoreDetail>
         </div>
       ) : (
         <p
@@ -446,16 +451,14 @@ function SelectedDayPanel({
           ))}
         </ul>
       )}
-      {day.items.some((item) => releases[item.id]?.hasBiquote) && (
-        <p
-          className="px-3.5 pb-2.5 text-[10px] leading-4 text-[var(--text-muted)] sm:px-4"
-          data-testid="market-events-release-credit"
+      {(compared || leaning) && (
+        <div
+          className="space-y-0.5 px-3.5 pb-3 text-[11px] leading-4 text-[var(--text-muted)] sm:px-4"
+          data-testid="market-events-release-note"
         >
-          ข้อมูลตัวเลขจาก{' '}
-          <a href="https://biquote.io" target="_blank" rel="noopener noreferrer" className="underline">
-            biquote
-          </a>
-        </p>
+          {compared && <p>สีของตัวเลขจริง: เขียว = สูงกว่าคาด · แดง = ต่ำกว่าคาด</p>}
+          {leaning && <p>{OUTLOOK_DISCLAIMER_TH}</p>}
+        </div>
       )}
     </div>
   );

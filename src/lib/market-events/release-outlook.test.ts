@@ -49,7 +49,7 @@ function rowFor(kind: MarketEventKind, over: Partial<ReleaseNumbers> = {}): Rele
     multiplier: thousands ? 'thousands' : 'none',
     digits: thousands ? 0 : 1,
     actual: null, forecast: null, previous: null, revisedPrevious: null,
-    actualSource: null, forecastSource: null, hasBiquote: true,
+    hasBiquote: true,
     ...over,
   };
 }

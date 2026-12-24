@@ -24,7 +24,7 @@ const CLAIMS = eventOf('jobless-claims-2026-12-23');
 const row = (over: Partial<ReleaseRow & ReleaseNumbers> = {}): ReleaseRow & ReleaseNumbers => ({
   eventId: 'a:840030001', utcDay: '2026-12-15', period: null, unit: 'percent', multiplier: 'none', digits: 1,
   actual: null, forecast: null, previous: null, revisedPrevious: null,
-  actualSource: null, forecastSource: null, hasBiquote: true, ...over,
+  hasBiquote: true, ...over,
 });
 /** The two rows biquote served for 2026-12-23, both at 13:30Z. */
 const PCE_ROW = row({ eventId: 'a:840010002', utcDay: '2026-12-23', actual: 3.4, forecast: 3.2, previous: 3.3 });
@@ -227,29 +227,30 @@ describe('biquote and the consensus file put together', () => {
 
   it('never uses the forecast biquote sends', async () => {
     const { view } = await read([claims({ actual: 181, forecast: 184, previous: 181 })], []);
-    expect(view).toMatchObject({ actualLabel: '181K', forecastLabel: '—', forecastSource: null, comparisonTh: null });
+    expect(view).toMatchObject({ actualLabel: '181K', forecastLabel: '—', comparisonTh: null });
     expect(view.outlook!.summary).toBeNull();
   });
 
-  it('compares with consensus and names its source', async () => {
+  it('compares with consensus and sends no source to the browser', async () => {
     const { view, warnings } = await read([claims({ actual: 181, forecast: 184 })], [entry({ consensus: news(190) })]);
-    expect(view).toMatchObject({ forecastLabel: '190K', forecastSource: 'Reuters', actualSource: null, comparisonTh: 'ต่ำกว่าคาด' });
+    expect(view).toMatchObject({ forecastLabel: '190K', comparisonTh: 'ต่ำกว่าคาด' });
+    expect(JSON.stringify(view)).not.toMatch(/reuters|biquote|source"?:\s*"/i);
     expect(view.outlook!.summary).not.toBeNull();
     expect(warnings).toEqual([]);
   });
 
   it('fills in a missing actual, and hands over to biquote when it has one', async () => {
     const typed = [entry({ consensus: news(190), actual: news(181) })];
-    expect((await read([claims()], typed)).view).toMatchObject({ actualLabel: '181K', actualSource: 'Reuters' });
-    expect(await read([claims({ actual: 181 })], typed)).toMatchObject({ view: { actualSource: null }, warnings: [] });
+    expect((await read([claims()], typed)).view).toMatchObject({ actualLabel: '181K' });
+    expect(await read([claims({ actual: 181 })], typed)).toMatchObject({ view: { actualLabel: '181K' }, warnings: [] });
     const differs = await read([claims({ actual: 183 })], typed);
-    expect(differs.view).toMatchObject({ actualLabel: '183K', actualSource: null });
+    expect(differs.view).toMatchObject({ actualLabel: '183K' });
     expect(differs.warnings).toEqual(['[market-events] typed actual differs from biquote']);
   });
 
   it('works from the file alone when biquote is down', async () => {
     const { view } = await read(null, [entry({ consensus: news(190), actual: news(181) })]);
-    expect(view).toMatchObject({ actualLabel: '181K', forecastLabel: '190K', hasSource: true, hasBiquote: false });
+    expect(view).toMatchObject({ actualLabel: '181K', forecastLabel: '190K', hasSource: true });
   });
 
   it('drops consensus rather than compare two scales', async () => {
