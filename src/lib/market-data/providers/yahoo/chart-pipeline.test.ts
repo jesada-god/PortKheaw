@@ -52,6 +52,26 @@ const DAY = 86_400;
 /** 2026-07-20 .. 2026-07-24, 13:30Z = 09:30 America/New_York. */
 const MON = Date.parse('2026-07-20T13:30:00.000Z') / 1_000;
 
+describe('Split events', () => {
+  const rows: ChartRow = { timestamp: [MON, MON + DAY], open: [10, 10], high: [11, 11], low: [9, 9], close: [10, 10], volume: [1, 1] };
+  const read = async (events: unknown) => {
+    const payload = chartPayload({}, rows);
+    Object.assign(payload.chart.result[0], { events });
+    const service = new CandleMarketDataService([providerFor(payload, '2026-07-24T21:00:00.000Z').provider]);
+    return (await service.getCandles({ symbol: 'AAPL', interval: '1D', range: '1m', adjusted: false })).data;
+  };
+
+  it('reach the caller as new shares per old one', async () => {
+    expect((await read({ splits: { [MON]: { date: MON, numerator: 10, denominator: 1, splitRatio: '10:1' } } })).splits).toEqual([{ timestamp: MON, ratio: 10 }]);
+    expect((await read(undefined)).splits).toEqual([]);
+  });
+
+  it('never cost the reader the candles when malformed', async () => {
+    expect(await read({ splits: { a: { date: MON, numerator: 0, denominator: 1 } } })).toMatchObject({ splits: [], candles: [{}, {}] });
+    expect(await read({ splits: 'x' })).toMatchObject({ splits: [], candles: [{}, {}] });
+  });
+});
+
 describe('Yahoo adjusted history', () => {
   it('joins the adjusted close by row position before any row is dropped', async () => {
     // Row index 1 is unusable (no open). An index-based join performed *after*

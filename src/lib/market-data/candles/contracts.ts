@@ -63,6 +63,8 @@ export const normalizedCandleResultSchema = z.object({
   candles: z.array(normalizedCandleSchema),
   warnings: z.array(z.string()),
   fallbackReason: z.string().nullable(),
+  /** Splits inside the window. `ratio` is new shares per old one. */
+  splits: z.array(z.object({ timestamp: z.number().int().positive(), ratio: z.number().positive() })).optional(),
 });
 
 export type NormalizedCandleResult = z.infer<typeof normalizedCandleResultSchema>;

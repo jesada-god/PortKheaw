@@ -89,8 +89,18 @@ export async function handleNewsRequest(
   }
 }
 
-/** `GET /api/news/summary/{symbol}` — the stored stories of one ticker, for its public page. */
-export async function handleSymbolNewsRequest(rawSymbol: string, dependencies: Partial<NewsRouteDependencies> = {}) {
+/** What a chart asks for: as far back as one read of the store goes. */
+export const CHART_NEWS_LIMIT = 200;
+
+/**
+ * `GET /api/news/summary/{symbol}` — the stored stories of one ticker, for its
+ * public page. `?view=chart` returns more of the same stories, for the pins.
+ */
+export async function handleSymbolNewsRequest(
+  rawSymbol: string,
+  dependencies: Partial<NewsRouteDependencies> = {},
+  view: string | null = null,
+) {
   const deps = { ...defaults, ...dependencies };
   const symbol = symbolSchema.safeParse(rawSymbol);
   if (!symbol.success) {
@@ -99,8 +109,9 @@ export async function handleSymbolNewsRequest(rawSymbol: string, dependencies: P
     }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
   }
   try {
+    const [read, limit] = view === 'chart' ? [CHART_NEWS_LIMIT, CHART_NEWS_LIMIT] : [NEWS_MAX_COUNT * NEWS_READ_MARGIN, NEWS_MAX_COUNT];
     const news = await readNews<NewsArticle[]>(deps.getStore, [], (store) =>
-      latest(store.listBySymbols([canonicalNewsSymbol(symbol.data)], NEWS_MAX_COUNT * NEWS_READ_MARGIN), NEWS_MAX_COUNT));
+      latest(store.listBySymbols([canonicalNewsSymbol(symbol.data)], read), limit));
     return NextResponse.json({ symbol: symbol.data, news, error: null }, {
       headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
     });

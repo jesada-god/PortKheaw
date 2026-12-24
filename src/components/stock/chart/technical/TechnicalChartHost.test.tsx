@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const lightweight = vi.hoisted(() => ({ charts: [] as Array<Record<string, unknown>> }));
+const markers = vi.hoisted(() => ({ created: [] as { series: unknown; set: ReturnType<typeof vi.fn> }[] }));
 
 interface PriceLineStub {
   options: {
@@ -46,6 +47,11 @@ vi.mock('lightweight-charts', () => {
     LineSeries: definition('Line'),
     AreaSeries: definition('Area'),
     BarSeries: definition('Bar'),
+    createSeriesMarkers: vi.fn((series: unknown) => {
+      const set = vi.fn();
+      markers.created.push({ series, set });
+      return { setMarkers: set };
+    }),
     createChart: vi.fn((container: HTMLElement, chartOptions: Record<string, unknown>) => {
       const series: SeriesStub[] = [];
       const panes: Array<{ setHeight: ReturnType<typeof vi.fn> }> = [
@@ -158,6 +164,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   lightweight.charts.length = 0;
+  markers.created.length = 0;
   resizeCallbacks.length = 0;
   timeScaleWidth.value = 900;
   fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
@@ -689,6 +696,51 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
     ]);
     // The strokes belong to the price lines and the EMA series; this layer is text.
     expect(lines.every((line) => line.drawLine === false)).toBe(true);
+    await act(async () => root.unmount());
+  });
+});
+
+describe('news dots and benchmarks', () => {
+  const pin = { time: START + 3 * DAY, prominent: true, hasResults: true };
+
+  it('puts dots above their bars and moves them to the new series when the shape changes', async () => {
+    const { root } = mount();
+    const props = baseProps(bars(20));
+    await act(async () => root.render(<TechnicalChartHost {...props} />));
+    expect(markers.created).toHaveLength(0);
+    await act(async () => root.render(<TechnicalChartHost {...props} newsMarkers={[pin]} />));
+    expect(markers.created[0].set).toHaveBeenLastCalledWith([expect.objectContaining({ time: pin.time, position: 'aboveBar', text: 'งบ' })]);
+    await act(async () => root.render(<TechnicalChartHost {...props} chartType="line" newsMarkers={[pin]} />));
+    expect(markers.created).toHaveLength(2);
+    expect(markers.created[1].series).not.toBe(markers.created[0].series);
+    expect(markers.created[1].set).toHaveBeenCalledTimes(1);
+    await act(async () => root.render(<TechnicalChartHost {...props} chartType="line" newsMarkers={[]} />));
+    expect(markers.created[1].set).toHaveBeenLastCalledWith([]);
+    await act(async () => root.unmount());
+  });
+
+  it('reports every tap, on a bar or off one', async () => {
+    const { root } = mount();
+    const onTapBar = vi.fn();
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(bars(20))} onTapBar={onTapBar} />));
+    const click = (lightweight.charts[0].subscribeClick as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    click({ time: START }); click({});
+    expect(onTapBar.mock.calls).toEqual([[START], [null]]);
+    await act(async () => root.unmount());
+  });
+
+  it('re-bases a benchmark in place and removes it when switched off', async () => {
+    const { root } = mount();
+    const props = baseProps(bars(20));
+    const line = (value: number) => [{ id: 'SPY', color: '#888888', points: [{ time: START, value }] }];
+    await act(async () => root.render(<TechnicalChartHost {...props} compareLines={line(100)} />));
+    const lines = () => (lightweight.charts[0].series as SeriesStub[]).filter((item) => item.definition === 'Line');
+    const [series] = lines();
+    await act(async () => root.render(<TechnicalChartHost {...props} compareLines={line(120)} />));
+    expect(lines()).toEqual([series]);
+    expect(series.setData).toHaveBeenLastCalledWith([{ time: START, value: 120 }]);
+    await act(async () => root.render(<TechnicalChartHost {...props} />));
+    expect(lines()).toEqual([]);
     await act(async () => root.unmount());
   });
 });

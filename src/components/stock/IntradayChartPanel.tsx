@@ -321,6 +321,9 @@ export function MarketCandleChartPanel(props: Props) {
       onChartType={onChartType}
       onToggle={onToggle}
       optionsAvailable={optionsAvailable}
+      usEquity={marketKind === 'us-equity'}
+      session={session}
+      adjusted={adjusted}
       liveUpdateSinkRef={liveUpdateSinkRef}
     />}
     {result && displayPrices.length === 0 && <p className="rounded-xl border border-amber-500/20 p-4 text-sm text-amber-200">ไม่มีแท่งเทียนที่ผ่านการตรวจสอบสำหรับช่วงที่เลือก</p>}

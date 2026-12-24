@@ -1,6 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { resultAt } from '@/src/lib/portfolio/cost-line';
 import { sizeZonePosition, type PositionSize, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 
 /**
@@ -33,12 +34,21 @@ export function zeroSharesReason(size: PositionSize, entry: number, currency: st
   return `ซื้อไม่ได้แม้ 1 หุ้น: 1 หุ้นเสี่ยง ${money(size.riskPerShare, currency)} แต่ยอมเสียได้ ${money(size.riskBudget, currency)}`;
 }
 
+export interface HeldPosition { quantity: number; averageCost: number }
+
+/** `กำไร $46.00 (+38.33%)` at a price, from what the reader really paid. */
+function outcomeAt(price: number, position: HeldPosition, currency: string): string {
+  const { amount, percent } = resultAt(price, position);
+  return `${amount >= 0 ? 'กำไร' : 'ขาดทุน'} ${money(Math.abs(amount), currency)}${percent == null ? '' : ` (${signed(percent)})`}`;
+}
+
 export interface ZoneTradePlanCardProps {
   plan: ZoneTradePlan;
   currency: string;
   /** Whether the entry/stop/target lines are drawn on the chart. */
   onChart: boolean;
   onToggleChart?(next: boolean): void;
+  position?: HeldPosition | null;
 }
 
 /**
@@ -47,7 +57,7 @@ export interface ZoneTradePlanCardProps {
  * taking at all, and a fixed-risk position size. It states plainly that it
  * manages risk and does not raise the odds — the backtest found no edge.
  */
-export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: ZoneTradePlanCardProps) {
+export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart, position = null }: ZoneTradePlanCardProps) {
   const [capital, setCapital] = useState(1_000);
   const [riskPercent, setRiskPercent] = useState<number>(1);
   const capitalId = useId();
@@ -155,8 +165,19 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
       </div>
 
       <p className="mt-3 text-[11px] leading-relaxed text-slate-300" data-testid="sr-plan-holder">
-        <b className="text-slate-200">ถ้าถืออยู่แล้ว:</b> ทยอยขายทำกำไรที่ {money(plan.holder.takeProfit, currency)} ({signed(plan.holder.takeProfitPct)})
-        {' · '}ตัดขาดทุนถ้าปิดต่ำกว่า {money(plan.holder.cutBelow, currency)} ({signed(plan.holder.cutPct)})
+        {position ? (
+          <>
+            <b className="text-slate-200">คุณถืออยู่ ต้นทุน {money(position.averageCost, currency)}:</b>
+            {' '}ถ้าขายที่ {money(plan.holder.takeProfit, currency)} = {outcomeAt(plan.holder.takeProfit, position, currency)}
+            {' · '}จุดตัดถ้าปิดต่ำกว่า {money(plan.holder.cutBelow, currency)} = {outcomeAt(plan.holder.cutBelow, position, currency)}
+            <span className="text-slate-500"> · คิดจากหุ้นที่ถือทั้งหมด</span>
+          </>
+        ) : (
+          <>
+            <b className="text-slate-200">ถ้าถืออยู่แล้ว:</b> ทยอยขายทำกำไรที่ {money(plan.holder.takeProfit, currency)} ({signed(plan.holder.takeProfitPct)})
+            {' · '}ตัดขาดทุนถ้าปิดต่ำกว่า {money(plan.holder.cutBelow, currency)} ({signed(plan.holder.cutPct)})
+          </>
+        )}
       </p>
     </section>
   );

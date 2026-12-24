@@ -88,6 +88,8 @@ const chartSchema = z.object({
       // instead of the honest no-data state. Default them so the empty case
       // parses and falls through to the `insufficient-data` check below.
       timestamp: z.array(z.number().int()).default([]),
+      // Read leniently: a malformed event must not cost the reader the candles.
+      events: z.object({ splits: z.record(z.string(), z.unknown()).optional() }).passthrough().optional().catch(undefined),
       indicators: z.object({
         quote: z.array(z.object({
           open: z.array(z.unknown()).optional(),
@@ -188,6 +190,17 @@ function exchangePeriodKey(timestamp: number, timeZone: string, interval: '1D' |
   parsed.setUTCDate(parsed.getUTCDate() + 4 - day);
   const yearStart = new Date(Date.UTC(parsed.getUTCFullYear(), 0, 1));
   return `${parsed.getUTCFullYear()}-${Math.ceil((((parsed.valueOf() - yearStart.valueOf()) / 86_400_000) + 1) / 7)}`;
+}
+
+const splitSchema = z.object({
+  date: z.number().int().positive(), numerator: z.number().positive(), denominator: z.number().positive(),
+});
+
+function readSplits(events: { splits?: Record<string, unknown> } | undefined) {
+  return Object.values(events?.splits ?? {}).flatMap((value) => {
+    const split = splitSchema.safeParse(value);
+    return split.success ? [{ timestamp: split.data.date, ratio: split.data.numerator / split.data.denominator }] : [];
+  }).sort((left, right) => left.timestamp - right.timestamp);
 }
 
 export class YahooCandleProvider implements NormalizedMarketDataProvider {
@@ -688,6 +701,7 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
         candles,
         warnings,
         fallbackReason: null,
+        splits: readSplits(result.events),
       };
     } catch (cause) {
       if (cause instanceof MarketDataError) throw cause;

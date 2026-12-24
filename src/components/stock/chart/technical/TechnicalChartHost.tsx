@@ -7,9 +7,11 @@ import {
   LineSeries,
   LineStyle,
   createChart,
+  createSeriesMarkers,
   type IChartApi,
   type IPriceLine,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
   type MouseEventParams,
   type Time,
   type UTCTimestamp,
@@ -34,6 +36,17 @@ import { buildChartLabelLines, type ChartPriceLineSpec, type EmaLineSpec } from 
 export interface VisibleLogicalRange { from: number; to: number; }
 
 export type { ChartPriceLineSpec, EmaLineSpec };
+
+/** A dot above one bar: that day has news. */
+export interface NewsMarkerSpec { time: number; prominent: boolean; hasResults: boolean }
+
+export interface CompareLineSpec { id: string; color: string; points: readonly IndicatorPoint[] }
+
+const NO_MARKERS: readonly NewsMarkerSpec[] = [];
+const NO_COMPARE: readonly CompareLineSpec[] = [];
+// Mid-tones that read on both the light and the dark chart.
+const NEWS_COLOR = '#7c8799';
+const NEWS_PROMINENT_COLOR = '#8b5cf6';
 
 const EMPTY_SPEC: InstitutionalOverlaySpec = { bands: [], lines: [] };
 const RSI_PANE = 2;
@@ -148,6 +161,11 @@ export interface TechnicalChartHostProps {
   onVisibleRangeChange?(range: VisibleLogicalRange | null): void;
   /** Epoch seconds of the bar pointed at or tapped; `null` when there is none. */
   onPointBar?(time: number | null): void;
+  /** Every click or tap: the bar under it, or `null` for empty space. */
+  onTapBar?(time: number | null): void;
+  newsMarkers?: readonly NewsMarkerSpec[];
+  /** Benchmarks, already on this stock's price scale. */
+  compareLines?: readonly CompareLineSpec[];
   /** Receives an imperative reset handle for the toolbar. */
   onReady?(actions: { reset: () => void; fit: () => void } | null): void;
   heightClassName?: string;
@@ -178,6 +196,9 @@ export function TechnicalChartHost({
   pricePrecision = 2,
   onVisibleRangeChange,
   onPointBar,
+  onTapBar,
+  newsMarkers = NO_MARKERS,
+  compareLines = NO_COMPARE,
   onReady,
   heightClassName = 'h-[460px] md:h-[560px]',
 }: TechnicalChartHostProps) {
@@ -186,6 +207,8 @@ export function TechnicalChartHost({
   const candleRef = useRef<PriceSeries | null>(null);
   const volumeRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const emaRefs = useRef<ISeriesApi<'Line'>[]>([]);
+  const compareRefs = useRef(new Map<string, ISeriesApi<'Line'>>());
+  const markersRef = useRef<{ series: PriceSeries; plugin: ISeriesMarkersPluginApi<Time> } | null>(null);
   const rsiRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const macdRefs = useRef<Array<ISeriesApi<'Line'> | ISeriesApi<'Histogram'>>>([]);
   const priceLineRefs = useRef<IPriceLine[]>([]);
@@ -208,6 +231,7 @@ export function TechnicalChartHost({
   const rangeFrameRef = useRef<number | null>(null);
   const rangeHandlerRef = useRef(onVisibleRangeChange);
   const pointHandlerRef = useRef(onPointBar);
+  const tapHandlerRef = useRef(onTapBar);
   const paneStateRef = useRef<PaneState>({ rsi: Boolean(rsi), macd: Boolean(macd) });
   const [ready, setReady] = useState(false);
 
@@ -217,6 +241,7 @@ export function TechnicalChartHost({
   useLayoutEffect(() => { barsRef.current = displayBars; }, [displayBars]);
   useLayoutEffect(() => { rangeHandlerRef.current = onVisibleRangeChange; }, [onVisibleRangeChange]);
   useLayoutEffect(() => { pointHandlerRef.current = onPointBar; }, [onPointBar]);
+  useLayoutEffect(() => { tapHandlerRef.current = onTapBar; }, [onTapBar]);
 
   const paneCount = 2 + (rsi ? 1 : 0) + (macd ? 1 : 0);
   const macdPane = rsi ? RSI_PANE + 1 : RSI_PANE;
@@ -227,6 +252,7 @@ export function TechnicalChartHost({
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    const compareSeries = compareRefs.current;
     disposedRef.current = false;
     const chart = createChart(container, layout());
     chartRef.current = chart;
@@ -269,8 +295,9 @@ export function TechnicalChartHost({
       pointHandlerRef.current?.(hovering ? Number(parameter.time) : tapped);
     };
     const click = (parameter: MouseEventParams<Time>) => {
-      if (hovering) return;
       const time = parameter.time == null ? null : Number(parameter.time);
+      tapHandlerRef.current?.(time);
+      if (hovering) return;
       tapped = time === tapped ? null : time;
       pointHandlerRef.current?.(tapped);
     };
@@ -325,6 +352,8 @@ export function TechnicalChartHost({
       volumeRef.current = null;
       primitiveRef.current = null;
       emaRefs.current = [];
+      compareSeries.clear();
+      markersRef.current = null;
       rsiRefs.current = [];
       macdRefs.current = [];
       priceLineRefs.current = [];
@@ -463,6 +492,55 @@ export function TechnicalChartHost({
       return series;
     });
   }, [ready, emaLines]);
+
+  // ── SPY / QQQ on the price pane ────────────────────────────────────────────
+  // Series are kept and only their data rewritten: panning re-bases the line on
+  // the first visible bar, many times a second.
+  useLayoutEffect(() => {
+    const chart = chartRef.current;
+    if (!ready || !chart || disposedRef.current) return;
+    const wanted = new Set(compareLines.map((line) => line.id));
+    compareRefs.current.forEach((series, id) => {
+      if (wanted.has(id)) return;
+      try { chart.removeSeries(series); } catch { /* already removed */ }
+      compareRefs.current.delete(id);
+    });
+    compareLines.forEach((line) => {
+      let series = compareRefs.current.get(line.id);
+      if (!series) {
+        series = chart.addSeries(LineSeries, {
+          color: line.color,
+          lineWidth: 2,
+          lineStyle: LineStyle.Dashed,
+          title: '',
+          lastValueVisible: false,
+          priceLineVisible: false,
+          crosshairMarkerVisible: false,
+        }, 0);
+        compareRefs.current.set(line.id, series);
+      }
+      series.setData(linePoints(line.points));
+    });
+  }, [ready, compareLines]);
+
+  // ── News dots ──────────────────────────────────────────────────────────────
+  // Above the bar, never on it. They hang off the price series, so a new chart
+  // shape needs a new plugin.
+  useLayoutEffect(() => {
+    const candles = candleRef.current;
+    if (!ready || !candles || disposedRef.current) return;
+    if (markersRef.current?.series !== candles) markersRef.current = null;
+    if (!markersRef.current && !newsMarkers.length) return;
+    markersRef.current ??= { series: candles, plugin: createSeriesMarkers(candles, []) as ISeriesMarkersPluginApi<Time> };
+    markersRef.current.plugin.setMarkers(newsMarkers.map((marker) => ({
+      time: marker.time as UTCTimestamp as Time,
+      position: 'aboveBar' as const,
+      shape: 'circle' as const,
+      color: marker.prominent ? NEWS_PROMINENT_COLOR : NEWS_COLOR,
+      size: marker.prominent ? 1 : 0.5,
+      ...(marker.hasResults ? { text: 'งบ' } : {}),
+    })));
+  }, [ready, newsMarkers, seriesKind]);
 
   // ── RSI / MACD sub-panes ───────────────────────────────────────────────────
   useLayoutEffect(() => {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { UTCTimestamp } from 'lightweight-charts';
-import type { CandleInterval, CandleRange } from '@/src/lib/market-data/candles/contracts';
+import type { CandleInterval, CandleRange, CandleSession } from '@/src/lib/market-data/candles/contracts';
 import {
   normalizeCanonicalBars,
   finalizedBars,
@@ -45,9 +45,21 @@ import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
 import { OptionsLevelsPanel } from './OptionsLevelsPanel';
 import { ChartReadout, type ReadoutStudy } from './ChartReadout';
 import { ChartAttribution } from '../ChartAttribution';
-import { TechnicalChartHost, type ChartPriceLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
+import { TechnicalChartHost, type ChartPriceLineSpec, type CompareLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
 import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
 import { buildPlanOverlay, buildZoneOverlay } from './zone-overlay';
+import { BENCHMARK_COLORS, ChartCompare, type CompareReading } from './ChartCompare';
+import { ChartNewsPanel } from './ChartNewsPanel';
+import { COST_LINE_COLOR, MyCostLine } from './MyCostLine';
+import { useBenchmarks } from './useBenchmarks';
+import { useChartNews } from './useChartNews';
+import { useStockContext } from './useStockContext';
+import { compareWithBenchmark, type Benchmark } from '@/src/lib/analytics/benchmark-compare';
+import { chartSummary } from '@/src/lib/analytics/chart-summary';
+import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
+import { pinNear, pinNews } from '@/src/lib/news/chart-days';
+import { resultAt } from '@/src/lib/portfolio/cost-line';
+import { formatPrice } from '@/src/utils/format';
 
 const chartTracer = new MarketTracer();
 
@@ -94,6 +106,15 @@ export interface TechnicalAnalysisChartProps {
    * possible answer is "ไม่มีข้อมูล".
    */
   optionsAvailable?: boolean;
+  /**
+   * True for a US-listed stock or ETF. News days follow the New York session, and
+   * SPY/QQQ, the ledger and price alerts all speak about the same instruments, so
+   * everything that needs those is off for anything else.
+   */
+  usEquity?: boolean;
+  /** What the candles were requested with, so a benchmark is asked for the same way. */
+  session?: CandleSession;
+  adjusted?: boolean;
   liveUpdateSinkRef?: { current: CanonicalLiveUpdateSink | null };
 }
 
@@ -143,6 +164,9 @@ export function TechnicalAnalysisChart({
   onChartType,
   onToggle,
   optionsAvailable = true,
+  usEquity = false,
+  session = 'regular',
+  adjusted = false,
   liveUpdateSinkRef,
 }: TechnicalAnalysisChartProps) {
   const { can } = useEntitlement();
@@ -150,6 +174,8 @@ export function TechnicalAnalysisChart({
   const [pointedTime, setPointedTime] = useState<number | null>(null);
   const [highlightedZone, setHighlightedZone] = useState<string | null>(null);
   const [planOnChart, setPlanOnChart] = useState(false);
+  const [pinTime, setPinTime] = useState<number | null>(null);
+  const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
   const [actions, setActions] = useState<{ reset: () => void; fit: () => void } | null>(null);
   // The live sink folds ticks into a bar array the React tree also owns, so the
   // component keeps its own live copy rather than mutating props. The copy is
@@ -206,6 +232,46 @@ export function TechnicalAnalysisChart({
       { id: 'macd-signal', label: 'Signal', color: '#facc15', precision: 2, points: macd.points.flatMap((point) => (point.signal == null ? [] : [{ time: point.time, value: point.signal }])) },
     ] : []),
   ], [emaLines, rsi, macd, pricePrecision]);
+
+  const summary = useMemo(() => chartSummary(bars, acceptedPrice), [bars, acceptedPrice]);
+
+  // ── The reader's own cost and alerts ───────────────────────────────────────
+  const { visible: moneyVisible } = usePortfolioPrivacy();
+  const { position: ownPosition, zoneAlerts } = useStockContext(symbol, usEquity);
+  // The ledger's cost is in US dollars; on any other scale the line would lie.
+  const position = currency === '$' ? ownPosition : null;
+  const heldCost = position?.status === 'held' && moneyVisible ? position : null;
+
+  // ── News pins ──────────────────────────────────────────────────────────────
+  // Keyed on the settled bars: a live tick must not regroup two hundred stories.
+  const news = useChartNews(symbol, usEquity);
+  const pins = useMemo(() => pinNews(news.articles, historyBars, interval), [news.articles, historyBars, interval]);
+  const selectedPin = pins.find((pin) => pin.time === pinTime) ?? null;
+  const onTapBar = useCallback((time: number | null) => {
+    // A finger is wider than a bar, so the next bar over counts too.
+    setPinTime(time == null ? null : pinNear(pins, historyBars, time, 1)?.time ?? null);
+  }, [pins, historyBars]);
+
+  // ── SPY / QQQ, re-based on the first bar in view ───────────────────────────
+  const { entryOf, retry: retryBenchmark } = useBenchmarks(
+    benchmarks,
+    `interval=${interval}&range=${range}&adjusted=${adjusted}&session=${session}`,
+  );
+  // Whole bars only, so a pan within one bar redraws nothing.
+  const firstVisible = visibleRange ? Math.max(0, Math.ceil(visibleRange.from)) : null;
+  const lastVisible = visibleRange ? Math.floor(visibleRange.to) : null;
+  const comparisons = useMemo(() => benchmarks.map((benchmark) => {
+    const entry = entryOf(benchmark);
+    if (typeof entry === 'string') return { benchmark, state: entry, result: null };
+    const result = compareWithBenchmark(bars, entry, interval, firstVisible == null || lastVisible == null ? null : { from: firstVisible, to: lastVisible });
+    return { benchmark, state: result ? 'ready' as const : 'no-overlap' as const, result };
+  }), [benchmarks, entryOf, bars, interval, firstVisible, lastVisible]);
+  const compareLines = useMemo<CompareLineSpec[]>(() => comparisons.flatMap(({ benchmark, result }) => (
+    result ? [{ id: benchmark, color: BENCHMARK_COLORS[benchmark], points: result.points }] : []
+  )), [comparisons]);
+  const compareReadings: CompareReading[] = comparisons.map(({ benchmark, state, result }) => ({
+    symbol: benchmark, state, ...(result ? { benchmarkPct: result.benchmarkPct, stockPct: result.stockPct, from: result.from } : {}),
+  }));
 
   // ── VPVR: visible slice of the already-loaded candles, never a fetch ────────
   // The capability gates the CALCULATION, not just the drawing: without
@@ -297,6 +363,15 @@ export function TechnicalAnalysisChart({
     () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, colors: themeColors }) : []),
     [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, themeColors],
   );
+  const costLines = useMemo(() => {
+    if (!heldCost) return [];
+    const percent = acceptedPrice == null ? null : resultAt(acceptedPrice, heldCost).percent;
+    const change = percent == null ? '' : ` (${percent > 0 ? '+' : ''}${percent.toFixed(1)}%)`;
+    return [{
+      id: 'cost', price: heldCost.averageCost, color: COST_LINE_COLOR, dashed: false, side: 'left' as const,
+      label: `ต้นทุน ${formatPrice(heldCost.averageCost, { precision: pricePrecision })}${change}`,
+    }];
+  }, [heldCost, acceptedPrice, pricePrecision]);
   const overlaySpec = useMemo(() => {
     const base = buildInstitutionalOverlaySpec({
       showZones: false,
@@ -308,10 +383,10 @@ export function TechnicalAnalysisChart({
     return {
       // Zone boxes first so the Options wall lines paint over them.
       bands: [...zoneOverlay.bands, ...base.bands, ...optionsOverlay.bands],
-      lines: [...base.lines, ...optionsOverlay.lines, ...zoneOverlay.labels, ...planLines],
+      lines: [...base.lines, ...optionsOverlay.lines, ...zoneOverlay.labels, ...planLines, ...costLines],
       ...(base.histogram ? { histogram: base.histogram } : {}),
     };
-  }, [visibleProfile, showVpvr, optionsOverlay, zoneOverlay, planLines]);
+  }, [visibleProfile, showVpvr, optionsOverlay, zoneOverlay, planLines, costLines]);
 
   // Only the accepted price is a price line now; zones are boxes, not lines.
   const priceLines = useMemo<ChartPriceLineSpec[]>(() => buildPriceLineSpecs({
@@ -414,6 +489,27 @@ export function TechnicalAnalysisChart({
         studies={studies}
         transformed={preferences.chartType === 'heikin-ashi'}
       />
+      {summary && (
+        <p className="border-b border-[#242733] px-3 py-1.5 text-[11px] text-slate-300" data-testid="chart-conditions">{summary}</p>
+      )}
+      <MyCostLine
+        position={position}
+        price={acceptedPrice}
+        currency={currency}
+        precision={pricePrecision}
+        visible={moneyVisible}
+        adjusted={priceAdjustment.mode === 'adjusted'}
+      />
+      {usEquity && (
+        <ChartCompare
+          symbol={symbol}
+          selected={benchmarks}
+          readings={compareReadings}
+          intraday={interval !== '1D' && interval !== 'Week' && interval !== 'Month'}
+          onToggle={(item) => setBenchmarks((current) => (current.includes(item) ? current.filter((other) => other !== item) : [...current, item]))}
+          onRetry={retryBenchmark}
+        />
+      )}
 
       <div className="relative">
         <TechnicalChartHost
@@ -429,6 +525,9 @@ export function TechnicalAnalysisChart({
           pricePrecision={pricePrecision}
           onVisibleRangeChange={onVisibleRangeChange}
           onPointBar={onPointBar}
+          onTapBar={onTapBar}
+          newsMarkers={pins}
+          compareLines={compareLines}
           onReady={onReady}
         />
       </div>
@@ -436,6 +535,17 @@ export function TechnicalAnalysisChart({
       {/* The chart library's licence notice and link. Unconditional: the plot no
           longer carries the built-in mark, so this footer is what satisfies it. */}
       <ChartAttribution className="border-t border-[#242733] px-3 py-1.5"/>
+
+      {usEquity && (
+        <ChartNewsPanel
+          status={news.status}
+          pins={pins}
+          selected={selectedPin}
+          weekly={interval === 'Week'}
+          onSelect={setPinTime}
+          onRetry={news.retry}
+        />
+      )}
 
       {(rsiUnavailable || macdUnavailable) && (
         <p className="border-t border-[#242733] px-3 py-1.5 text-[11px] text-amber-300">
@@ -492,6 +602,8 @@ export function TechnicalAnalysisChart({
         plan={zonePlan}
         planOnChart={planOnChart}
         onTogglePlanOnChart={setPlanOnChart}
+        zoneAlerts={zoneAlerts}
+        position={heldCost}
       />
     </section>
   );

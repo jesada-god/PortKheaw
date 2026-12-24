@@ -36,6 +36,14 @@ describe('GET /api/news', () => {
     expect(listBySymbols).toHaveBeenCalledWith(['BTCUSD'], expect.any(Number));
   });
 
+  it('gives a chart more of the same stories, and the page its usual ten', async () => {
+    const listBySymbols = vi.fn(async () => Array.from({ length: 40 }, (_item, index) => ({ ...story, id: `s${index}`, title: `Story number ${index}` })));
+    const read = async (view: string | null) => (await (await handleSymbolNewsRequest('NVDA', { getStore: storeOf({ listBySymbols }), now }, view)).json()).news.length;
+    expect(await read('chart')).toBe(40);
+    expect(listBySymbols).toHaveBeenLastCalledWith(['NVDA'], 200);
+    expect(await read(null)).toBe(10);
+  });
+
   it('is empty, not broken, with no database or before the migration', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const unmigrated = storeOf({ listMarket: async () => { throw new NewsStoreError('list_news_articles', 'PGRST202'); } });

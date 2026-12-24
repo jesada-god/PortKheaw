@@ -203,6 +203,8 @@ export interface ZoneEvent {
   zone: Pick<SRZone, 'rank' | 'score' | 'touches' | 'heldCount' | 'brokenCount' | 'isFresh' | 'isFlipped' | 'mergedCount' | 'confluences' | 'scoreBreakdown'> | null;
   /** Features known at t. */
   features: Record<string, number>;
+  /** The published zone and its day; a control keeps its parent's. */
+  published: { low: number; high: number; index: number };
 }
 
 export interface RunOptions {
@@ -299,6 +301,7 @@ export function backtestSymbol(symbol: string, sector: string, tickerSplit: 'tun
             scoreBreakdown: zone.scoreBreakdown,
           },
           features,
+          published: { low: zone.low, high: zone.high, index: t },
         });
       }
     }
@@ -343,7 +346,10 @@ export async function loadUniverse(cacheDir: string): Promise<Array<{ symbol: st
   return out;
 }
 
-export function rate(events: readonly ZoneEvent[], metric: 'outcome' | 'strong' = 'outcome'): { n: number; hold: number; brk: number; stall: number; accuracy: number } {
+/** All a success rate needs to know about an event. */
+export type ScoredEvent = Pick<ZoneEvent, 'outcome' | 'strong' | 'control'>;
+
+export function rate(events: readonly ScoredEvent[], metric: 'outcome' | 'strong' = 'outcome'): { n: number; hold: number; brk: number; stall: number; accuracy: number } {
   const hold = events.filter((event) => event[metric] === 'hold').length;
   const brk = events.filter((event) => event[metric] === 'break').length;
   const stall = events.length - hold - brk;
@@ -353,7 +359,7 @@ export function rate(events: readonly ZoneEvent[], metric: 'outcome' | 'strong' 
 export const pct = (value: number) => (Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : '—');
 
 /** Controls carry their parent zone's features, so any feature slice is a matched comparison. */
-export function row(label: string, events: readonly ZoneEvent[]): string {
+export function row(label: string, events: readonly ScoredEvent[]): string {
   const real = events.filter((event) => !event.control);
   const control = events.filter((event) => event.control);
   const [a, b, c, d] = [rate(real), rate(control), rate(real, 'strong'), rate(control, 'strong')];

@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import type { MouseEvent, ReactNode } from 'react';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
@@ -7,7 +8,9 @@ import type { VisibleRangeVolumeProfile } from '@/src/lib/analytics/institutiona
 import { isWeakZone, type ConfluenceTag, type SRZone, type ZoneOrigin, type ZoneRole, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 import { GLOSSARY } from '@/src/lib/analytics/glossary';
 import { thaiBarDay } from '@/src/lib/analytics/trading-day';
-import { ZONE_BACKTEST_FINDING, ZoneTradePlanCard } from './ZoneTradePlanCard';
+import { findZoneAlert } from '@/src/lib/alerts/zone-alert';
+import type { ZoneAlertControls } from './useStockContext';
+import { ZONE_BACKTEST_FINDING, ZoneTradePlanCard, type HeldPosition } from './ZoneTradePlanCard';
 
 /**
  * S/R Context for one zone: present only when the reader's plan includes it.
@@ -89,6 +92,10 @@ export interface SupportResistancePanelProps {
   plan?: ZoneTradePlan | null;
   planOnChart?: boolean;
   onTogglePlanOnChart?(next: boolean): void;
+  /** Absent where price alerts do not apply, and until they have been read. */
+  zoneAlerts?: ZoneAlertControls | null;
+  /** The reader's real cost, when they hold the stock and money is not hidden. */
+  position?: HeldPosition | null;
 }
 
 function money(value: number, currency: string): string {
@@ -230,6 +237,8 @@ export function SupportResistancePanel({
   plan = null,
   planOnChart = false,
   onTogglePlanOnChart,
+  zoneAlerts = null,
+  position = null,
 }: SupportResistancePanelProps) {
   const above = rows.filter((row) => row.role === 'supply' || row.role === 'active');
   const below = rows.filter((row) => row.role === 'demand');
@@ -276,7 +285,7 @@ export function SupportResistancePanel({
 
       <ol className="space-y-1.5">
         {above.map((row) => (
-          <ZoneRow key={row.id} row={row} currency={currency} basisLabel={basisLabel} contextEntitled={contextEntitled} selected={row.id === highlightedId} onSelect={onSelectZone} />
+          <ZoneRow key={row.id} row={row} alerts={zoneAlerts} currency={currency} basisLabel={basisLabel} contextEntitled={contextEntitled} selected={row.id === highlightedId} onSelect={onSelectZone} />
         ))}
         <li
           data-testid="sr-current-price"
@@ -288,12 +297,14 @@ export function SupportResistancePanel({
           </span>
         </li>
         {below.map((row) => (
-          <ZoneRow key={row.id} row={row} currency={currency} basisLabel={basisLabel} contextEntitled={contextEntitled} selected={row.id === highlightedId} onSelect={onSelectZone} />
+          <ZoneRow key={row.id} row={row} alerts={zoneAlerts} currency={currency} basisLabel={basisLabel} contextEntitled={contextEntitled} selected={row.id === highlightedId} onSelect={onSelectZone} />
         ))}
       </ol>
 
+      {rows.length > 0 && zoneAlerts && <ZoneAlertNote alerts={zoneAlerts} />}
+
       {contextEntitled && plan && rows.length > 0 && (
-        <ZoneTradePlanCard plan={plan} currency={currency} onChart={planOnChart} onToggleChart={onTogglePlanOnChart} />
+        <ZoneTradePlanCard plan={plan} currency={currency} onChart={planOnChart} onToggleChart={onTogglePlanOnChart} position={position} />
       )}
 
       {/* The plan carries the full caveat under its own heading. Without a plan
@@ -313,8 +324,50 @@ export function SupportResistancePanel({
   );
 }
 
-function ZoneRow({ row, currency, basisLabel, contextEntitled, selected, onSelect }: {
+/** When and how an alert arrives, said once for the whole list. */
+function ZoneAlertNote({ alerts }: { alerts: ZoneAlertControls }) {
+  const link = 'text-slate-300 underline underline-offset-2';
+  return (
+    <p className="mt-2 text-[11px] leading-relaxed text-slate-500" data-testid="sr-alert-note">
+      {alerts.status === 'signed-out' && <><Link href="/auth/sign-in" className={link}>เข้าสู่ระบบ</Link>เพื่อเปิดแจ้งเตือนเมื่อราคาเข้าโซน</>}
+      {alerts.status === 'unavailable' && 'อ่านการแจ้งเตือนของคุณไม่สำเร็จ ลองโหลดหน้านี้ใหม่'}
+      {alerts.status === 'ready' && <>แจ้งเตือนครั้งเดียวต่อการเข้าโซนหนึ่งรอบ · ระบบตรวจราคาราวทุก 15 นาทีในช่วงที่ตลาดซื้อขาย แม้ไม่ได้เปิดแอป · <Link href="/alerts" className={link}>ดูการแจ้งเตือนทั้งหมด</Link></>}
+    </p>
+  );
+}
+
+function ZoneAlertToggle({ row, alerts }: { row: SupplyDemandRow; alerts: ZoneAlertControls }) {
+  if (alerts.status !== 'ready') return null;
+  const inside = row.role === 'active';
+  const on = findZoneAlert(alerts.alerts, row)?.enabled ?? false;
+  const saving = alerts.savingId === row.id;
+  return (
+    <div className="mt-1">
+      <Isolated>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={`แจ้งเตือนเมื่อราคาเข้า${zoneName(row)}`}
+          disabled={inside || alerts.savingId != null}
+          onClick={() => alerts.toggle(row)}
+          className="inline-flex min-h-9 items-center gap-2 text-[11px] text-slate-300 disabled:opacity-60"
+          data-testid={`sr-zone-${row.role}-${row.rank}-alert`}
+        >
+          <span aria-hidden="true" className={`flex h-4 w-7 items-center rounded-full border p-px ${on ? 'justify-end border-[var(--text)] bg-[var(--text)]' : 'border-slate-600'}`}>
+            <span className={`h-3 w-3 rounded-full ${on ? 'bg-[var(--bg)]' : 'bg-[var(--text-secondary)]'}`} />
+          </span>
+          {inside ? 'ราคาอยู่ในโซนแล้ว จึงตั้งเตือนไม่ได้' : saving ? 'กำลังบันทึก…' : on ? 'เปิดเตือนเมื่อเข้าโซน' : 'เตือนเมื่อเข้าโซน'}
+        </button>
+      </Isolated>
+      {alerts.error?.zoneId === row.id && <p role="alert" className="text-[11px] text-rose-300">{alerts.error.message}</p>}
+    </div>
+  );
+}
+
+function ZoneRow({ row, alerts, currency, basisLabel, contextEntitled, selected, onSelect }: {
   row: SupplyDemandRow;
+  alerts: ZoneAlertControls | null;
   currency: string;
   basisLabel: string;
   contextEntitled: boolean;
@@ -329,7 +382,7 @@ function ZoneRow({ row, currency, basisLabel, contextEntitled, selected, onSelec
   return (
     <li
       // Paler by surface and accent colour only: the text keeps its contrast.
-      className={`relative cursor-pointer rounded-md px-2.5 py-2 ${weak ? 'bg-slate-950/10' : 'bg-slate-950/50'} ${selected ? 'ring-1 ring-slate-400/70' : ''}`}
+      className={`relative cursor-pointer rounded-md px-2.5 py-2 ${weak ? 'bg-transparent' : 'bg-slate-950/50'} ${selected ? 'ring-1 ring-[var(--text-secondary)]' : ''}`}
       data-testid={testId}
       data-selected={selected ? 'true' : 'false'}
       data-weak={weak ? 'true' : 'false'}
@@ -375,6 +428,7 @@ function ZoneRow({ row, currency, basisLabel, contextEntitled, selected, onSelec
           <Isolated><LockedNotice capability="chart.sr.context" source={`chart.sr-${row.role}-${row.rank}`} variant="row" /></Isolated>
         </div>
       )}
+      {alerts && <ZoneAlertToggle row={row} alerts={alerts} />}
     </li>
   );
 }
