@@ -2,10 +2,11 @@ import { addDays } from './time';
 import type { MarketEvent, MarketEventKind } from './types';
 
 /**
- * ตัวเลขจริง | คาดการณ์ | ครั้งก่อน — what one release says, ready to print.
+ * ตัวเลขจริง | ตลาดคาด | ครั้งก่อน — what one release says, ready to print.
  *
  * Pure: no fetch, no cache, no clock of its own. `release-figures-provider.ts`
- * talks to biquote and `release-figures-service.ts` decides when.
+ * talks to biquote, `consensus.ts` reads what was typed in from the news, and
+ * `release-figures-service.ts` puts them together.
  *
  * NULL IS NOT ZERO. The feed sends null for "no value" and 0 for a real zero
  * (a flat PPI is news), so nothing here may test a value for truthiness.
@@ -22,7 +23,7 @@ export const RELEASE_SERIES: Partial<Record<MarketEventKind, { eventId: string; 
   FOMC: { eventId: 'a:840050014', label: 'อัตราดอกเบี้ย Fed' },
 };
 
-/** The only fields kept from a biquote row. */
+/** The only fields kept from a biquote row. Its forecast is not one of them: it is not consensus. */
 export interface ReleaseRow {
   eventId: string;
   /** UTC day biquote files the release under, `YYYY-MM-DD`. Not always the real one. */
@@ -33,9 +34,24 @@ export interface ReleaseRow {
   multiplier: string;
   digits: number;
   actual: number | null;
-  forecast: number | null;
   previous: number | null;
   revisedPrevious: number | null;
+}
+
+/** How a number is written. */
+export type ReleaseFormat = Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>;
+
+/** One release with biquote and the consensus file already put together. */
+export interface ReleaseNumbers extends ReleaseFormat {
+  actual: number | null;
+  /** Where `actual` came from when it was not biquote. */
+  actualSource: string | null;
+  /** Market consensus from the news. Never biquote's own forecast. */
+  forecast: number | null;
+  forecastSource: string | null;
+  previous: number | null;
+  revisedPrevious: number | null;
+  hasBiquote: boolean;
 }
 
 export interface ReleaseFigureView {
@@ -43,12 +59,16 @@ export interface ReleaseFigureView {
   actualLabel: string;
   /** True while the slot reads "รอประกาศ" rather than a number. */
   actualPending: boolean;
+  /** Named only when the number was typed in from the news. */
+  actualSource: string | null;
   forecastLabel: string;
+  forecastSource: string | null;
   previousLabel: string;
   previousRevised: boolean;
   comparisonTh: ComparisonLabel | null;
-  /** False when biquote had no row for this release and every slot is a placeholder. */
+  /** False when nothing about the result is known, from biquote or from the news. */
   hasSource: boolean;
+  hasBiquote: boolean;
 }
 
 export type ForecastCase = 'high' | 'near' | 'low';
@@ -79,7 +99,7 @@ const FLOAT_SLACK = 1e-9;
  */
 export function compareWithForecast(
   kind: MarketEventKind,
-  row: ReleaseRow,
+  row: ReleaseNumbers,
 ): { id: ForecastCase; labelTh: ComparisonLabel } | null {
   if (row.actual === null || row.forecast === null) return null;
   if (formatReleaseValue(row.actual, row) === formatReleaseValue(row.forecast, row)) {
@@ -104,7 +124,7 @@ export function utcDayOf(at: string): string {
 export const DATE_SLACK_DAYS = 1;
 
 /** The Saturday that ended the week a claims report covers. */
-function claimsWeekEnding(utcDay: string): string {
+export function claimsWeekEnding(utcDay: string): string {
   return addDays(utcDay, -(new Date(utcDay).getUTCDay() + 1));
 }
 
@@ -131,7 +151,7 @@ export function findReleaseRow(event: MarketEvent, rows: readonly ReleaseRow[]):
 
 export function toReleaseFigure(
   event: MarketEvent,
-  row: ReleaseRow | null,
+  row: ReleaseNumbers | null,
   now: string | Date,
 ): ReleaseFigureView | null {
   const series = RELEASE_SERIES[event.kind];
@@ -147,11 +167,14 @@ export function toReleaseFigure(
     metricLabel: series.label,
     actualLabel: pending ? PENDING_TH : print(actual),
     actualPending: pending,
+    actualSource: row?.actualSource ?? null,
     forecastLabel: print(row?.forecast ?? null),
+    forecastSource: row?.forecastSource ?? null,
     previousLabel: print(revised ?? row?.previous ?? null),
     previousRevised: revised !== null,
     comparisonTh: row ? compareWithForecast(event.kind, row)?.labelTh ?? null : null,
-    hasSource: row !== null,
+    hasSource: row !== null && (row.hasBiquote || row.actual !== null),
+    hasBiquote: row?.hasBiquote ?? false,
   };
 }
 
@@ -168,7 +191,7 @@ const MULTIPLIER_SUFFIX: Record<string, string> = { thousands: 'K', millions: 'M
 const FULL_COUNT_FLOOR = 100_000;
 
 /** The number as printed, before its K, M or B. */
-export function displayValue(value: number, { multiplier }: Pick<ReleaseRow, 'multiplier'>): number {
+export function displayValue(value: number, { multiplier }: Pick<ReleaseFormat, 'multiplier'>): number {
   return multiplier === 'thousands' && Math.abs(value) >= FULL_COUNT_FLOOR ? value / 1_000 : value;
 }
 
@@ -176,7 +199,7 @@ export function displayValue(value: number, { multiplier }: Pick<ReleaseRow, 'mu
 export function formatReleaseGap(
   actual: number,
   forecast: number,
-  format: Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>,
+  format: ReleaseFormat,
 ): string {
   const gap = Math.abs(displayValue(actual, format) - displayValue(forecast, format));
   // toFixed drops the float dust in 4.5 − 4.3.
@@ -186,7 +209,7 @@ export function formatReleaseGap(
 
 export function formatReleaseValue(
   value: number,
-  { unit, multiplier, digits }: Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>,
+  { unit, multiplier, digits }: ReleaseFormat,
 ): string {
   const scaled = displayValue(value, { multiplier });
   const magnitude = Math.abs(scaled).toLocaleString('en-US', {

@@ -14,7 +14,7 @@
     "PPI": "bls.gov/schedule/news_release/ppi.htm - Schedule of Releases for the Producer Price Index (08:30 AM ET)",
     "NFP": "bls.gov/schedule/news_release/empsit.htm - Schedule of Releases for the Employment Situation (08:30 AM ET)",
     "PCE": "bea.gov/news/schedule - Personal Income and Outlays (8:30 AM ET)",
-    "GDP": "bea.gov/news/schedule - Gross Domestic Product (8:30 AM ET)",
+    "GDP": "bea.gov/news/schedule - Gross Domestic Product (8:30 AM ET). The Q2 2026 third estimate was added on 2026-12-24 from its own release: “EMBARGOED UNTIL RELEASE AT 8:30 a.m. EDT, Wednesday, September 30, 2026”.",
     "FOMC": "federalreserve.gov/monetarypolicy/fomccalendars.htm - 2026 meetings Sep 15-16, Oct 27-28, Dec 8-9. Statement lands on the SECOND day at 2:00 p.m. ET (“For release at 2:00 p.m. EDT June 17, 2026”).",
     "JOBLESS_CLAIMS": "oui.doleta.gov/unemploy/claims_arch.asp - published every Thursday 8:30 a.m. ET, moved off Thursday only for a federal holiday. That page lists both moves in this window: Wednesday, November 25, 2026 and Wednesday, December 23, 2026. December 31 is not on the list, so it stays on Thursday. Re-checked 2026-12-24 through search-index copies of the page, which refuses automated reads."
   },
@@ -111,6 +111,17 @@
       "source": "DOL",
       "referencePeriod": "weekly",
       "at": "2026-09-24T12:30:00.000Z",
+      "etDisplay": "8:30 a.m. ET"
+    },
+    {
+      "id": "gdp-2026-09-30",
+      "kind": "GDP",
+      "titleTh": "ตัวเลขเศรษฐกิจ (GDP)",
+      "shortTh": "GDP",
+      "importance": "medium",
+      "source": "BEA",
+      "referencePeriod": "Q2 2026 third",
+      "at": "2026-09-30T12:30:00.000Z",
       "etDisplay": "8:30 a.m. ET"
     },
     {

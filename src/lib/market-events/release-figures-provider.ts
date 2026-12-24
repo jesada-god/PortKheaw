@@ -28,7 +28,6 @@ const rowSchema = z.object({
   multiplier: z.enum(['none', 'thousands', 'millions', 'billions']),
   digits: z.number().int().min(0).max(6),
   actual: value,
-  forecast: value,
   previous: value,
   revisedPrevious: value,
 });

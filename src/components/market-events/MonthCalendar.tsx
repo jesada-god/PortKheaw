@@ -446,7 +446,7 @@ function SelectedDayPanel({
           ))}
         </ul>
       )}
-      {day.items.some((item) => releases[item.id]?.hasSource) && (
+      {day.items.some((item) => releases[item.id]?.hasBiquote) && (
         <p
           className="px-3.5 pb-2.5 text-[10px] leading-4 text-[var(--text-muted)] sm:px-4"
           data-testid="market-events-release-credit"

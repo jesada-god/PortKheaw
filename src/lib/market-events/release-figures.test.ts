@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MARKET_EVENTS } from './calendar';
-import { findReleaseRow, formatReleaseValue, toReleaseFigure, type ReleaseRow } from './release-figures';
+import type { ConsensusEntry } from './consensus';
+import { findReleaseRow, formatReleaseValue, toReleaseFigure, type ReleaseNumbers, type ReleaseRow } from './release-figures';
 import { fetchReleaseRows } from './release-figures-provider';
 import {
   createReleaseFigureLoader,
@@ -20,9 +21,10 @@ const GDP = eventOf('gdp-2026-12-23');
 const PPI = eventOf('ppi-2026-12-15');
 const CLAIMS = eventOf('jobless-claims-2026-12-23');
 
-const row = (over: Partial<ReleaseRow> = {}): ReleaseRow => ({
+const row = (over: Partial<ReleaseRow & ReleaseNumbers> = {}): ReleaseRow & ReleaseNumbers => ({
   eventId: 'a:840030001', utcDay: '2026-12-15', period: null, unit: 'percent', multiplier: 'none', digits: 1,
-  actual: null, forecast: null, previous: null, revisedPrevious: null, ...over,
+  actual: null, forecast: null, previous: null, revisedPrevious: null,
+  actualSource: null, forecastSource: null, hasBiquote: true, ...over,
 });
 /** The two rows biquote served for 2026-12-23, both at 13:30Z. */
 const PCE_ROW = row({ eventId: 'a:840010002', utcDay: '2026-12-23', actual: 3.4, forecast: 3.2, previous: 3.3 });
@@ -163,6 +165,7 @@ it('keeps the official dates around the holidays', () => {
     .toEqual(['2026-11-25', '2026-12-03', '2026-12-10', '2026-12-17', '2026-12-23', '2026-12-31']);
   expect(daysOf('PCE')).toEqual(['2026-11-25', '2026-12-23']);
   expect(daysOf('GDP')).toEqual(['2026-11-25', '2026-12-23']);
+  expect(eventOf('gdp-2026-09-30')).toMatchObject({ at: '2026-09-30T12:30:00.000Z', referencePeriod: 'Q2 2026 third' });
   expect(daysOf('NFP')).toEqual(['2026-12-04']);
   expect(daysOf('CPI')).toEqual(['2026-12-10']);
   expect(daysOf('PPI')).toEqual(['2026-12-15']);
@@ -179,7 +182,10 @@ describe('the provider', () => {
 
   it('asks for the day and its neighbours and keeps only the fields and series the page prints', async () => {
     const fetchImpl = answering([raw, { eventId: 'a:1', name: 'something else' }]);
-    expect(await fetchReleaseRows('2026-12-23', fetchImpl)).toEqual([{ ...PCE_ROW, period: '2026-11-01' }]);
+    expect(await fetchReleaseRows('2026-12-23', fetchImpl)).toEqual([{
+      eventId: 'a:840010002', utcDay: '2026-12-23', period: '2026-11-01', unit: 'percent', multiplier: 'none', digits: 1,
+      actual: 3.4, previous: 3.3, revisedPrevious: null,
+    }]);
     expect(vi.mocked(fetchImpl).mock.calls[0][0])
       .toBe('https://biquote.io/api/calendar?from=2026-12-22&to=2026-12-25&countries=US');
   });
@@ -190,9 +196,65 @@ describe('the provider', () => {
     ['an empty answer', [], 200],
     ['an answer cut off at the row cap', Array.from({ length: 200 }, () => raw), 200],
     ['a number sent as text', [{ ...raw, actual: '3.4' }], 200],
-    ['a missing field', [{ ...raw, forecast: undefined }], 200],
+    ['a missing field', [{ ...raw, previous: undefined }], 200],
   ])('rejects %s', async (_name, body, status) => {
     await expect(fetchReleaseRows('2026-12-23', answering(body, status))).rejects.toThrow();
+  });
+});
+
+describe('biquote and the consensus file put together', () => {
+  const news = (value: number) => ({
+    value, unit: 'K' as const, source: 'Reuters', url: 'https://example.com/a', publishedOn: '2026-12-23',
+  });
+  const entry = (over: Partial<ConsensusEntry>): ConsensusEntry => ({
+    kind: 'JOBLESS_CLAIMS', releaseDate: '2026-12-23', period: 'week ending Dec 19, 2026', ...over,
+  });
+  const claims = (over: Partial<ReleaseRow & ReleaseNumbers> = {}) => row({
+    eventId: 'a:840140001', utcDay: '2026-12-23', unit: 'none', multiplier: 'thousands', digits: 0, ...over,
+  });
+  const read = async (rows: ReleaseRow[] | null, entries: ConsensusEntry[]) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const load = createReleaseFigureLoader({
+      fetchRows: async () => { if (!rows) throw new Error('down'); return rows; },
+      readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(AFTER), consensus: entries,
+    });
+    const view = (await load([CLAIMS.id]))[CLAIMS.id];
+    await load([CLAIMS.id]);
+    const warnings = warn.mock.calls.map(([message]) => message);
+    warn.mockRestore();
+    return { view, warnings };
+  };
+
+  it('never uses the forecast biquote sends', async () => {
+    const { view } = await read([claims({ actual: 181, forecast: 184, previous: 181 })], []);
+    expect(view).toMatchObject({ actualLabel: '181K', forecastLabel: '—', forecastSource: null, comparisonTh: null });
+    expect(view.outlook!.summary).toBeNull();
+  });
+
+  it('compares with consensus and names its source', async () => {
+    const { view, warnings } = await read([claims({ actual: 181, forecast: 184 })], [entry({ consensus: news(190) })]);
+    expect(view).toMatchObject({ forecastLabel: '190K', forecastSource: 'Reuters', actualSource: null, comparisonTh: 'ต่ำกว่าคาด' });
+    expect(view.outlook!.summary).not.toBeNull();
+    expect(warnings).toEqual([]);
+  });
+
+  it('fills in a missing actual, and hands over to biquote when it has one', async () => {
+    const typed = [entry({ consensus: news(190), actual: news(181) })];
+    expect((await read([claims()], typed)).view).toMatchObject({ actualLabel: '181K', actualSource: 'Reuters' });
+    expect(await read([claims({ actual: 181 })], typed)).toMatchObject({ view: { actualSource: null }, warnings: [] });
+    const differs = await read([claims({ actual: 183 })], typed);
+    expect(differs.view).toMatchObject({ actualLabel: '183K', actualSource: null });
+    expect(differs.warnings).toEqual(['[market-events] typed actual differs from biquote']);
+  });
+
+  it('works from the file alone when biquote is down', async () => {
+    const { view } = await read(null, [entry({ consensus: news(190), actual: news(181) })]);
+    expect(view).toMatchObject({ actualLabel: '181K', forecastLabel: '190K', hasSource: true, hasBiquote: false });
+  });
+
+  it('drops consensus rather than compare two scales', async () => {
+    const { view } = await read([claims({ actual: 181_000, multiplier: 'none' })], [entry({ consensus: news(190) })]);
+    expect(view).toMatchObject({ actualLabel: '181,000', forecastLabel: '—', comparisonTh: null });
   });
 });
 
