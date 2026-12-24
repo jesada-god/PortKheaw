@@ -28,6 +28,8 @@ const EXCHANGES: Array<{ pattern: RegExp; mic: string; timezone: string; support
   { pattern: /NYSE\s*ARCA|ARCA/i, mic: 'ARCX', timezone: 'America/New_York', supported: true },
   { pattern: /NYSE/i, mic: 'XNYS', timezone: 'America/New_York', supported: true },
   { pattern: /AMEX|NYSE\s*MKT/i, mic: 'XASE', timezone: 'America/New_York', supported: true },
+  // Cboe BZX, where many US ETFs (ARKK, PAVE, EFG) are listed. `Z` is Nasdaq Trader's code for it.
+  { pattern: /CBOE|^(?:Z|BATS)$/i, mic: 'BATS', timezone: 'America/New_York', supported: true },
   { pattern: /OTC/i, mic: 'OTCM', timezone: 'America/New_York', supported: true },
 ];
 
