@@ -15,6 +15,7 @@ eyes. In OKLab each pixel's colour is split into "how much jelly green" plus
 highlights hold almost no green and stay white, anti-aliased edges hold some
 and move by exactly that much, and the face is masked out and copied back.
 """
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -24,14 +25,14 @@ from scipy import ndimage
 BRAND = Path(__file__).resolve().parent.parent / 'public' / 'brand'
 OUT = BRAND / 'themed'
 
-# Body colour per theme as OKLCh (lightness, chroma, hue). The hue is the
-# theme's own accent; the lightness is lifted off it, because a body as dark as
-# the accent would swallow the black eyes and vanish on the logo's black plate.
+# Body colour per theme as OKLCh (lightness, chroma, hue). Candy pastels, about
+# as bright as the original lime: the theme's hue decides which colour Kheaw is,
+# but a body as deep as the accent looks heavy and swallows the black eyes.
 THEMES = {
-    'bitswap': (0.70, 0.120, 195),
-    'dokturek': (0.63, 0.205, 293),
-    'cosmic': (0.62, 0.085, 289),
-    'orchid': (0.60, 0.155, 336),
+    'bitswap': (0.86, 0.120, 190),
+    'dokturek': (0.78, 0.130, 300),
+    'cosmic': (0.80, 0.085, 282),
+    'orchid': (0.80, 0.130, 338),
 }
 # name -> (source, longest output side)
 ART = {
@@ -124,21 +125,26 @@ def dye(lab, rgb, alpha, target):
     return rgb * face[..., None] + dyed * (1 - face[..., None])
 
 
+def render(job):
+    art, theme = job
+    source, side = ART[art]
+    original = Image.open(BRAND / source).convert('RGBA')
+    original.thumbnail((side * 2, side * 2), Image.LANCZOS)
+    pixels = np.asarray(original, dtype=float) / 255
+    rgb, alpha = pixels[..., :3], pixels[..., 3]
+    dyed = np.dstack([dye(to_oklab(rgb), rgb, alpha, THEMES[theme]), alpha])
+    image = Image.fromarray(np.round(dyed * 255).astype('uint8'), 'RGBA')
+    image.thumbnail((side, side), Image.LANCZOS)
+    path = OUT / f'{art}-{theme}.webp'
+    image.save(path, quality=90, alpha_quality=100, method=6)
+    return f'{path.name}: {image.size} {path.stat().st_size // 1024} KB'
+
+
 def main():
     OUT.mkdir(exist_ok=True)
-    for art, (source, side) in ART.items():
-        original = Image.open(BRAND / source).convert('RGBA')
-        original.thumbnail((side * 2, side * 2), Image.LANCZOS)
-        pixels = np.asarray(original, dtype=float) / 255
-        rgb, alpha = pixels[..., :3], pixels[..., 3]
-        lab = to_oklab(rgb)
-        for theme, target in THEMES.items():
-            dyed = np.dstack([dye(lab, rgb, alpha, target), alpha])
-            image = Image.fromarray(np.round(dyed * 255).astype('uint8'), 'RGBA')
-            image.thumbnail((side, side), Image.LANCZOS)
-            path = OUT / f'{art}-{theme}.webp'
-            image.save(path, quality=90, alpha_quality=100, method=6)
-            print(f'{path.name}: {image.size} {path.stat().st_size // 1024} KB')
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        for line in pool.map(render, [(art, theme) for art in ART for theme in THEMES]):
+            print(line)
 
 
 if __name__ == '__main__':
