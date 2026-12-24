@@ -2,6 +2,7 @@ import 'server-only';
 import { SharedRequestCache, type CacheResolution } from '@/src/lib/shared-request-cache';
 import { recordProviderCall } from '@/src/lib/monitoring/provider-call-meter';
 import { MarketDataError } from './errors';
+import { exchangeDisplayName } from './exchange-names';
 import {
   companyProfileSourceHash,
   createCompanyProfileSnapshotRepository,
@@ -293,6 +294,8 @@ export class CompanyProfileService {
 
       return {
         ...resolution.value,
+        // Here, not at a source: stored rows and every provider pass this line.
+        data: { ...resolution.value.data, exchange: exchangeDisplayName(resolution.value.data.exchange) },
         provider: providerUsed,
         providerUsed,
         fallbackUsed,

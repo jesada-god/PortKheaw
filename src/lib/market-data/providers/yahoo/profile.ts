@@ -1,3 +1,4 @@
+import { exchangeDisplayName } from '@/src/lib/market-data/exchange-names';
 import { z } from 'zod';
 import { MarketDataError, mapProviderFailure } from '../../errors';
 import type { StockKeyFigures } from '@/src/lib/stock-detail/key-figures-view';
@@ -183,23 +184,6 @@ function epochDate(value: number | null | undefined): Date | null {
 }
 
 /**
- * Yahoo splits Nasdaq by listing tier and runs "NYSEArca" together. The rest of
- * the product says "NASDAQ" and "NYSE Arca", and the header prints whatever name
- * the profile carries.
- */
-const EXCHANGE_NAMES: Record<string, string> = {
-  NasdaqGS: 'NASDAQ',
-  NasdaqGM: 'NASDAQ',
-  NasdaqCM: 'NASDAQ',
-  NYSEArca: 'NYSE Arca',
-};
-
-function exchangeName(value: string | null | undefined): string | null {
-  const name = text(value);
-  return name === null ? null : EXCHANGE_NAMES[name] ?? name;
-}
-
-/**
  * `BRK.B` is how this app writes share classes; Yahoo writes `BRK-B`. Exchange
  * suffixes such as `PTT.BK` or `SHOP.TO` are two or more letters and are kept.
  */
@@ -229,7 +213,7 @@ export function normalizeYahooProfile(input: unknown, symbol: string): CompanyPr
     symbol,
     name,
     description: text(asset?.longBusinessSummary),
-    exchange: exchangeName(price?.exchangeName),
+    exchange: exchangeDisplayName(price?.exchangeName),
     currency: text(price?.currency),
     country: text(asset?.country),
     sector: text(asset?.sector),
