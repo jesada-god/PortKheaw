@@ -154,6 +154,9 @@ describe('admin access vertical slice', () => {
     const profile = readCode('app/profile/page.tsx');
     expect(profile).toContain('{access.isAdmin && (');
     expect(profile).toContain('<AdminPreviewSelector');
+    expect(profile).toMatch(/\{access\.isAdmin && \(\s*<Link\s+href="\/admin"\s+prefetch=\{false\}/);
+    // Its only way into the console is that one gated link.
+    expect(profile.match(/\/admin"/g)).toHaveLength(1);
 
     const subscription = readCode('app/settings/subscription/page.tsx');
     expect(subscription).toContain('{access.isAdmin && <AdminAccessCard');

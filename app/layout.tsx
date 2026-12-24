@@ -158,6 +158,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
           >
             <MainLayout
               authenticated={entitlement.authenticated}
+              isAdmin={entitlement.isAdmin}
               banner={<AdminPreviewBanner entitlement={entitlement} />}
               announcement={entitlement.authenticated ? <ReleaseAnnouncementGate /> : null}
             >

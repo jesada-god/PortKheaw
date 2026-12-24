@@ -1,10 +1,12 @@
-import { Home, LogIn, PieChart, Search, Star, Wrench, type LucideIcon } from 'lucide-react';
+import { Home, LogIn, PieChart, Search, ShieldCheck, Star, Wrench, type LucideIcon } from 'lucide-react';
 
 export interface PrimaryNavItem {
   /** Thai label. Doubles as the link's accessible name and its tooltip. */
   readonly name: string;
   readonly href: string;
   readonly icon: LucideIcon;
+  /** `false` stops the link being fetched before it is opened. */
+  readonly prefetch?: false;
 }
 
 /**
@@ -22,6 +24,31 @@ export const primaryNavItems: readonly PrimaryNavItem[] = [
   { name: 'พอร์ต', href: '/portfolio', icon: PieChart },
   { name: 'เครื่องมือ', href: '/tools', icon: Wrench },
 ];
+
+/**
+ * The operator console's slot, after the five every reader has.
+ *
+ * Offering it is a convenience and never the boundary: middleware and
+ * `requireAdminPage` refuse the console to anybody else. It is not prefetched
+ * because each request to `/admin` runs those checks, so a dock on every page
+ * would record a second-factor refusal each time an operator who has not
+ * presented one merely looked at the product.
+ */
+export const adminNavItem: PrimaryNavItem = {
+  name: 'แอดมิน', href: '/admin', icon: ShieldCheck, prefetch: false,
+};
+
+const adminNavItems: readonly PrimaryNavItem[] = [...primaryNavItems, adminNavItem];
+
+/** What the dock offers this reader. */
+export function dockNavItems({ authenticated, isAdmin, pathname }: {
+  authenticated: boolean;
+  isAdmin: boolean;
+  pathname: string;
+}): readonly PrimaryNavItem[] {
+  if (!authenticated) return anonymousNavItems(pathname);
+  return isAdmin ? adminNavItems : primaryNavItems;
+}
 
 /**
  * What the dock offers somebody who is not signed in.
