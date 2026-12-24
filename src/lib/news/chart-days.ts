@@ -94,10 +94,11 @@ export function pinNews(
   bars: readonly CanonicalBar[],
   interval: CandleInterval,
 ): NewsPin[] {
-  const days = bars.map((bar) => barDayKey(bar.time));
+  const span = interval === 'Week' ? 7 : interval === 'Month' ? 31 : 0;
+  const daily = interval === '1D' || span > 0;
+  const days = bars.map((bar) => barDayKey(bar.time, !daily));
   const firstBarOf = new Map<string, number>();
   days.forEach((day, index) => { if (!firstBarOf.has(day)) firstBarOf.set(day, index); });
-  const span = interval === 'Week' ? 7 : interval === 'Month' ? 31 : 0;
 
   const indexFor = (day: string): number | null => {
     if (!span) return firstBarOf.get(day) ?? null;
@@ -120,7 +121,6 @@ export function pinNews(
     }
     if (index != null) byBar.set(index, [...(byBar.get(index) ?? []), article]);
   }
-  const daily = interval === '1D' || span > 0;
   return [...byBar.entries()].sort(([left], [right]) => left - right).map(([index, list]) => {
     // The bar did not move on a story that came out after it.
     const hasResults = list.some((article) => !later.has(article) && mentionsResults(article));

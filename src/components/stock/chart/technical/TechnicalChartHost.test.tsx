@@ -52,7 +52,9 @@ vi.mock('lightweight-charts', () => {
       markers.created.push({ series, set });
       return { setMarkers: set };
     }),
-    createChart: vi.fn((container: HTMLElement, chartOptions: Record<string, unknown>) => {
+    TickMarkType: { Year: 0, Month: 1, DayOfMonth: 2, Time: 3, TimeWithSeconds: 4 },
+    defaultHorzScaleBehavior: () => class {},
+    createChartEx: vi.fn((container: HTMLElement, _behavior: unknown, chartOptions: Record<string, unknown>) => {
       const series: SeriesStub[] = [];
       const panes: Array<{ setStretchFactor: ReturnType<typeof vi.fn> }> = [
         { setStretchFactor: vi.fn() }, { setStretchFactor: vi.fn() },

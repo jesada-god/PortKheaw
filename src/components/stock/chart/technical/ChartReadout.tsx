@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { readBar, volumeAverageLabel } from '@/src/lib/analytics/bar-readout';
 import type { CanonicalBar } from '@/src/lib/analytics/canonical-bars';
-import { barTimeZone, thaiBarDay } from '@/src/lib/analytics/trading-day';
+import { barTimeZone, thaiBarDay, thaiBarTime } from '@/src/lib/analytics/trading-day';
 import type { CandleInterval } from '@/src/lib/market-data/candles/contracts';
 import { formatPrice } from '@/src/utils/format';
 import { RESISTANCE_TEXT, SUPPORT_TEXT } from './SupportResistancePanel';
@@ -23,8 +23,7 @@ function when(time: number, interval: CandleInterval): string {
   if (interval === '1D') return thaiBarDay(time);
   if (interval === 'Week') return `สัปดาห์ ${thaiBarDay(time)}`;
   if (interval === 'Month') return new Date(time * 1_000).toLocaleDateString('th-TH', { month: 'short', year: 'numeric', timeZone: barTimeZone(time) });
-  const clock = new Date(time * 1_000).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: barTimeZone(time) });
-  return `${thaiBarDay(time)} ${clock}`;
+  return thaiBarTime(time);
 }
 
 /**

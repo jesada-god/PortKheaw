@@ -1,7 +1,7 @@
 'use client';
 
 import type { Benchmark } from '@/src/lib/analytics/benchmark-compare';
-import { barTimeZone, thaiBarDay } from '@/src/lib/analytics/trading-day';
+import { thaiBarDay, thaiBarTime } from '@/src/lib/analytics/trading-day';
 
 /** Mid-tones that read on the light and the dark chart, and match no EMA. */
 export const BENCHMARK_COLORS: Record<Benchmark, string> = { SPY: '#8b95a7', QQQ: '#14b8a6' };
@@ -18,8 +18,7 @@ const percent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
 
 function startOf(time: number, intraday: boolean): string {
   if (!intraday) return thaiBarDay(time);
-  const clock = new Date(time * 1_000).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: barTimeZone(time) });
-  return `${thaiBarDay(time)} ${clock}`;
+  return thaiBarTime(time);
 }
 
 /** While a benchmark is on: both changes, from the same first bar on screen. */

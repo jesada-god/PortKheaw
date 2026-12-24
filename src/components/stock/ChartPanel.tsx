@@ -173,7 +173,7 @@ export function ChartPanel({
           <option value="regular">Regular only</option>
         </select>
       )}
-      <span>{sessionScopeLabel(marketKind, session)}</span>
+      <span>{sessionScopeLabel(marketKind, session)}{intraday && ' · เวลานิวยอร์ก'}</span>
     </span>
   );
 

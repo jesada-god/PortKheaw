@@ -6,7 +6,7 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
-  createChart,
+  createChartEx,
   createSeriesMarkers,
   type AutoscaleInfo,
   type IChartApi,
@@ -30,6 +30,7 @@ import {
 import { getChartThemeColors, subscribeToAppearanceChange } from '@/src/themes/chart-theme';
 import { formatPrice } from '@/src/utils/format';
 import { fitPriceRange, type ChartOverlay } from './chart-levels';
+import { NewYorkTimeScale, chartTimeOptions } from './chart-time';
 import { LevelPrimitive, gutterWidth } from './level-primitive';
 
 /** A visible logical bar-index range, reported for viewport-scoped analytics. */
@@ -235,6 +236,7 @@ export function TechnicalChartHost({
   const markersRef = useRef<{ series: PriceSeries; plugin: ISeriesMarkersPluginApi<Time> } | null>(null);
   const rsiRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const macdRefs = useRef<Array<ISeriesApi<'Line'> | ISeriesApi<'Histogram'>>>([]);
+  const timeScaleBehaviorRef = useRef<NewYorkTimeScale | null>(null);
   const primitiveRef = useRef<LevelPrimitive | null>(null);
   const overlayRef = useRef(overlay);
   const previousBarsRef = useRef<DisplayBar[]>([]);
@@ -278,7 +280,9 @@ export function TechnicalChartHost({
     const compareSeries = compareRefs.current;
     disposedRef.current = false;
     const fontFamily = getComputedStyle(container).fontFamily || 'sans-serif';
-    const chart = createChart(container, layout(fontFamily));
+    const timeScaleBehavior = new NewYorkTimeScale();
+    timeScaleBehaviorRef.current = timeScaleBehavior;
+    const chart: IChartApi = createChartEx(container, timeScaleBehavior, layout(fontFamily));
     chartRef.current = chart;
     const unsubscribeAppearance = subscribeToAppearanceChange(window, () => {
       if (disposedRef.current || chartRef.current !== chart) return;
@@ -439,8 +443,11 @@ export function TechnicalChartHost({
     });
   }, [ready, seriesKind, pricePrecision, priceScale]);
 
+  // Before the bars are written below: writing them is what places the date marks.
   useLayoutEffect(() => {
-    if (ready && !disposedRef.current) chartRef.current?.applyOptions({ timeScale: { timeVisible: !dateOnly } });
+    if (!ready || disposedRef.current) return;
+    if (timeScaleBehaviorRef.current) timeScaleBehaviorRef.current.intraday = !dateOnly;
+    chartRef.current?.applyOptions(chartTimeOptions(!dateOnly));
   }, [ready, dateOnly]);
 
   /**

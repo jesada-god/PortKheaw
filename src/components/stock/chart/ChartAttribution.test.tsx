@@ -53,7 +53,7 @@ function chartCallSites(): string[] {
       const path = `${directory}/${entry.name}`;
       if (entry.isDirectory()) { walk(path); continue; }
       if (!/\.tsx?$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) continue;
-      if (read(path).includes('createChart(')) found.push(path);
+      if (/createChart(Ex)?\(/.test(read(path))) found.push(path);
     }
   };
   walk('src');
@@ -186,7 +186,7 @@ describe('every screen that draws a chart', () => {
 
   it('has no chart left anywhere in the app without one', () => {
     // The pair above is the whole surface only for as long as nobody adds a third
-    // `createChart`. A new one inherits neither the option nor the credit, so it
+    // `createChart` or `createChartEx`. A new one inherits neither the option nor the credit, so it
     // has to come here and be given both — this is what makes that unavoidable.
     expect(chartCallSites().sort()).toEqual([
       'src/components/stock/chart/LightweightChartHost.tsx',

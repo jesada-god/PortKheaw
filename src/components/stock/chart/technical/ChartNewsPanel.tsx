@@ -47,7 +47,7 @@ export function ChartNewsPanel({ pins, selected, interval, onSelect }: {
     <section ref={panelRef} className="scroll-mb-[var(--dock-clearance)] px-4 text-sm" data-testid="chart-news-panel" aria-label="ข่าวบนกราฟ">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-semibold">
-          ข่าวใน{period}นั้น <span className="font-normal text-[var(--text-secondary)]">· {thaiBarDay(selected.time)}{selected.hasResults && ' · มีข่าวงบ'}</span>
+          ข่าวใน{period}นั้น <span className="font-normal text-[var(--text-secondary)]">· {thaiBarDay(selected.time, period === 'วัน' && interval !== '1D')}{selected.hasResults && ' · มีข่าวงบ'}</span>
         </h3>
         <span className="flex gap-1.5">
           <button type="button" className={BUTTON} disabled={index <= 0} onClick={() => onSelect(pins[index - 1].time)} aria-label="ข่าวก่อนหน้า">ก่อนหน้า</button>

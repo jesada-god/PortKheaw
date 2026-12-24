@@ -49,7 +49,7 @@ describe('Phase 11 market UI production contract', () => {
 
   it('renders the technical suite from a single chart instance so candles and volume share one time scale', () => {
     const host = read('src/components/stock/chart/technical/TechnicalChartHost.tsx');
-    expect(host.match(/createChart\(/g) ?? []).toHaveLength(1);
+    expect(host.match(/createChart(?:Ex)?\(/g) ?? []).toHaveLength(1);
     // Candles and volume are panes of that one chart, not two synchronized charts.
     // The price series itself comes from the shared factory, which is the only
     // place a chart type decides which lightweight-charts series draws the bars.
