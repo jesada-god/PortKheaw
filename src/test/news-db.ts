@@ -6,6 +6,7 @@ import type { NewsFetchResult, NewsProvider, ProviderArticle } from '@/src/lib/n
 import { createNewsStore, NewsStoreError, type NewsRpc } from '@/src/lib/news/store';
 
 export const NEWS_MIGRATION = '202612240003_news_articles.sql';
+export const OVERVIEW_MIGRATION = '202612240005_news_market_overview.sql';
 export const readMigration = (name: string) => readFileSync(resolve(process.cwd(), 'supabase/migrations', name), 'utf8');
 
 /** Only the columns `list_news_followed_symbols` reads. */
@@ -26,6 +27,7 @@ export async function createNewsDatabase() {
   const db = new PGlite();
   await db.exec(APP_TABLES);
   await db.exec(readMigration(NEWS_MIGRATION));
+  await db.exec(readMigration(OVERVIEW_MIGRATION));
   const rpc: NewsRpc = async (name, args) => {
     const keys = Object.keys(args);
     try {
@@ -41,7 +43,7 @@ export async function createNewsDatabase() {
   return {
     db,
     store: createNewsStore(rpc),
-    reset: () => db.exec(`truncate public.news_articles, public.news_article_symbols, public.news_ingest_state,
+    reset: () => db.exec(`truncate public.news_market_overview, public.news_articles, public.news_article_symbols, public.news_ingest_state,
       public.news_quota_usage, public.watchlist_items, public.portfolio_transactions, public.portfolios cascade`),
   };
 }

@@ -4,10 +4,11 @@ import { z } from 'zod';
 import { symbolSchema } from '@/src/lib/market-data/validation';
 import { NEWS_MAX_COUNT, selectLatestNews } from './feed';
 import { MARKET_WIDE_NEWS_LIMIT } from './market-wide';
+import { loadMarketStories } from './market-list';
 import { loadPersonalizedNews, NEWS_READ_MARGIN } from './personalized';
 import { getNewsStore, NewsStoreError, toListArticle, type NewsStore } from './store';
 import { canonicalNewsSymbol } from './symbols';
-import type { NewsArticle } from './types';
+import type { NewsArticle, NewsOverview } from './types';
 
 /**
  * The news a page shows.
@@ -46,6 +47,18 @@ export async function readNews<T>(getStore: () => NewsStore | null, empty: T, re
 const latest = async (rows: ReturnType<NewsStore['listMarket']>, limit: number) =>
   selectLatestNews((await rows).map(toListArticle), limit);
 
+/** The overview is an extra: when it is missing, old or unreadable the list stands alone. */
+async function currentOverview(deps: NewsRouteDependencies): Promise<NewsOverview | null> {
+  try {
+    const overview = await readNews(deps.getStore, null, (store) => store.overview());
+    return overview && deps.now().getTime() - Date.parse(overview.generated_at) <= OVERVIEW_MAX_AGE_MS ? overview : null;
+  } catch (cause) {
+    console.error(JSON.stringify({ event: 'news_overview_read_failed', detail: cause instanceof NewsStoreError ? cause.message : 'unknown error' }));
+    return null;
+  }
+}
+const OVERVIEW_MAX_AGE_MS = 48 * 3_600_000;
+
 export async function handleNewsRequest(
   request: NextRequest,
   dependencies: Partial<NewsRouteDependencies> = {},
@@ -76,9 +89,10 @@ export async function handleNewsRequest(
           portfolioSymbols: portfolio.data, watchlistSymbols: watchlist.data, industryNames: industries.data,
         }, store);
       }
-      return latest(store.listMarket(MARKET_WIDE_NEWS_LIMIT * NEWS_READ_MARGIN), MARKET_WIDE_NEWS_LIMIT);
+      return latest(loadMarketStories(store, MARKET_WIDE_NEWS_LIMIT), MARKET_WIDE_NEWS_LIMIT);
     });
-    return NextResponse.json({ data: { articles, nextCursor: null }, error: null, meta: { ...meta, status: 'live' } }, { headers });
+    const overview = symbol ? null : await currentOverview(deps);
+    return NextResponse.json({ data: { articles, nextCursor: null, overview }, error: null, meta: { ...meta, status: 'live' } }, { headers });
   } catch (cause) {
     console.error(JSON.stringify({ event: 'news_read_failed', route: '/api/news', detail: cause instanceof NewsStoreError ? cause.message : 'unknown error' }));
     return NextResponse.json({

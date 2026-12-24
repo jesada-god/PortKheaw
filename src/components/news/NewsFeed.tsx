@@ -16,8 +16,9 @@ import {
   visibleScopedCount,
   type NewsScope,
 } from '@/src/lib/news/scope';
-import type { NewsArticle, NewsPage } from '@/src/lib/news/types';
+import type { NewsArticle, NewsOverview, NewsPage } from '@/src/lib/news/types';
 import { NEWS_REFRESH_MS, newsErrorMessage, newsViewState } from './news-policy';
+import { NewsOverviewCard } from './NewsOverviewCard';
 import { NewsStoryRow } from './NewsStoryRow';
 import { useStore } from '@/src/store/useStore';
 import { useAppVisible } from '@/src/hooks/useAppVisible';
@@ -138,7 +139,7 @@ export function NewsFeed({
     industryNames.join(','),
   ].join('|');
   const feedKey = symbol ?? (marketWide ? 'market-wide' : (personalizedKey || 'market'));
-  const [feed, setFeed] = useState<{ key: string; articles: NewsArticle[]; loadedAt?: number }>({ key: '', articles: [] });
+  const [feed, setFeed] = useState<{ key: string; articles: NewsArticle[]; loadedAt?: number; overview?: NewsOverview | null }>({ key: '', articles: [] });
   const [expandedFor, setExpandedFor] = useState<string | null>(null);
   /*
    * The selected tab, carried with the feed it belongs to for the same reason
@@ -219,6 +220,7 @@ export function NewsFeed({
           key: feedKey,
           articles: selectLatestNews(result.data.articles, withScopeFilter ? SCOPED_FEED_LIMIT : NEWS_MAX_COUNT),
           loadedAt: Date.now(),
+          overview: result.data.overview,
         });
         setTimestamp(result.meta.asOf ?? result.meta.timestamp);
         setError(undefined);
@@ -422,8 +424,11 @@ export function NewsFeed({
     )
     : null;
 
+  const overview = home && feed.key === feedKey && state === 'ready' ? feed.overview : null;
+
   return (
-    <div ref={root} className={tabs ? (home ? 'space-y-3' : 'space-y-4') : undefined}>
+    <div ref={root} className={tabs || overview ? (home ? 'space-y-3' : 'space-y-4') : undefined}>
+      {overview && <NewsOverviewCard overview={overview} />}
       {tabs}
       {content}
     </div>

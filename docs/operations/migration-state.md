@@ -100,7 +100,9 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-None. Every file in `supabase/migrations/` is applied to production.
+1. `202612240005_news_market_overview.sql`
+
+The news list works without it; only the overview card waits for it.
 
 `202612240003` and `202612240004` (the news job) were run in the production SQL
 editor on 2026-12-23 and read back: four tables with row-level security, no

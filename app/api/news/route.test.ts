@@ -15,7 +15,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('GET /api/news', () => {
   it('returns the same envelope shape on success', async () => {
-    const response = await handleNewsRequest(request(), { getStore: storeOf({ listMarket: async () => [story] }), now });
+    const response = await handleNewsRequest(request(), { getStore: storeOf({ listMarket: async () => [story], listBySymbols: async () => [], overview: async () => null }), now });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       data: {
@@ -24,6 +24,7 @@ describe('GET /api/news', () => {
           url: null, imageUrl: null, symbols: ['SPY'],
         }],
         nextCursor: null,
+        overview: null,
       },
       error: null,
       meta: { provider: null, timestamp: '2026-07-20T04:00:00.000Z', asOf: null, status: 'live' },
@@ -38,7 +39,7 @@ describe('GET /api/news', () => {
 
   it('is empty, not broken, with no database or before the migration', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const unmigrated = storeOf({ listMarket: async () => { throw new NewsStoreError('list_news_articles', 'PGRST202'); } });
+    const unmigrated = storeOf({ listMarket: async () => { throw new NewsStoreError('list_news_articles', 'PGRST202'); }, listBySymbols: async () => [] });
     for (const getStore of [() => null, unmigrated]) {
       const response = await handleNewsRequest(request(), { getStore, now });
       expect(response.status).toBe(200);
