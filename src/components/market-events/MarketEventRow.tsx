@@ -1,11 +1,12 @@
 import type { FeedItem } from '@/src/lib/market-events/feed';
 import type { EventFigureView } from '@/src/lib/market-events/figures';
 import type { EventReactionView } from '@/src/lib/market-events/reactions';
-import {
-  OUTLOOK_DISCLAIMER_TH,
-  type Leans,
-  type ReleaseOutlook,
-  type ReleaseView,
+import type { ReactNode } from 'react';
+import type { ComparisonLabel } from '@/src/lib/market-events/release-figures';
+import type {
+  Leans,
+  ReleaseOutlook,
+  ReleaseView,
 } from '@/src/lib/market-events/release-outlook';
 import type { MarketEventImportance } from '@/src/lib/market-events/types';
 
@@ -136,7 +137,7 @@ export function MarketEventRow({
           {item.titleTh}
         </span>
         <span className="mt-0.5 block text-[11px] leading-4 text-[var(--text-muted)]">
-          {item.source} · {item.referencePeriod}
+          {item.referencePeriod}
           {item.etNoteTh && (
             <>
               {' · '}
@@ -163,16 +164,23 @@ export function MarketEventRow({
 /**
  * ตัวเลขจริง | ตลาดคาด | ครั้งก่อน.
  *
- * Consensus is named after the publisher it was read from. So is an actual that
- * biquote never carried.
- *
  * It takes the full width of the row rather than the title's column: on a 375px
  * phone that column is about 200px, too narrow for three numbers side by side.
  *
- * The comparison is in a neutral colour on purpose. Above forecast is good news
- * for payrolls and bad news for inflation, so green or red would be an opinion.
+ * Green is above consensus and red is below it, by the owner's decision. It says
+ * where the number landed, not whether that is good: high inflation is green too.
+ * The words under the number say the same thing without the colour.
  */
+const COMPARISON_STYLE: Record<ComparisonLabel, string> = {
+  สูงกว่าคาด: 'text-[var(--positive)]',
+  สูงกว่าคาดเล็กน้อย: 'text-[var(--positive)]',
+  ตามคาด: 'text-[var(--text)]',
+  ต่ำกว่าคาดเล็กน้อย: 'text-[var(--negative)]',
+  ต่ำกว่าคาด: 'text-[var(--negative)]',
+};
+
 function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: string }) {
+  const tone = release.comparisonTh ? COMPARISON_STYLE[release.comparisonTh] : 'text-[var(--text)]';
   return (
     <div
       className="mt-2 min-w-0 basis-full rounded-lg bg-[var(--surface-elevated)] px-3 py-2"
@@ -185,21 +193,19 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
           <dd
             className={release.actualPending
               ? 'text-sm font-medium leading-6 text-[var(--text-secondary)]'
-              : 'text-lg font-bold leading-6 tabular-nums text-[var(--text)]'}
+              : `text-lg font-bold leading-6 tabular-nums ${tone}`}
           >
             {release.actualLabel}
           </dd>
           {release.comparisonTh && (
-            <dd className="text-[11px] leading-4 text-[var(--text-secondary)]" data-testid={`${testId}-comparison`}>
+            <dd className={`text-[11px] font-medium leading-4 ${tone}`} data-testid={`${testId}-comparison`}>
               {release.comparisonTh}
             </dd>
           )}
-          {release.actualSource && <SourceName name={release.actualSource} />}
         </div>
         <div className="min-w-0" data-testid={`${testId}-forecast`}>
           <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ตลาดคาด</dt>
           <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.forecastLabel}</dd>
-          {release.forecastSource && <SourceName name={release.forecastSource} />}
         </div>
         <div className="min-w-0" data-testid={`${testId}-previous`}>
           <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ครั้งก่อน</dt>
@@ -214,15 +220,12 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
   );
 }
 
-function SourceName({ name }: { name: string }) {
-  return <dd className="break-words text-[11px] leading-4 text-[var(--text-muted)]">{name}</dd>;
-}
-
 /**
- * What the number tends to mean for US stocks and gold.
+ * What the number tends to mean for US stocks and gold: the directions at a
+ * glance, and the reasons behind one tap.
  *
- * The leans are words in neutral chips, for the reason the comparison above is
- * neutral, and so that nothing rests on telling two colours apart.
+ * The leans are words in neutral chips, so that the green and red above keep one
+ * meaning. The disclaimer is printed once for the whole day, by the panel.
  */
 function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: string }) {
   const { cases, summary } = outlook;
@@ -231,38 +234,52 @@ function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: st
       className="mt-2 border-t border-[var(--hairline)] pt-2 text-xs leading-5 text-[var(--text-secondary)]"
       data-testid={testId}
     >
-      <h4 className={`font-semibold text-[var(--text)] ${summary ? 'text-sm leading-6' : ''}`}>
-        {outlook.headingTh}
-      </h4>
       {outlook.statusTh && <p className="font-medium text-[var(--text)]">{outlook.statusTh}</p>}
-      {outlook.introTh && <p>{outlook.introTh}</p>}
+      {summary && <LeanChips stocks={summary.stocks} gold={summary.gold} />}
       {cases.length > 0 && (
-        <ul className="mt-1.5 space-y-2.5">
-          {cases.map((item) => (
-            <li key={item.id} data-testid={`${testId}-${item.id}`}>
-              <p className="font-medium text-[var(--text)]">{item.titleTh}</p>
-              <LeanChips stocks={item.stocks} gold={item.gold} />
-              <p className="mt-1">{item.bodyTh}</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          <h4 className="font-semibold text-[var(--text)]">{outlook.headingTh}</h4>
+          <ul className="mt-1 space-y-2">
+            {cases.map((item) => (
+              <li key={item.id} data-testid={`${testId}-${item.id}`}>
+                <p className="font-medium text-[var(--text)]">{item.titleTh}</p>
+                <LeanChips stocks={item.stocks} gold={item.gold} />
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      {summary && (
-        <div data-testid={`${testId}-summary`}>
-          <LeanChips stocks={summary.stocks} gold={summary.gold} />
-          <p className="mt-1">{summary.bodyTh}</p>
-        </div>
-      )}
-      {outlook.revisionTh && <p className="mt-1">{outlook.revisionTh}</p>}
-      {summary && (
-        <p className="mt-1">
-          <span className="font-medium text-[var(--text)]">ดูต่อ:</span> {summary.watchTh}
-        </p>
-      )}
-      {(summary || cases.length > 0) && (
-        <p className="mt-2 text-[11px] leading-4 text-[var(--text-muted)]">{OUTLOOK_DISCLAIMER_TH}</p>
-      )}
+      <MoreDetail testId={`${testId}-more`}>
+        {cases.length === 0 && <p className="font-semibold text-[var(--text)]">{outlook.headingTh}</p>}
+        {outlook.introTh && <p>{outlook.introTh}</p>}
+        {cases.map((item) => (
+          <p key={item.id}>
+            <span className="font-medium text-[var(--text)]">{item.titleTh}:</span> {item.bodyTh}
+          </p>
+        ))}
+        {summary && <p>{summary.bodyTh}</p>}
+        {outlook.revisionTh && <p>{outlook.revisionTh}</p>}
+        {summary && (
+          <p>
+            <span className="font-medium text-[var(--text)]">ดูต่อ:</span> {summary.watchTh}
+          </p>
+        )}
+      </MoreDetail>
     </div>
+  );
+}
+
+/** Closed until asked for. Native, so it opens without any script. */
+export function MoreDetail({ children, testId }: { children: ReactNode; testId: string }) {
+  return (
+    <details className="group mt-1 text-xs leading-5 text-[var(--text-secondary)]" data-testid={testId}>
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium text-[var(--text)] [&::-webkit-details-marker]:hidden">
+        <span className="group-open:hidden">ดูรายละเอียด</span>
+        <span className="hidden group-open:inline">ย่อรายละเอียด</span>
+        <span aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none">▾</span>
+      </summary>
+      <div className="space-y-1.5 pb-1">{children}</div>
+    </details>
   );
 }
 

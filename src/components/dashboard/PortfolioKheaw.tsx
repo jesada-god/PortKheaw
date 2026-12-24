@@ -4,13 +4,12 @@ import { KheawStage, type KheawMood } from '@/src/components/brand/KheawStage';
 import { mascotMotion, portfolioGoalMascotAsset } from '@/src/components/portfolio/PortfolioGoalMascot';
 import {
   portfolioAssetCount,
-  portfolioEmptyMascotState,
-  portfolioTodayState,
-  resolvePortfolioMascotState,
+  portfolioSummaryMascotState,
   type PortfolioMascotState,
 } from '@/src/lib/portfolio/goal-card';
 import { signedPercent } from '@/src/lib/portfolio/presentation';
 import type { PortfolioSummary } from '@/src/lib/portfolio/types';
+import { percentTone } from './overview-ui';
 
 /**
  * KHEAW BESIDE THE PORTFOLIO — one small mascot and one sentence.
@@ -26,24 +25,32 @@ import type { PortfolioSummary } from '@/src/lib/portfolio/types';
 /** Below this, the biggest mover is not worth naming. */
 const QUIET_DAY_PERCENT = 0.5;
 
-/** Same rule as the /portfolio goal card, so the two Kheaws never disagree. */
+/** The neutral sticker: the same for every portfolio, so it reveals nothing. */
+const MASKED_ASSET = '/brand/03_neutral.png';
+
+/** The shared rule — see `portfolioSummaryMascotState`. */
 export function portfolioKheawState(summary: PortfolioSummary): PortfolioMascotState {
-  if (portfolioAssetCount(summary) === 0) return portfolioEmptyMascotState();
-  return resolvePortfolioMascotState({
-    todayReturnPct: summary.todayChangePercent,
-    totalReturnPct: summary.totalGainPercent,
-    todayDataComplete: portfolioTodayState(summary).kind === 'ready',
-  });
+  return portfolioSummaryMascotState(summary);
 }
 
 /**
- * The one sentence, or null when the data does not support one.
+ * What Kheaw says, as data: the words, and the move they are about.
  *
- * Only holdings with a real day figure are considered; a holding still waiting
- * for its close is skipped, not counted as flat.
+ * The percentage travels as a NUMBER beside the words rather than inside them,
+ * so the card colours it from the value itself — not by fishing "-2.00%" back
+ * out of a sentence, which a wording change would silently break.
  */
-export function portfolioKheawLine(summary: PortfolioSummary): string | null {
-  if (portfolioAssetCount(summary) === 0) return 'เพิ่มหุ้นตัวแรกในพอร์ต แล้ว Kheaw จะคอยดูให้';
+export interface PortfolioKheawMessage {
+  text: string;
+  percent: number | null;
+}
+
+export function portfolioKheawMessage(summary: PortfolioSummary): PortfolioKheawMessage | null {
+  if (portfolioAssetCount(summary) === 0) {
+    return portfolioKheawState(summary).emptyPortfolio
+      ? { text: 'เพิ่มหุ้นตัวแรกในพอร์ต แล้ว Kheaw จะคอยดูให้', percent: null }
+      : { text: 'ขายหมดแล้ว เงินสดรอลงทุนรอบถัดไป', percent: null };
+  }
   const moved = summary.holdings.filter(
     (holding): holding is typeof holding & { todayChangePercent: number } =>
       holding.todayChangePercent !== null && Number.isFinite(holding.todayChangePercent),
@@ -51,15 +58,22 @@ export function portfolioKheawLine(summary: PortfolioSummary): string | null {
   if (moved.length === 0) return null;
   const biggest = moved.reduce((best, holding) =>
     Math.abs(holding.todayChangePercent) > Math.abs(best.todayChangePercent) ? holding : best);
-  if (Math.abs(biggest.todayChangePercent) < QUIET_DAY_PERCENT) return 'วันนี้หุ้นในพอร์ตแทบไม่ขยับ';
+  if (Math.abs(biggest.todayChangePercent) < QUIET_DAY_PERCENT) return { text: 'วันนี้หุ้นในพอร์ตแทบไม่ขยับ', percent: null };
   const verb = biggest.todayChangePercent > 0 ? 'ขึ้นแรงสุด' : 'ลงแรงสุด';
-  return `วันนี้ ${biggest.symbol} ${verb} ${signedPercent(biggest.todayChangePercent)}`;
+  return { text: `วันนี้ ${biggest.symbol} ${verb}`, percent: biggest.todayChangePercent };
+}
+
+/** The same message as one plain sentence (screen readers, tests, copy). */
+export function portfolioKheawLine(summary: PortfolioSummary): string | null {
+  const message = portfolioKheawMessage(summary);
+  if (!message) return null;
+  return message.percent === null ? message.text : `${message.text} ${signedPercent(message.percent)}`;
 }
 
 export function PortfolioKheaw({
   summary,
   visible,
-  size = 56,
+  size = 88,
 }: {
   summary: PortfolioSummary | null;
   /** False while balances are hidden: Kheaw's face would give the day away. */
@@ -67,24 +81,40 @@ export function PortfolioKheaw({
   size?: number;
 }) {
   const state = summary && visible ? portfolioKheawState(summary) : null;
-  const line = summary && visible ? portfolioKheawLine(summary) : null;
+  const message = summary && visible ? portfolioKheawMessage(summary) : null;
   const mood: KheawMood = state ? mascotMotion(state) : 'calm';
   return (
-    <div className="flex min-w-0 items-center gap-3" data-testid="portfolio-kheaw">
+    <div className="flex w-[6.5rem] shrink-0 flex-col items-center gap-1 text-center sm:w-[8.5rem]" data-testid="portfolio-kheaw">
       <KheawStage
         pose="mark"
-        src={state ? portfolioGoalMascotAsset(state) : undefined}
+        /*
+         * Hidden balances wear the plain neutral sticker, not the brand mark:
+         * the mark is framed larger than the mood stickers, so Kheaw used to
+         * jump in size every time the eye button was pressed.
+         */
+        src={state ? portfolioGoalMascotAsset(state) : MASKED_ASSET}
         mood={mood}
         size={size}
         className="shrink-0"
       />
-      {line && (
+      {message && (
         <p
-          className="min-w-0 text-sm leading-6 text-[var(--text-secondary)]"
+          className="min-w-0 text-xs leading-5 text-[var(--text-secondary)] sm:text-sm sm:leading-6"
           data-testid="portfolio-kheaw-line"
           data-mood-variant={state ? (state.emptyPortfolio ? 'emptyPortfolio' : state.specialEvent ?? state.mood) : undefined}
         >
-          {line}
+          {message.text}
+          {/*
+            The move on a line of its own: on a phone the sentence and the
+            number used to break wherever the width ran out, leaving "-1.73%"
+            stranded. Now it always sits under the words, as the figure.
+          */}
+          {message.percent !== null && <span
+            className={`block font-semibold tabular-nums ${percentTone(message.percent)}`}
+            data-testid="portfolio-kheaw-move"
+          >
+            {signedPercent(message.percent)}
+          </span>}
         </p>
       )}
     </div>

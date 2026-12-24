@@ -1,17 +1,18 @@
 import type {
   IndustryGroup,
-  MarketIndexCard,
   MarketBreadth,
   OverviewDashboardData,
   OverviewPrice,
   OverviewSection,
 } from './types';
 
+import type { MarketBoard } from '@/src/lib/market-overview/board-types';
+
 export type RetriableOverviewSection =
   Extract<OverviewSection, 'market' | 'industries' | 'watchlist' | 'breadth'>;
 
 export type OverviewSectionValue =
-  | MarketIndexCard[]
+  | MarketBoard
   | IndustryGroup[]
   | OverviewPrice[]
   | MarketBreadth
@@ -30,7 +31,7 @@ export function applyOverviewSectionUpdate(
   related: OverviewSectionRelated | null = null,
 ): OverviewDashboardData {
   if (section === 'market') {
-    return { ...current, generatedAt, indices: value as MarketIndexCard[] };
+    return { ...current, generatedAt, marketBoard: value as MarketBoard };
   }
   if (section === 'industries') {
     const breadth = related && 'breadth' in related

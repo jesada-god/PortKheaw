@@ -1,4 +1,5 @@
 import {
+  LIVE_FEED_ID,
   LiveBucketStore,
   type NormalizedBar,
   type NormalizedTrade,
@@ -97,7 +98,7 @@ export class MarketCandleEngine {
       timestampMs: candle.time * 1_000,
       updated: !finalized,
       finalized,
-      provider: trade.provider ?? 'finnhub',
+      provider: trade.provider ?? LIVE_FEED_ID,
       source: 'finnhub-trades',
       timeframe: '1m',
       session: trade.session,

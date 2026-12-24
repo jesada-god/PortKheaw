@@ -189,12 +189,15 @@ default argument) มีเอกสาร rollout อยู่แล้วท�
 
 | ชิ้น | ไฟล์ |
 |---|---|
-| provider (NewsAPI) | src/lib/news/provider.ts:170 `getNewsProvider()` |
-| route handler | app/api/news/route.ts → src/lib/news/route.ts:44 `handleNewsRequest` |
+| งานเบื้องหลัง (ที่เดียวที่เรียก API ข่าวและ Gemini) | app/api/cron/news/route.ts → src/lib/news/ingest/run.ts · ดู [operations/news-ingest.md](operations/news-ingest.md) |
+| provider (Alpaca, NewsAPI ตอน dev) | src/lib/news/provider.ts `getNewsProvider()` · src/lib/news/providers/ |
+| ที่เก็บ | src/lib/news/store.ts → `news_articles` ผ่าน SQL function |
+| route handler | app/api/news/route.ts → src/lib/news/route.ts `handleNewsRequest` (อ่าน DB อย่างเดียว) |
 | market-wide / personalized | src/lib/news/{market-wide,personalized,scope}.ts |
 | เลือก/จัดอันดับ | src/lib/news/feed.ts (`NEWS_PREVIEW_COUNT = 5`, `NEWS_MAX_COUNT = 10`) |
-| สรุปด้วย Gemini | src/lib/news/{summarizer,summary-store,summary-feed}.ts |
-| endpoint สรุป | app/api/news/summary/[symbol]/route.ts · app/api/news/market-summary/route.ts |
+| สรุปด้วย Gemini | src/lib/news/ingest/{summarize,validate,numbers}.ts |
+| ข่าวรายหุ้น | app/api/news/summary/[symbol]/route.ts |
+| หน้าอ่าน | app/news/[id]/page.tsx |
 
 ### Earnings
 
@@ -233,7 +236,7 @@ default argument) มีเอกสาร rollout อยู่แล้วท�
 | `GET /api/market/history/[symbol]` · `/history/intraday` | app/api/market/history/… |
 | `GET /api/market/session/[symbol]` | app/api/market/session/[symbol]/route.ts |
 | `GET /api/market/fx` | app/api/market/fx/route.ts |
-| `GET /api/news` · `/api/news/summary/[symbol]` · `/api/news/market-summary` | app/api/news/… |
+| `GET /api/news` · `/api/news/summary/[symbol]` | app/api/news/… |
 | `GET /api/cron/daily-snapshot` (`runtime nodejs`, `maxDuration 60`) | app/api/cron/daily-snapshot/route.ts |
 | `GET /api/cron/alerts` (`runtime nodejs`, `maxDuration 60`) | app/api/cron/alerts/route.ts |
 | `POST /api/alerts/evaluate` | app/api/alerts/evaluate/route.ts |
@@ -281,25 +284,10 @@ Policy = `{ freshMs, staleMs, errorMs }` (`errorMs` = negative-cache ของ e
 | industry dashboard | ภายใน service.ts | 2m | 10m |
 | market breadth | `regular:{tradingDate}` (market-breadth.ts `snapshotKey`) | 2m | 15m |
 
-### 3) Redis (Upstash) — **มีที่เดียว: news summary**
+### 3) Redis (Upstash): เลิกใช้แล้ว
 
-[src/lib/news/cache-client.ts](../src/lib/news/cache-client.ts) — `getNewsCacheClient()` คืน `null` ได้
-และ `null` เป็นสถานะที่รองรับ (ไม่มี Redis = ไม่มีการ์ดสรุป AI, ข่าวยังทำงาน)
-
-- env: `KV_REST_API_URL` / `KV_REST_API_TOKEN` (Vercel) → fallback
-  `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`
-- interface แคบไว้ 4 คำสั่ง: `get` / `set` / `setIfAbsent` (`SET NX EX`) / `del`
-
-| key | TTL | ที่มา |
-|---|---|---|
-| `news:summary:{SYMBOL}` | `NEWS_SUMMARY_TTL_SECONDS` = 7 วัน | summary-store.ts `newsSummaryKey` |
-| `news:lock:{SYMBOL}` | `NEWS_SUMMARY_LOCK_TTL_SECONDS` = 90s | summary-store.ts `newsSummaryLockKey` |
-| `news:summary:market` | 7 วัน | `MARKET_NEWS_SUMMARY_SCOPE` |
-| `news:lock:market` | 90s | `MARKET_NEWS_SUMMARY_SCOPE` |
-
-freshness ของ summary **ไม่ได้ตัดสินด้วยเวลา** แต่ด้วย fingerprint = sha1 ของ
-`url@publishedAt` ของ 3 ข่าวบนสุด (`NEWS_SUMMARY_FINGERPRINT_ARTICLES = 3`)
-lock ไม่ถูกลบเมื่อสำเร็จ → เป็น cooldown 90 วินาทีในตัว
+เคยใช้กับสรุปข่าวที่เดียว ตอนนี้สรุปอยู่ในตาราง `news_articles` และไม่มีโค้ดส่วนไหนอ่าน
+`KV_REST_API_*` หรือ `UPSTASH_REDIS_REST_*`
 
 ### 4) HTTP cache
 
@@ -730,7 +718,6 @@ export interface AlertHit {
 | 4 data state | `DataState` / `StaleNote` | มีครบแล้ว |
 | cache แบบ fresh/stale/error + dedupe | `SharedRequestCache` | ทุก service ใช้ตัวนี้ |
 | cache แบบ read-now-warm-later | `LastGoodSnapshotCoordinator` | breadth + industry ใช้อยู่ |
-| Redis (ถ้าจำเป็น) | `getNewsCacheClient()` interface 4 คำสั่ง | คืน `null` ได้และมี in-memory double สำหรับ test |
 | วันประกาศงบ | `loadEarningsSchedule` + `analytics_earnings_calendar_lkg` | มี LKG หน้า-หลัง provider chain แล้ว |
 | ปฏิทิน macro | src/lib/market-events/** (static JSON + zod) | ไม่มีค่า provider เลย |
 | เงื่อนไข alert + cooldown | `conditionMatches` / `cooldownElapsed` / `describeCondition` (src/lib/alerts/logic.ts) | pure และมี test |
@@ -814,9 +801,8 @@ Phase 2 มีธงอยู่แล้ว 6 ตัวและมี rollout 
 
 **6. cache**
 
-ถ้า Phase 2 ต้องการ cache ข้าม instance (breadth MA, event calendar) ตอนนี้ Redis
-**ใช้อยู่ที่เดียวคือ news summary** และ `getNewsCacheClient()` มีชื่อผูกกับ news — การนำไป
-ใช้กับ domain อื่นควรแยก client factory ก่อน ไม่ใช่เรียกชื่อ `news` จาก market code
+ถ้า Phase 2 ต้องการ cache ข้าม instance (breadth MA, event calendar) ต้องสร้าง client ใหม่:
+Redis ที่เคยใช้กับ news summary ถูกถอดออกแล้ว (ดูหัวข้อ Redis ด้านบน)
 
 **7. migration**
 
@@ -884,7 +870,7 @@ Phase 2 มีธงอยู่แล้ว 6 ตัวและมี rollout 
    Phase 2 ที่ต้องเพิ่มตารางจะต่อท้าย `202608310002`
 
 9. **Redis มีจริงบน production หรือยัง**
-   โค้ดรองรับกรณีไม่มี (`getNewsCacheClient()` คืน `null`) จึงบอกจากโค้ดไม่ได้ว่าตั้งค่าแล้ว
+   ไม่มีโค้ดส่วนไหนใช้ Redis แล้ว จึงบอกจากโค้ดไม่ได้ว่าตั้งค่าไว้หรือไม่
    **คำถาม**: `KV_REST_API_URL` ถูกตั้งบน production แล้วหรือไม่ และแผน quota เป็นอย่างไร
    — คำตอบเปลี่ยนว่า `BreadthSnapshot` / `MarketSnapshot` จะ cache ข้าม instance ได้ไหม
 

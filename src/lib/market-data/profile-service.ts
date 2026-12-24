@@ -64,6 +64,15 @@ function memoPolicyFor(snapshots: CompanyProfileSnapshotRepository | null) {
   return snapshots ? PROFILE_MEMO_POLICY : PROFILE_CACHE_POLICY;
 }
 
+/**
+ * How long a last-resort profile counts as fresh.
+ *
+ * That source never carries a logo, so holding its answer for the usual day
+ * would report "no logo" for a company the keyed providers have one for, long
+ * after they recovered. An hour serves it meanwhile and then asks them again.
+ */
+const LAST_RESORT_FRESH_MS = 60 * 60_000;
+
 const DEFAULT_COOLDOWN_SECONDS = 60;
 
 export interface CompanyProfileProvider {
@@ -375,7 +384,9 @@ export class CompanyProfileService {
     const stored = await this.readSnapshot(symbol);
     if (stored) {
       const age = this.now() - Date.parse(stored.fetchedAt);
-      const withinFresh = Number.isFinite(age) && age <= PROFILE_CACHE_POLICY.freshMs;
+      const logoNotAsked = stored.provider === this.lastResort?.id && !stored.profile.logoUrl;
+      const withinFresh = Number.isFinite(age)
+        && age <= (logoNotAsked ? LAST_RESORT_FRESH_MS : PROFILE_CACHE_POLICY.freshMs);
       const withinStale = Number.isFinite(age)
         && age <= PROFILE_CACHE_POLICY.freshMs + PROFILE_CACHE_POLICY.staleMs;
 
@@ -390,7 +401,10 @@ export class CompanyProfileService {
         return {
           data: stored.profile,
           provider: stored.provider,
-          reasonCode: withinFresh ? null : 'SNAPSHOT_STALE_REFRESHING',
+          reasonCode: [
+            withinFresh ? null : 'SNAPSHOT_STALE_REFRESHING',
+            logoNotAsked ? 'LOGO_SOURCE_NOT_ASKED' : null,
+          ].filter(Boolean).join('; ') || null,
           resolvedAt: stored.fetchedAt,
           servedFrom: 'db-snapshot',
           freshness: {

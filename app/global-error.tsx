@@ -1,8 +1,13 @@
 'use client';
 
+import { useEffect } from 'react';
 import { appConfig } from '@/src/config/app';
+import { reportClientError } from '@/src/lib/observability/report-client-error';
 
-export default function GlobalError({ reset }: { reset: () => void }) {
+export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+  useEffect(() => {
+    reportClientError(error, 'render', error.digest);
+  }, [error]);
   return (
     <html lang="th" data-theme="portkheaw" data-appearance="dark">
       <body className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">

@@ -159,11 +159,16 @@ export interface Database {
           onboarding_chosen_at: string | null;
           onboarding_dismissed_at: string | null;
           onboarding_hint_done_at: string | null;
+          /** Eye button, per account. Optional until 202612240002 is applied everywhere. */
+          hide_balances?: boolean | null;
+          hide_balances_updated_at?: string | null;
           created_at: string;
           updated_at: string;
         };
         Insert: {
           user_id: string;
+          hide_balances?: boolean | null;
+          hide_balances_updated_at?: string | null;
           base_currency?: Currency;
           language?: AppLanguage;
           price_alerts_enabled?: boolean;
@@ -187,6 +192,8 @@ export interface Database {
           updated_at?: string;
         };
         Update: {
+          hide_balances?: boolean | null;
+          hide_balances_updated_at?: string | null;
           base_currency?: Currency;
           language?: AppLanguage;
           price_alerts_enabled?: boolean;
@@ -1959,7 +1966,7 @@ export interface Database {
        * evaluating, and a second copy of the condition list is what let the two
        * alert systems drift apart in the first place.
        */
-      trigger_price_alert_service: { Args: { alert_id: string; observed_price: number; observed_change_percent: number; observed_earnings_days: number | null; observed_at: string; observed_session: string; observed_source: string; notification_title: string; notification_message: string; input_idempotency_key: string }; Returns: string | null };
+      trigger_price_alert_service: { Args: { alert_id: string; observed_price: number; observed_change_percent: number | null; observed_earnings_days: number | null; observed_at: string; observed_session: string; observed_source: string; notification_title: string; notification_message: string; input_idempotency_key: string }; Returns: string | null };
       enqueue_account_notification_service: { Args: { input_user_id: string; input_type: string; input_title: string; input_message: string; input_metadata: Json; input_idempotency_key: string; input_observed_at: string }; Returns: string };
       flush_queued_notifications_service: { Args: { input_now: string }; Returns: number };
       upsert_push_subscription: { Args: { input_endpoint: string; input_expiration_time: number | null; input_p256dh: string; input_auth: string; input_user_agent: string | null; input_device_label: string | null; input_now: string }; Returns: string };

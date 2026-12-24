@@ -1,87 +1,53 @@
 import 'server-only';
-
-import { NEWS_MAX_COUNT, selectPrioritizedNews } from './feed';
-import { getNewsProvider, NewsProviderError } from './provider';
-import type {
-  NewsArticle,
-  NewsProvider,
-  NewsProviderResult,
-} from './types';
+import { NEWS_MAX_COUNT, selectLatestNews, selectPrioritizedNews } from './feed';
+import { toListArticle, type NewsStore } from './store';
+import { canonicalNewsSymbol } from './symbols';
+import type { NewsArticle } from './types';
 
 export interface PersonalizedNewsContext {
-  portfolioSymbols: string[];
-  watchlistSymbols: string[];
-  industryNames: string[];
+  portfolioSymbols: readonly string[];
+  watchlistSymbols: readonly string[];
+  industryNames: readonly string[];
 }
 
-function normalizedTopics(values: readonly string[], limit: number): string[] {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))].slice(0, limit);
-}
+/** Read past the limit, because the same headline from two outlets becomes one row. */
+export const NEWS_READ_MARGIN = 3;
+const MAX_TAGS = 12;
 
-function containsTopic(title: string, topic: string): boolean {
-  const escaped = topic.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^A-Z0-9])${escaped}([^A-Z0-9]|$)`, 'i').test(title);
-}
+const unique = (values: readonly string[]) => [...new Set(values.map((value) => value.trim()).filter(Boolean))];
 
-function tagArticles(
-  articles: readonly NewsArticle[],
-  symbols: readonly string[],
-  industries: readonly string[],
-): NewsArticle[] {
-  return articles.map((article) => ({
-    ...article,
-    symbols: symbols.filter((symbol) => containsTopic(article.title, symbol)),
-    industries: industries.filter((industry) =>
-      article.title.toLocaleLowerCase('en-US').includes(industry.toLocaleLowerCase('en-US'))),
-  }));
-}
-
+/**
+ * The reader's feed, from stored stories only: up to ten for each of the three
+ * tabs, so a busy portfolio cannot push the market tab empty.
+ *
+ * Which holding a story is about comes from the tickers the news feed attached
+ * to it. The headline is never searched for one. The reader's own tickers come
+ * first and in the reader's spelling (`BRK-B`, `BTC-USD`), because that is what
+ * the tabs compare against.
+ */
 export async function loadPersonalizedNews(
   context: PersonalizedNewsContext,
-  provider: NewsProvider = getNewsProvider(),
-): Promise<NewsProviderResult> {
-  const portfolio = normalizedTopics(context.portfolioSymbols, 6);
-  const watchlist = normalizedTopics(
-    context.watchlistSymbols.filter((symbol) => !portfolio.includes(symbol)),
-    6,
-  );
-  const industries = normalizedTopics(context.industryNames, 8);
-  const topics = (values: readonly string[]) => provider.getTopicNews
-    ? provider.getTopicNews(values)
-    : provider.getMarketNews();
-  const requests: Array<Promise<NewsProviderResult> | null> = [
-    portfolio.length ? topics(portfolio) : null,
-    watchlist.length ? topics(watchlist) : null,
-    industries.length ? topics(industries) : null,
-    provider.getMarketNews(),
-  ];
-  const settled = await Promise.all(requests.map(async (request) =>
-    request ? request.then((value) => ({ value })).catch((error) => ({ error })) : null));
-  const successful = settled.filter(
-    (item): item is { value: NewsProviderResult } => Boolean(item && 'value' in item),
-  );
-  if (!successful.length) {
-    const firstFailure = settled.find(
-      (item): item is { error: unknown } => Boolean(item && 'error' in item),
-    );
-    throw firstFailure?.error instanceof NewsProviderError
-      ? firstFailure.error
-      : new NewsProviderError('NEWS_PROVIDER_UPSTREAM_FAILURE', 'News is temporarily unavailable');
-  }
-  const categories = settled.map((item) => {
-    if (!item || !('value' in item)) return [];
-    return tagArticles(item.value.data.articles, [...portfolio, ...watchlist], industries);
+  store: Pick<NewsStore, 'listBySymbols' | 'listMarket'>,
+): Promise<NewsArticle[]> {
+  const portfolio = unique(context.portfolioSymbols);
+  const watchlist = unique(context.watchlistSymbols);
+  const industries = unique(context.industryNames);
+  const limit = NEWS_MAX_COUNT * NEWS_READ_MARGIN;
+  const lists = await Promise.all([
+    store.listBySymbols(portfolio.map(canonicalNewsSymbol), limit),
+    store.listBySymbols(watchlist.map(canonicalNewsSymbol), limit),
+    store.listMarket(limit),
+  ]);
+  const mine = [...new Set([...portfolio, ...watchlist])];
+  const tabs = lists.map((list) => selectLatestNews(list.map(toListArticle), NEWS_MAX_COUNT));
+  return selectPrioritizedNews(tabs, NEWS_MAX_COUNT * tabs.length).map((article) => {
+    const own = mine.filter((symbol) => article.symbols.includes(canonicalNewsSymbol(symbol)));
+    const ownCanonical = new Set(own.map(canonicalNewsSymbol));
+    const title = article.title.toLowerCase();
+    return {
+      ...article,
+      symbols: [...own, ...article.symbols.filter((symbol) => !ownCanonical.has(symbol))].slice(0, Math.max(MAX_TAGS, own.length)),
+      industries: industries.filter((industry) => title.includes(industry.toLowerCase())),
+    };
   });
-  const timestamps = successful.map(({ value }) => value.asOf).sort();
-  const statuses = successful.map(({ value }) => value.status);
-  return {
-    data: {
-      articles: selectPrioritizedNews(categories, NEWS_MAX_COUNT),
-      nextCursor: null,
-    },
-    status: statuses.includes('stale')
-      ? 'stale'
-      : statuses.includes('cached') ? 'cached' : 'live',
-    asOf: timestamps.at(-1) ?? new Date(0).toISOString(),
-  };
 }

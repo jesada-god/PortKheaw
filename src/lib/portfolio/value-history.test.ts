@@ -53,3 +53,33 @@ describe('มูลค่าพอร์ตย้อนหลัง', () => {
     expect(points[0]).toEqual({ date: '2026-03-04', value: 1300, invested: 1200 });
   });
 });
+
+describe('มูลค่าพอร์ตย้อนหลัง with open contracts', () => {
+  it('values an open contract at its remaining cost instead of dropping the premium', () => {
+    const withOption = [
+      tx('deposit', '2026-03-02', { amount: '1000' }),
+      tx('buy_to_open', '2026-03-03', {
+        quantity: '1', price: '2', normalizedPriceUsd: '2', fee: '0', normalizedFeeUsd: '0',
+        underlyingSymbol: 'RKLB', contractSymbol: 'RKLB260821C00070000', optionKind: 'call', optionSide: 'long',
+        strikePrice: '70', expirationDate: '2026-08-21', multiplier: '100',
+      }),
+    ];
+    const history = buildValueHistory({ ledgers: [withOption], closes: {}, dates: ['2026-03-02', '2026-03-03'] });
+    expect(history.points.map((point) => point.value)).toEqual([1000, 1000]);
+    expect(history.optionsAtCost).toBe(true);
+  });
+});
+
+describe('มูลค่าพอร์ตย้อนหลัง across a split', () => {
+  it('reads split-adjusted closes in post-split shares, so the split is not a fall', () => {
+    const split = [
+      tx('deposit', '2026-03-02', { amount: '1000' }),
+      tx('acquisition', '2026-03-02', { symbol: 'NVDA', quantity: '1', price: '1000', fee: '0' }),
+      tx('split', '2026-03-04', { symbol: 'NVDA', quantity: '10', price: '1' }),
+    ];
+    // Adjusted series: the pre-split close already reads as a tenth.
+    const nvda = [{ date: '2026-03-03', close: 100 }, { date: '2026-03-04', close: 101 }];
+    const { points } = buildValueHistory({ ledgers: [split], closes: { NVDA: nvda }, dates: ['2026-03-03', '2026-03-04'] });
+    expect(points.map((point) => point.value)).toEqual([1000, 1010]);
+  });
+});

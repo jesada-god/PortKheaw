@@ -9,9 +9,9 @@ import { handleNewsRequest } from '@/src/lib/news/route';
  * renders nowhere else — the stock page's news tab is `NewsTab`, which calls
  * `/api/news/summary/{symbol}` and stays public with that page.
  *
- * Worth gating rather than leaving open: every miss here is a call to the news
- * provider, and the endpoint takes a symbol list, so an unauthenticated caller
- * could walk the market through it.
+ * It reads stored stories and never calls the news provider or Gemini. It stays
+ * gated because the request carries the symbols a reader owns, and its answer is
+ * that reader's own.
  */
 export async function GET(request: NextRequest) {
   const access = await guardAuthenticatedMarketRoute(request, 'news-feed');

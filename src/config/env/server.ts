@@ -23,6 +23,18 @@ const geminiModel = z.preprocess(
   z.string().min(1),
 );
 
+export const DEFAULT_GEMINI_NEWS_DAILY_LIMIT = 200;
+/** A value that is not a whole number falls back to the default, never to "no limit". */
+const dailyLimit = z.preprocess(
+  (value) => value === undefined || value === '' ? DEFAULT_GEMINI_NEWS_DAILY_LIMIT : value,
+  z.coerce.number().int().min(0).max(10_000),
+);
+
+const newsProvider = z.preprocess(
+  (value) => typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : 'alpaca',
+  z.enum(['alpaca', 'newsapi']),
+);
+
 export function parseServerEnv(input: Record<string, unknown>) {
   const issues: Array<{ path: string; message: string }> = [];
 
@@ -53,13 +65,14 @@ export function parseServerEnv(input: Record<string, unknown>) {
       GEMINI_API_KEY: read('GEMINI_API_KEY', optionalSecret, undefined),
       GEMINI_MODEL: read('GEMINI_MODEL', geminiModel, DEFAULT_GEMINI_MODEL),
       /*
-       * Optional per-feature override for the News summary only. Unset — the
+       * Optional per-feature override for the news job only. Unset — the
        * normal state — leaves that feature on `GEMINI_MODEL` above, so the two
        * Gemini callers move together unless someone deliberately splits them.
        */
       GEMINI_NEWS_MODEL: read('GEMINI_NEWS_MODEL', optionalSecret, undefined),
       ALPHA_VANTAGE_API_KEY: read('ALPHA_VANTAGE_API_KEY', optionalSecret, undefined),
       FMP_API_KEY: read('FMP_API_KEY', optionalSecret, undefined),
+      LOGO_DEV_SECRET_KEY: read('LOGO_DEV_SECRET_KEY', optionalSecret, undefined),
       FINNHUB_API_KEY: read('FINNHUB_API_KEY', optionalSecret, undefined),
       SEC_USER_AGENT: read('SEC_USER_AGENT', optionalSecret, undefined),
       POLYGON_API_KEY: read('POLYGON_API_KEY', optionalSecret, undefined),
@@ -76,27 +89,11 @@ export function parseServerEnv(input: Record<string, unknown>) {
       MARKET_DATA_PROVIDER: read('MARKET_DATA_PROVIDER', optionalSecret, undefined),
       NEWS_API_KEY: read('NEWS_API_KEY', optionalSecret, undefined),
       /*
-       * The shared News-summary cache.
-       *
-       * Optional like every other integration, and its absence closes exactly
-       * one thing: the AI summary card. The News tab still serves articles.
-       * There is no in-process fallback on purpose — the summary is one set of
-       * bytes shared by every reader of a symbol, and a per-instance Map would
-       * neither share them across Vercel's serverless instances nor make the
-       * regeneration lock mean anything between two of them.
-       *
-       * Two spellings of the same pair, both optional. `KV_REST_API_*` is what
-       * Vercel's Upstash integration actually writes into a linked project;
-       * `UPSTASH_REDIS_REST_*` is Upstash's own naming, which is what a console
-       * copy-paste or a non-Vercel host gives you. `cache-client.ts` prefers the
-       * Vercel pair and falls back to the Upstash one, so a project keeps
-       * working whichever way its credentials arrived — and would keep working
-       * if Vercel renamed the variables again.
+       * The news job. Alpaca uses the two ALPACA_API_* keys above; NEWS_API_KEY
+       * is read only when NEWS_PROVIDER is 'newsapi', for development.
        */
-      KV_REST_API_URL: read('KV_REST_API_URL', optionalUrl, undefined),
-      KV_REST_API_TOKEN: read('KV_REST_API_TOKEN', optionalSecret, undefined),
-      UPSTASH_REDIS_REST_URL: read('UPSTASH_REDIS_REST_URL', optionalUrl, undefined),
-      UPSTASH_REDIS_REST_TOKEN: read('UPSTASH_REDIS_REST_TOKEN', optionalSecret, undefined),
+      NEWS_PROVIDER: read('NEWS_PROVIDER', newsProvider, 'alpaca'),
+      GEMINI_NEWS_DAILY_LIMIT: read('GEMINI_NEWS_DAILY_LIMIT', dailyLimit, DEFAULT_GEMINI_NEWS_DAILY_LIMIT),
       SUPABASE_SERVICE_ROLE_KEY: read('SUPABASE_SERVICE_ROLE_KEY', optionalSecret, undefined),
       CRON_SECRET: read('CRON_SECRET', optionalSecret, undefined),
       /*

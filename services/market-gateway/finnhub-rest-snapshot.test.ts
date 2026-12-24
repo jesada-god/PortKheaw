@@ -12,7 +12,7 @@ describe('fetchFinnhubRestSnapshot', () => {
     });
     expect(snapshot).toMatchObject({
       symbol: 'NVDA', origin: 'rest', quote: null, bars: [], asOfMs: 123,
-      trade: { price: 173.5, size: 0, provider: 'finnhub' },
+      trade: { price: 173.5, size: 0, provider: 'live-feed' },
     });
     const url = String(vi.mocked(fetchImpl).mock.calls[0][0]);
     expect(url).toContain('symbol=NVDA');

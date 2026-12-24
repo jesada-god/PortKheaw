@@ -77,7 +77,6 @@ function render(overrides: Partial<React.ComponentProps<typeof CompanyProfileCar
       symbol="RKLB"
       profile={profile(ENGLISH)}
       freshness={freshness}
-      provider="alpha-vantage"
       error={null}
       loading={false}
       retryAt={0}

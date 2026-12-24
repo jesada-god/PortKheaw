@@ -102,6 +102,12 @@ this schema from zero and observed the result.
 
 None. Every file in `supabase/migrations/` is applied to production.
 
+`202612240003` and `202612240004` (the news job) were run in the production SQL
+editor on 2026-12-23 and read back: four tables with row-level security, no
+browser-role select, and both cron functions present. The same session confirmed
+`202612240001` and `202612240002` by their constraint and columns. The news
+schedule is a separate switch; see [news-ingest.md](news-ingest.md).
+
 ### How the last seven got there (2026-12-22)
 
 All seven were run by hand in the production SQL editor and read back from the

@@ -1,4 +1,4 @@
-import { normalizedTradeSchema, type NormalizedTrade } from './events';
+import { LIVE_FEED_ID, normalizedTradeSchema, type NormalizedTrade } from './events';
 import { classifyUsEquityTimestamp } from './session';
 
 interface FinnhubTradeRow {
@@ -56,7 +56,7 @@ export function normalizeFinnhubMessageWithDiagnostics(message: unknown): Finnhu
       price,
       size,
       timestampMs,
-      provider: 'finnhub',
+      provider: LIVE_FEED_ID,
       tradeId,
       session: classifyUsEquityTimestamp(timestampMs),
       ...(conditions && conditions.length > 0 ? { conditions } : {}),

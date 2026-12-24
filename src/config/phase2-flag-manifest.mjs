@@ -179,15 +179,14 @@ export const PHASE2_FLAGS = [
     sectionKey: 'marketToday',
     /*
       `marketToday` is in both arrays and its presence is hardcoded `true`, so
-      the section is always drawn. The flag decides WHICH of two things it draws
-      — the Phase 2 band, or the block that shipped.
+      the section is always drawn, cards included. The flag decides only whether
+      the headline sentence is written above them.
     */
     requires: [],
     forbids: [],
     requiresAuth: false,
-    markers: ['market-today-strip', 'market-today-sentence'],
-    note: 'The only flag that spends: six provider quotes behind a 60s shared '
-      + 'cache. Visible signed out.',
+    markers: ['market-today-sentence'],
+    note: 'Costs no request: the sentence is read off the cards. Visible signed out.',
   },
   {
     flag: 'alerts',
@@ -235,7 +234,7 @@ export const PHASE2_FLAGS = [
     requires: [],
     forbids: [],
     requiresAuth: false,
-    markers: ['market-events-card'],
+    markers: ['next-events-card'],
     note: 'Costs no provider call in either state — the calendar is a static '
       + 'JSON import. Visible signed out. Also gates /market-events, which '
       + '404s while it is off.',

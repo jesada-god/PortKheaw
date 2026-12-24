@@ -373,6 +373,39 @@ describe('Company Profile last-resort provider', () => {
     expect(lastResort.getCompanyProfile).not.toHaveBeenCalled();
   });
 
+  it('asks the keyed providers again an hour after storing a last-resort profile without a logo', async () => {
+    let stored: CompanyProfileSnapshot | null = null;
+    const snapshots: CompanyProfileSnapshotRepository = {
+      get: vi.fn(async () => stored),
+      upsert: vi.fn(async (next: CompanyProfileSnapshot) => { stored = next; }),
+    } as unknown as CompanyProfileSnapshotRepository;
+    let keyedIsDown = true;
+    const primary = provider('financial-modeling-prep', async (symbol) => {
+      if (keyedIsDown) throw new MarketDataError('upstream-unavailable', 'down');
+      return result(symbol, 'financial-modeling-prep');
+    });
+    const lastResort = provider('yahoo-finance-profile', async (symbol) => {
+      const answer = result(symbol, 'yahoo-finance-profile');
+      return { ...answer, data: { ...answer.data, logoUrl: null } };
+    });
+    // A new service each time: every serverless instance starts with no memory.
+    const read = () => new CompanyProfileService(
+      primary, null, new SharedRequestCache(), Date.now, snapshots, lastResort,
+    ).getCompanyProfile('NVDA');
+
+    await read();
+    keyedIsDown = false;
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    // Inside the hour it is served as is, but never as proof there is no logo.
+    expect((await read()).reasonCode).toBe('LOGO_SOURCE_NOT_ASKED');
+    expect(primary.getCompanyProfile).toHaveBeenCalledTimes(1);
+
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    expect((await read()).reasonCode).toContain('SNAPSHOT_STALE_REFRESHING');
+    await vi.waitFor(() => expect(stored?.profile.logoUrl).toContain('NVDA.png'));
+    expect((await read()).data.logoUrl).toContain('NVDA.png');
+  });
+
   it('keeps the original error when the last resort also fails', async () => {
     const primary = provider('alpha-vantage', async () => {
       throw new MarketDataError('rate-limited', 'quota', 45);

@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createClient } from '@/src/lib/supabase/server';
@@ -5,9 +6,9 @@ import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access'
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
 import {
   loadIndustryDashboard,
-  loadMarketIndices,
   loadWatchlistPrices,
 } from '@/src/lib/overview/service';
+import { loadHomeMarketBoard } from '@/src/lib/market-overview/board';
 import { loadMarketBreadth } from '@/src/lib/overview/market-breadth';
 
 const sectionSchema = z.enum(['market', 'industries', 'watchlist', 'breadth']);
@@ -38,7 +39,7 @@ export async function GET(request: NextRequest) {
       };
     } | null = null;
     if (parsed.data === 'market') {
-      value = await loadMarketIndices(new Date(generatedAt), true);
+      value = await loadHomeMarketBoard(new Date(generatedAt), true);
     } else if (parsed.data === 'watchlist') {
       const client = await createClient();
       const user = client ? (await client.auth.getUser()).data.user : null;
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
       };
     }
     return NextResponse.json({
-      data: { section: parsed.data, value, related, generatedAt },
+      data: hideDataSources({ section: parsed.data, value, related, generatedAt }),
       error: null,
     }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch {

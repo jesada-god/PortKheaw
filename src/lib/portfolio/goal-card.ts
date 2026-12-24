@@ -321,3 +321,25 @@ export function buildPortfolioGoalCardModel({
       }),
   };
 }
+
+/**
+ * THE ONE RULE for which Kheaw a portfolio summary gets — the Home card, the
+ * tracker hero and anything else that draws him beside a portfolio all call
+ * this, so two screens can never show two moods for the same numbers.
+ *
+ * A portfolio with no holdings is "empty" (the laptop) only when it also has
+ * nothing to show: a sold-out portfolio that still holds the cash from a
+ * winning or losing cycle keeps the mood of that result.
+ */
+export function portfolioSummaryMascotState(summary: PortfolioSummary): PortfolioMascotState {
+  if (portfolioAssetCount(summary) === 0
+    // Written as "not a real non-zero result" so a missing figure counts as empty too.
+    && (!summary.totalGain || !(summary.cashBalance > 0))) {
+    return portfolioEmptyMascotState();
+  }
+  return resolvePortfolioMascotState({
+    todayReturnPct: summary.todayChangePercent,
+    totalReturnPct: summary.totalGainPercent,
+    todayDataComplete: portfolioTodayState(summary).kind === 'ready',
+  });
+}

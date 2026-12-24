@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextResponse, type NextRequest } from 'next/server';
 import { projectOptionsSignal } from '@/src/lib/analytics/options-signal/dto';
 import { computeServerOptionsSignal } from '@/src/lib/analytics/options-signal/server-signal';
@@ -44,9 +45,9 @@ export async function GET(
     const { result, expiration } = await computeServerOptionsSignal(parsed.data);
     return withEntitledCacheHeaders(
       NextResponse.json({
-        data: projectOptionsSignal(result, {
+        data: hideDataSources(projectOptionsSignal(result, {
           includeBreakdown: hasCapability(tier, 'options.signal.breakdown'),
-        }),
+        })),
         meta: { expiration, timestamp: new Date().toISOString() },
       }),
       tier,

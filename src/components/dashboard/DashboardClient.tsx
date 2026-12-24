@@ -34,8 +34,6 @@ import { UpcomingSection } from '@/src/components/upcoming/UpcomingSection';
 import type { OnboardingView } from '@/src/lib/onboarding/onboarding';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
 import { statusFromSignedValue } from '@/src/lib/presentation/status';
-import { assetsOutsideMarketStatus } from '@/src/lib/overview/market-assets';
-import { buildMarketSummary } from '@/src/lib/overview/market-summary';
 import { SENSITIVE_VALUE_MASK } from '@/src/lib/privacy';
 import { formatPortfolioMoney, signedMoney, signedPercent } from '@/src/lib/portfolio/presentation';
 import { dayChangeCopy, dayChangeUnavailableCopy } from '@/src/lib/portfolio/day-change-label';
@@ -44,11 +42,15 @@ import {
   orderedOverviewSections,
   type OverviewSectionKey,
 } from '@/src/lib/overview/section-order';
+import { comparePortfolio, currentBreadth, sectorEnds } from '@/src/lib/market-overview/extras';
+import { MarketExtras } from './MarketExtras';
 import { MarketTodaySkeleton, MarketTodayStrip } from './MarketTodaySection';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
-import { RetryButton, SeeAllLink, SectionTitle, formatNumber, percentTone, signed } from './overview-ui';
+import { MiniLine, previousCloseOf } from './MiniLine';
+import { WatchlistWide } from './WatchlistWide';
+import { RetryButton, SeeAllLink, SectionTitle, changePill, formatNumber, percentTone, signed } from './overview-ui';
 import { displayCompanyName } from '@/src/lib/instruments/display-name';
-import { isStrongMove, moveOf } from '@/src/lib/presentation/move';
+import { isStrongMove } from '@/src/lib/presentation/move';
 import { ServiceStatus } from './MarketInsights';
 import { PortfolioKheaw } from './PortfolioKheaw';
 import { portfolioAssetCount } from '@/src/lib/portfolio/goal-card';
@@ -62,100 +64,12 @@ const NewsFeed = dynamic(
     loading: () => (
       <div className="space-y-3" role="status" aria-label="กำลังโหลดข่าว">
         {[1, 2, 3].map((item) => (
-          <div key={item} className="h-24 animate-pulse rounded-xl bg-[var(--surface-elevated)]" />
+          <div key={item} className="h-24 animate-pulse rounded-[var(--radius-panel)] bg-[var(--surface)] motion-reduce:animate-none" />
         ))}
       </div>
     ),
   },
 );
-
-/**
- * The fill and the text colour for a signed percentage drawn as a pill.
- *
- * Three states, not two. Zero and unreadable both take the neutral surface,
- * for the reason `tone` above takes the muted text for them: a green wash on
- * "0.00%" states a direction the number does not have, and one on "ยังไม่มี
- * ข้อมูล" states a direction nothing measured.
- *
- * `--positive-soft` and `--negative-soft` are `foundation.css`'s own 12%
- * washes of the two colours the text already uses, so the pill needs no
- * light/dark rule of its own — the wash follows whatever the appearance set
- * `--positive` and `--negative` to.
- */
-function changePill(value: number | null): string {
-  const move = moveOf(value);
-  if (move === 'flat' || move === 'unknown') {
-    return 'bg-[var(--surface-hover)] text-[var(--text-muted)]';
-  }
-  return move === 'up'
-    ? 'bg-[var(--positive-soft)] text-[var(--positive)]'
-    : 'bg-[var(--negative-soft)] text-[var(--negative)]';
-}
-
-/**
- * A price line, drawn at the same three-way the numbers beside it take.
- *
- * IT USED TO TAKE A BOOLEAN, and two states cannot carry three facts:
- * `positive={(item.changePercent ?? 0) >= 0}` painted a flat day AND an
- * unreadable one green, which is a direction neither of them has. It now reads
- * the signed percentage itself, exactly as `tone` and `changePill` above do —
- * up, down, or neither — so no two things on one card can disagree.
- *
- * Fewer than two points keeps the box rather than returning null. These lines
- * sit in a column of cards whose heights would otherwise depend on whether a
- * series arrived, and a list that reflows as prices land is worse than a blank
- * strip.
- *
- * `className` is how the caller sizes it: forty pixels in the market card that
- * owns its full width, shorter in a watchlist row where the line is one of
- * three things sharing one.
- */
-function MiniLine({ values, changePercent, className = 'h-10' }: {
-  values: number[];
-  changePercent: number | null;
-  className?: string;
-}) {
-  if (values.length < 2) return <div className={className} aria-hidden="true" />;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const span = max - min || 1;
-  const points = values.map((value, index) => {
-    const x = index / (values.length - 1) * 100;
-    const y = 38 - (value - min) / span * 34;
-    return `${x},${y}`;
-  }).join(' ');
-  // The same line closed down to the baseline, for the wash under it.
-  const area = `0,40 ${points} 100,40`;
-  const move = moveOf(changePercent);
-  const stroke = move === 'up' ? 'var(--positive)' : move === 'down' ? 'var(--negative)' : 'var(--text-muted)';
-  return (
-    /*
-     * `preserveAspectRatio="none"` is what lets the line fill its container.
-     * Without it the 100×40 viewBox kept its ratio, so a 40px-tall line was
-     * 100px wide and sat in the middle of a 300px card with the rest of the
-     * row empty — the `non-scaling-stroke` below was always written for a
-     * stretched line, and this is the half of it that was missing.
-     */
-    <svg
-      viewBox="0 0 100 40"
-      preserveAspectRatio="none"
-      role="img"
-      aria-label="กราฟราคาระหว่างวัน"
-      className={`w-full overflow-visible ${className}`}
-    >
-      {/* A flat 8% wash in the line's own colour, not a gradient: it gives
-          the trend a body to read at a glance without adding a new colour. */}
-      <polygon points={area} fill={stroke} fillOpacity={0.08} stroke="none" />
-      <polyline
-        points={points}
-        fill="none"
-        stroke={stroke}
-        strokeWidth="2"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  );
-}
 
 const PUBLIC_VALUE_POINTS = [
   {
@@ -415,50 +329,52 @@ function PortfolioSummaryLine({ data, usdThbRate }: {
           </Link>
         </div>
       </div>
-      <p className="home-display mt-1 break-words" data-testid="overview-portfolio-total">
-        {!visible
-          ? SENSITIVE_VALUE_MASK
-          : total === null
-            ? 'ข้อมูลมูลค่ายังไม่ครบ'
-            : formatPortfolioMoney(total, baseCurrency, usdThbRate)}
-      </p>
-      <div className="mt-2 min-w-0" data-testid="overview-portfolio-today">
-        <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{todayCopy.label}</span>
-          {todayLabel !== null && (
-            <span
-              className={`text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
-                visible ? percentTone(summary.todayChangePercent ?? summary.todayChange) : 'text-[var(--text-muted)]'
-              }`}
-              data-status={level(summary.todayChangePercent, summary.todayChange)}
-            >
-              {todayLabel}
-            </span>
-          )}
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+        <p className="home-display mt-1 break-words" data-testid="overview-portfolio-total">
+          {!visible
+            ? SENSITIVE_VALUE_MASK
+            : total === null
+              ? 'ข้อมูลมูลค่ายังไม่ครบ'
+              : formatPortfolioMoney(total, baseCurrency, usdThbRate)}
         </p>
-        {summary.hasMissingPrices ? (
-          <p className="home-caption" data-testid="overview-portfolio-missing">
-            รอราคาปิดบางตัว · คำนวณได้ {pricedAssets} จาก {totalAssets} สินทรัพย์
+        <div className="mt-2 min-w-0" data-testid="overview-portfolio-today">
+          <p className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{todayCopy.label}</span>
+            {todayLabel !== null && (
+              <span
+                className={`text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
+                  visible ? percentTone(summary.todayChangePercent ?? summary.todayChange) : 'text-[var(--text-muted)]'
+                }`}
+                data-status={level(summary.todayChangePercent, summary.todayChange)}
+              >
+                {todayLabel}
+              </span>
+            )}
           </p>
-        ) : portfolioAssetCount(summary) === 0 && !summary.totalValue ? null : (
-          /* An empty portfolio has no close to wait for, so no caption. */
-          <p className="home-caption">{todayCopy.caption}</p>
+          {summary.hasMissingPrices ? (
+            <p className="home-caption" data-testid="overview-portfolio-missing">
+              รอราคาปิดบางตัว · คำนวณได้ {pricedAssets} จาก {totalAssets} สินทรัพย์
+            </p>
+          ) : portfolioAssetCount(summary) === 0 && !summary.totalValue ? null : (
+            /* An empty portfolio has no close to wait for, so no caption. */
+            <p className="home-caption">{todayCopy.caption}</p>
+          )}
+        </div>
+        {totalGainLabel !== null && (
+          <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
+            <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">{summary.cycleStartedAt ? 'กำไร/ขาดทุนรอบนี้' : 'กำไร/ขาดทุนรวม'}</span>
+            <span
+              className={`text-[length:var(--text-caption)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
+                visible ? percentTone(summary.totalGainPercent ?? summary.totalGain) : 'text-[var(--text-muted)]'
+              }`}
+              data-status={level(summary.totalGainPercent, summary.totalGain)}
+            >
+              {totalGainLabel}
+            </span>
+          </p>
         )}
-      </div>
-      {totalGainLabel !== null && (
-        <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">กำไร/ขาดทุนรวม</span>
-          <span
-            className={`text-[length:var(--text-caption)] font-semibold leading-[var(--leading-thai)] tabular-nums ${
-              visible ? percentTone(summary.totalGainPercent ?? summary.totalGain) : 'text-[var(--text-muted)]'
-            }`}
-            data-status={level(summary.totalGainPercent, summary.totalGain)}
-          >
-            {totalGainLabel}
-          </span>
-        </p>
-      )}
-      <div className="mt-3">
+        </div>
         <PortfolioKheaw summary={summary} visible={visible} />
       </div>
     </section>
@@ -563,7 +479,7 @@ function WatchlistSection({
     });
   }, [router]);
   return (
-    <section className="min-w-0" data-testid="overview-watchlist">
+    <section className="min-w-0 lg:mx-auto lg:w-full lg:max-w-[1200px]" data-testid="overview-watchlist">
       <SectionTitle
         title="หุ้นที่ติดตาม"
         action={(
@@ -649,13 +565,16 @@ function WatchlistSection({
         ) : retrying ? (
           <WatchlistRowsSkeleton rows={visible.length} />
         ) : (
-          <ul className="mt-1 divide-y divide-[var(--hairline)]" data-testid="overview-watchlist-rows">
-            {visible.map((item) => (
-              <li key={item.symbol}>
-                <WatchlistRowLink item={item} alerts={alertCounts?.[item.symbol]} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="mt-1 divide-y divide-[var(--hairline)] lg:hidden" data-testid="overview-watchlist-rows">
+              {visible.map((item) => (
+                <li key={item.symbol}>
+                  <WatchlistRowLink item={item} alerts={alertCounts?.[item.symbol]} />
+                </li>
+              ))}
+            </ul>
+            <WatchlistWide items={visible} alertCounts={alertCounts} className="hidden lg:block" />
+          </>
         )}
       </div>
     </section>
@@ -663,6 +582,8 @@ function WatchlistSection({
 }
 
 /**
+ * The row below 1024px; WatchlistWide draws the wider screens.
+ *
  * One holding, one 64px row: round logo, ticker and a cleaned company name,
  * the shape of the day, then price and percentage. The session and time are
  * printed once above the list rather than on every row.
@@ -679,7 +600,7 @@ function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: numb
       href={stockDetailHref(item.symbol)}
       data-testid={`overview-watchlist-card-${item.symbol}`}
       data-strong={strong ? 'true' : undefined}
-      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
     >
       <span className="block size-9 overflow-hidden rounded-full">
         <InstrumentLogo
@@ -702,7 +623,12 @@ function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: numb
         </span>
       </span>
       <span className="block min-w-0">
-        <MiniLine values={item.sparkline} changePercent={item.changePercent} className="h-6" />
+        <MiniLine
+          values={item.sparkline}
+          previousClose={previousCloseOf(item)}
+          changePercent={item.changePercent}
+          className="h-6"
+        />
       </span>
       <span className="min-w-0 text-right">
         <span className="block whitespace-nowrap text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] tabular-nums text-[var(--text)]">
@@ -761,6 +687,7 @@ export function DashboardClient({
   const view = viewState.source === data ? viewState.value : data;
   const [retrying, setRetrying] = useState<Partial<Record<RetriableOverviewSection, boolean>>>({});
   const [retryNotice, setRetryNotice] = useState('');
+  const { visible: portfolioVisible } = usePortfolioPrivacy();
   const retry = useCallback(async (section: RetriableOverviewSection) => {
     setRetrying((current) => ({ ...current, [section]: true }));
     setRetryNotice('');
@@ -798,51 +725,6 @@ export function DashboardClient({
     }
   }, [data]);
 
-  const marketSummary = useMemo(() => buildMarketSummary(view.indices), [view.indices]);
-  /*
-   * S&P and NASDAQ first, everything else in the order the catalogue gives.
-   *
-   * The section holds ten assets — the two broad indices, Dow, Russell, three
-   * commodities, rare earths and Bitcoin — and on a handset it is a horizontal
-   * scroller, so whichever two are drawn first are the two most readers will
-   * ever see. Those should be the two the summary line above is about, or the
-   * sentence and the cards under it are describing different things.
-   *
-   * A sort rather than a filter: nothing is taken off the page, it is put in an
-   * order.
-   */
-  const orderedIndices = useMemo(() => {
-    const lead = ['SPY', 'QQQ'];
-    const rank = (symbol: string) => {
-      const index = lead.indexOf(symbol);
-      return index === -1 ? lead.length : index;
-    };
-    return [...view.indices].sort((left, right) => rank(left.symbol) - rank(right.symbol));
-  }, [view.indices]);
-
-  /*
-   * The asset band under the Phase 2 snapshot, with nothing said twice.
-   *
-   * The band above states six markets; three of these rows are the same three
-   * markets through the funds that track them, so the page was printing the
-   * S&P twice — once as 7,631 and once as 761.78 — ten pixels apart. The design
-   * called for the lower band to hold what the upper one does NOT.
-   *
-   * Filtered HERE and not at `MARKET_ASSETS`, because the catalogue is also
-   * what the flag-off page draws: all nine cards, and a summary line that reads
-   * SPY and QQQ off the same array. With `PHASE2_MARKET_SNAPSHOT` off this
-   * value is never used and the section renders exactly as it shipped.
-   *
-   * `assetsOutsideMarketStatus` reads the pairing from the input table rather
-   * than from a list kept here — `SPX` quotes `^GSPC` and covers `SPY`, a
-   * relationship no comparison of symbols would find, and a copy of it in this
-   * file would go stale the next time one of them changes.
-   */
-  const uncoveredIndices = useMemo(
-    () => assetsOutsideMarketStatus(orderedIndices),
-    [orderedIndices],
-  );
-
   /*
    * WHICH SECTIONS EXIST AT ALL, this render.
    *
@@ -870,41 +752,28 @@ export function DashboardClient({
   }), [view.marketEvents, view.upcoming]);
 
   const sectionNodes: Partial<Record<OverviewSectionKey, React.ReactNode>> = {
-    /*
-      ตลาดวันนี้, and the one section that renders two different things.
-
-      With a Phase 2 snapshot it is the six-instrument band, the three-way word
-      and the regime reasons, with the nine assets compact underneath. Without
-      one it is exactly the block that shipped — the summary line and the nine
-      cards — because this key replaced a fixed `<section>` and V1 must not
-      notice that it moved.
-
-      Nothing was removed in either state: gold, silver, crude, rare earths and
-      Bitcoin are on the page both ways.
-    */
     marketToday: (
       <section id="market-overview" className="min-w-0 scroll-mt-24">
         <SectionTitle
           title="ตลาดวันนี้"
           action={<RetryButton section="market" loading={Boolean(retrying.market)} onRetry={retry} />}
         />
-        {/* Without a snapshot the line is built from the index quotes instead. */}
-        {!view.marketToday && marketSummary && (
-          <p
-            className="mb-3 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]"
-            data-testid="overview-market-summary"
-            data-status={marketSummary.level}
-          >
-            {marketSummary.text}
-          </p>
-        )}
         {retrying.market
           ? <MarketTodaySkeleton />
           : (
-            <MarketTodayStrip
-              snapshot={view.marketToday ?? null}
-              assets={view.marketToday ? uncoveredIndices : orderedIndices}
-            />
+            <>
+              <MarketTodayStrip board={view.marketBoard} />
+              <MarketExtras
+                breadth={currentBreadth(view.marketBoard, view.breadth)}
+                sectors={sectorEnds(view.marketBoard, view.industries, view.industryData.state)}
+                /* The percentage is masked with the balances, so its comparison goes too. */
+                comparison={portfolioVisible ? comparePortfolio({
+                  board: view.marketBoard,
+                  summary: view.portfolio.summary,
+                  transactionDates: view.portfolioTransactionDates ?? [],
+                }) : null}
+              />
+            </>
           )}
       </section>
     ),
@@ -926,7 +795,8 @@ export function DashboardClient({
   return (
     <div className="min-w-0">
       <Header variant="home" title="ภาพรวม" />
-      <main className="home-stack mx-auto w-full max-w-[1440px] px-[var(--page-gutter)] py-4 sm:py-6">
+      {/* A <div>: the app shell already provides the page's one <main>. */}
+      <div className="home-stack mx-auto w-full max-w-[1440px] px-[var(--page-gutter)] py-4 sm:py-6" data-testid="home-stack">
         <p className="sr-only" role="status" aria-live="polite">{retryNotice}</p>
         {!view.portfolio.authenticated && <><LandingFunnel /><PublicValueProposition /></>}
 
@@ -977,7 +847,7 @@ export function DashboardClient({
           did not answer, the reader learns which sections are affected.
         */}
         {view.serviceStatus.level !== 'ready' && <ServiceStatus data={view.serviceStatus} />}
-      </main>
+      </div>
     </div>
   );
 }

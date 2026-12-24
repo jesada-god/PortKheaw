@@ -184,16 +184,16 @@ describe('a flag that is off costs nothing', () => {
    * The Phase 2 foundation flags. Only one of the four spends, and it is the
    * one checked hardest.
    *
-   * `PHASE2_MARKET_SNAPSHOT` gates six provider quotes and `WATCHLIST_V2` /
+   * `PHASE2_MARKET_SNAPSHOT` gates one sentence and `WATCHLIST_V2` /
    * `PHASE2_WHAT_CHANGED` together gate the capped watchlist view — which is
    * the signal engine per symbol plus a daily-bar read. Both guards are
    * ternaries, so with the flags off the promise is never constructed.
    */
-  it('reads PHASE2_MARKET_SNAPSHOT before building the snapshot promise', () => {
-    const page = code('app/page.tsx');
-    expect(page).toMatch(/phase2MarketSnapshotEnabled\(\)\s*\?/);
-    const guard = page.indexOf('phase2MarketSnapshotEnabled()');
-    expect(page.slice(0, guard)).not.toContain('loadOvMarketSnapshot(');
+  it('spends nothing for PHASE2_MARKET_SNAPSHOT: the headline reads the cards already loaded', () => {
+    expect(code('src/lib/market-overview/board.ts')).toMatch(/phase2MarketSnapshotEnabled\(\)\s*\?/);
+    const headline = code('src/lib/market-overview/headline.ts');
+    expect(headline).not.toContain('fetch(');
+    expect(headline).not.toContain('await ');
   });
 
   it('reads the watchlist-view flags before loading the view', () => {

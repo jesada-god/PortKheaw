@@ -1,114 +1,69 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import type { NewsProvider, NewsProviderResult } from '@/src/lib/news/types';
-import { NewsProviderError } from '@/src/lib/news/provider';
-import { handleNewsRequest } from '@/src/lib/news/route';
-
-vi.mock('server-only', () => ({}));
+import { handleNewsRequest, handleSymbolNewsRequest } from '@/src/lib/news/route';
+import { NewsStoreError, type NewsStore, type StoredNews } from '@/src/lib/news/store';
 
 const now = () => new Date('2026-07-20T04:00:00.000Z');
-const providerResult: NewsProviderResult = {
-  data: { articles: [], nextCursor: null },
-  status: 'live',
-  asOf: '2026-07-20T03:59:00.000Z',
+const story: StoredNews = {
+  id: 'a', title: 'Markets advance', source: 'Example', publishedAt: '2026-07-20T03:30:00.000Z',
+  url: null, imageUrl: null, symbols: ['SPY'], isMarket: true, summary: null,
 };
-const provider: NewsProvider = {
-  id: 'newsapi',
-  getMarketNews: vi.fn(async () => providerResult),
-  getSymbolNews: vi.fn(),
-};
+const storeOf = (overrides: Partial<NewsStore>) => (() => overrides as NewsStore);
+const request = (query = '') => new NextRequest(`https://nexora.example/api/news${query}`);
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('GET /api/news', () => {
   it('returns the same envelope shape on success', async () => {
-    const log = vi.fn();
-    const response = await handleNewsRequest(
-      new NextRequest('https://nexora.example/api/news'),
-      { getProvider: () => provider, now, log },
-    );
-
+    const response = await handleNewsRequest(request(), { getStore: storeOf({ listMarket: async () => [story] }), now });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
-      data: { articles: [], nextCursor: null },
+      data: {
+        articles: [{
+          id: 'a', title: 'Markets advance', source: 'Example', publishedAt: '2026-07-20T03:30:00.000Z',
+          url: null, imageUrl: null, symbols: ['SPY'],
+        }],
+        nextCursor: null,
+      },
       error: null,
-      meta: {
-        provider: 'newsapi',
-        timestamp: '2026-07-20T04:00:00.000Z',
-        asOf: '2026-07-20T03:59:00.000Z',
-        status: 'live',
-      },
-    });
-    expect(log).toHaveBeenCalledWith({
-      route: '/api/news',
-      provider: 'newsapi',
-      code: 'OK',
-      status: 200,
-      retryable: false,
+      meta: { provider: null, timestamp: '2026-07-20T04:00:00.000Z', asOf: null, status: 'live' },
     });
   });
 
-  it('maps missing configuration to the required 503 code without leaking details', async () => {
-    const log = vi.fn();
-    const response = await handleNewsRequest(
-      new NextRequest('https://nexora.example/api/news'),
-      {
-        getProvider: () => {
-          throw new NewsProviderError(
-            'NEWS_PROVIDER_NOT_CONFIGURED',
-            'News provider is not configured',
-          );
-        },
-        now,
-        log,
-      },
-    );
-    const payload = await response.json();
-
-    expect(response.status).toBe(503);
-    expect(payload).toMatchObject({
-      data: null,
-      error: {
-        code: 'NEWS_PROVIDER_NOT_CONFIGURED',
-        retryable: false,
-      },
-      meta: {
-        provider: null,
-        status: 'unavailable',
-        asOf: null,
-      },
-    });
-    expect(Object.keys(payload).sort()).toEqual(['data', 'error', 'meta']);
-    expect(log).toHaveBeenCalledWith({
-      route: '/api/news',
-      provider: null,
-      code: 'NEWS_PROVIDER_NOT_CONFIGURED',
-      status: 503,
-      retryable: false,
-    });
+  it('asks for one ticker in the spelling the stories use', async () => {
+    const listBySymbols = vi.fn(async () => []);
+    await handleNewsRequest(request('?symbol=BTC-USD'), { getStore: storeOf({ listBySymbols }), now });
+    expect(listBySymbols).toHaveBeenCalledWith(['BTCUSD'], expect.any(Number));
   });
 
-  it('preserves rate-limit status and Retry-After', async () => {
-    const limitedProvider: NewsProvider = {
-      ...provider,
-      getMarketNews: vi.fn(async () => {
-        throw new NewsProviderError(
-          'NEWS_PROVIDER_RATE_LIMITED',
-          'News provider rate limit exceeded',
-          90,
-        );
-      }),
-    };
-    const response = await handleNewsRequest(
-      new NextRequest('https://nexora.example/api/news'),
-      { getProvider: () => limitedProvider, now, log: vi.fn() },
-    );
+  it('is empty, not broken, with no database or before the migration', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const unmigrated = storeOf({ listMarket: async () => { throw new NewsStoreError('list_news_articles', 'PGRST202'); } });
+    for (const getStore of [() => null, unmigrated]) {
+      const response = await handleNewsRequest(request(), { getStore, now });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ data: { articles: [] }, error: null });
+    }
+  });
 
-    expect(response.status).toBe(429);
-    expect(response.headers.get('Retry-After')).toBe('90');
-    expect(await response.json()).toMatchObject({
-      error: {
-        code: 'NEWS_PROVIDER_RATE_LIMITED',
-        retryAfterSeconds: 90,
-      },
+  it('reports a failing database as retryable, without its details', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = storeOf({
+      listMarket: async () => { throw new Error('password=hunter2'); },
+      listBySymbols: async () => { throw new Error('password=hunter2'); },
     });
+    for (const response of [await handleNewsRequest(request(), { getStore: failing, now }), await handleSymbolNewsRequest('NVDA', { getStore: failing, now })]) {
+      const text = await response.text();
+      expect(response.status).toBe(502);
+      expect(JSON.parse(text).error).toMatchObject({ code: 'NEWS_UNAVAILABLE', retryable: true });
+      expect(text).not.toContain('hunter2');
+    }
+  });
+
+  it('refuses a malformed symbol before reading anything', async () => {
+    const getStore = vi.fn(() => null);
+    expect((await handleNewsRequest(request('?symbol=%3Cscript%3E'), { getStore, now })).status).toBe(400);
+    expect((await handleSymbolNewsRequest('<script>', { getStore, now })).status).toBe(400);
+    expect(getStore).not.toHaveBeenCalled();
   });
 });

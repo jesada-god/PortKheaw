@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextResponse } from 'next/server';
 import { loadPlannerPrice } from '@/src/lib/tools/planner-market';
 import { symbolSchema } from '@/src/lib/market-data/validation';
@@ -39,7 +40,7 @@ export async function GET(_request: Request, context: { params: Promise<{ symbol
 
   try {
     const price = await loadPlannerPrice(parsed.data);
-    const response = withEntitledCacheHeaders(NextResponse.json({ data: price }), tier);
+    const response = withEntitledCacheHeaders(NextResponse.json({ data: hideDataSources(price) }), tier);
     // A baseline is read at the instant the reader opens the plan; it is never
     // stored by a shared cache and never reused for another session.
     response.headers.set('Cache-Control', 'private, no-store');

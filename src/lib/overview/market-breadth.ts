@@ -5,6 +5,7 @@ import { serverEnv } from '@/src/config/env/server';
 import { canonicalRegularTradingDateAt } from '@/src/lib/market-data/current-session';
 import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
 import { getMarketBreadthInstrumentUniverse } from '@/src/lib/instruments/master';
+import { previousTradingDate } from '@/src/lib/market-data/market-session';
 import type { InstrumentMetadata, MarketBreadth } from './types';
 import { LastGoodSnapshotCoordinator } from './industry-snapshot';
 import { MARKET_BREADTH_UNIVERSE_DESCRIPTION } from './market-breadth-universe';
@@ -177,7 +178,9 @@ export function calculateBatchMarketBreadth(input: {
       staleCount += 1;
       continue;
     }
-    if (!previousDate || previousDate >= tradingDate) {
+    // The day before, not merely an earlier one: over a missing bar a share
+    // would be counted on two days' movement.
+    if (!previousDate || previousDate !== previousTradingDate(tradingDate)) {
       failedCount += 1;
       continue;
     }

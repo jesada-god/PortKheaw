@@ -101,6 +101,15 @@ export function newsFilterEnabled() {
 }
 
 /**
+ * The news job. DEFAULT OFF: until it is on, `/api/cron/news` answers and does
+ * nothing, so neither the news provider nor Gemini is called. Turning it off
+ * again is the rollback; pages keep showing what is stored.
+ */
+export function newsIngestEnabled() {
+  return featureFlagEnabled(process.env.NEWS_INGEST_ENABLED);
+}
+
+/**
  * The overview's reading order.
  *
  * DEFAULT OFF, and it reorders sections that already exist — it adds no card,

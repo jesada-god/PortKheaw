@@ -1,7 +1,7 @@
-import Image from 'next/image';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ShieldCheck, Wrench } from 'lucide-react';
+import { ThemeKheaw } from '@/src/components/brand/ThemeKheaw';
 import { MaintenanceRecovery } from '@/src/components/maintenance/MaintenanceRecovery';
 import { resolveMaintenanceState } from '@/src/lib/maintenance/maintenance-server';
 
@@ -41,13 +41,12 @@ export default async function MaintenancePage() {
   return (
     <div className="flex min-h-dvh w-full items-center justify-center px-4 py-10">
       <main className="flex w-full min-w-0 max-w-md flex-col items-center gap-5 text-center">
-        <Image
-          src="/brand/kheaw-loading.webp"
-          alt=""
+        <ThemeKheaw
+          art="loading"
           width={160}
           height={160}
           priority
-          className="h-auto w-[clamp(110px,34vw,160px)] select-none"
+          className="w-[clamp(110px,34vw,160px)] select-none"
         />
 
         {state.enabled ? (

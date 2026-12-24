@@ -363,7 +363,7 @@ describe('StockPriceHeader daily change display', () => {
     expect(container.querySelector('[data-testid="extended-hours-row"]')).not.toBeNull();
     const statusLine = container.querySelector('[data-testid="extended-hours-status"]');
     expect(statusLine?.textContent).toContain(label);
-    expect(statusLine?.textContent).toContain('polygon');
+    expect(statusLine?.textContent).not.toContain('polygon');
   });
 
   /**

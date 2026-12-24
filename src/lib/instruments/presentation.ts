@@ -14,6 +14,7 @@ import {
   normalizeLogoUrl,
   tidyInstrumentName,
 } from './logo-policy';
+import { servedLogoUrl } from './logo-service';
 import { isBrokenLogoUrl, persistInstrumentLogos } from './logo-store';
 
 const PROFILE_CONCURRENCY = 4;
@@ -92,7 +93,7 @@ function recallResolved(symbol: string, now = Date.now()): string | null {
 /** What is already known about a symbol's logo, without asking anyone. */
 function knownLogoUrl(symbol: string, persisted: string | null | undefined): string | null {
   const stored = isBrokenLogoUrl(persisted) ? null : normalizeLogoUrl(persisted);
-  return marketAssetLogoUrl(symbol) ?? stored ?? recallResolved(symbol);
+  return marketAssetLogoUrl(symbol) ?? servedLogoUrl(symbol, stored) ?? recallResolved(symbol);
 }
 
 export function resolveInstrumentPresentationMetadata(
@@ -121,10 +122,11 @@ export function resolveInstrumentPresentationMetadata(
  * FMP quota arrives as a perfectly successful profile that happens to have no
  * logo. Told apart here, because the two mean opposite things: one is "this
  * company has no logo" and the other is "nobody could tell us right now".
- * `SECONDARY_LOGO_MISSING` is the former; every other `SECONDARY_*` the latter.
+ * `SECONDARY_LOGO_MISSING` is the former; every other `SECONDARY_*` the latter,
+ * and so is a profile from the last-resort source, which never carries a logo.
  */
 function logoSourceUnavailable(reasonCode: string | null | undefined): boolean {
-  return /SECONDARY_(?!LOGO_MISSING)/.test(reasonCode ?? '');
+  return /SECONDARY_(?!LOGO_MISSING)|LOGO_SOURCE_NOT_ASKED|LAST_RESORT_USED/.test(reasonCode ?? '');
 }
 
 async function resolveFromProvider(

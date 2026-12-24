@@ -76,6 +76,10 @@ html[data-theme="portkheaw"][data-appearance="light"] {
    */
   --brand-green: #38771B;
   --brand-green-deep: #2B6212;
+  /* The logo wordmark: the brand green itself. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #38771B;
+  --brand-word-deep: #2B6212;
   /* The dock stays a light card in this appearance: a charcoal capsule would be
      the one dark object on the page and would take --accent (a dark olive here)
      below AA on its own surface. */

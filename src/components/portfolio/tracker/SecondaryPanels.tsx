@@ -6,7 +6,15 @@ import Image from 'next/image';
 import { ArrowUpDown, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { HOLDING_SORT_LABELS, type HoldingSortKey } from '@/src/lib/portfolio/holdings-sort';
 import { gainColor } from '@/src/lib/portfolio/presentation';
-import type { PortfolioSummary } from '@/src/lib/portfolio/types';
+import type { PortfolioCycle, PortfolioSummary, RealizedYear } from '@/src/lib/portfolio/types';
+import { BANGKOK_TIME_ZONE, THAI_LOCALE } from '@/src/lib/presentation/datetime';
+import { SENSITIVE_VALUE_MASK } from '@/src/lib/privacy';
+
+/*
+ * Whether the money formatter is masking. A colour or a percentage beside a
+ * masked amount gives away what the mask is hiding, so both go when it does.
+ */
+const isMasked = (signed: (value: number | null) => string) => signed(1) === SENSITIVE_VALUE_MASK;
 
 /**
  * A row that goes somewhere. Used for history and for portfolio management, so
@@ -61,7 +69,7 @@ export function AccountingDetails({ summary, open, onToggle, money, signed, note
     >
       <span className="min-w-0 flex-1">
         <strong className="block text-sm font-bold text-[var(--text)]">รายละเอียดพอร์ต</strong>
-        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">เงินฝากสุทธิ ต้นทุน มูลค่าตลาด และกำไรที่รับรู้แล้ว</span>
+        <span className="mt-0.5 block text-xs text-[var(--text-muted)]">เงินฝากสุทธิ ต้นทุน กำไรที่รับรู้แล้วรายปี และประวัติรอบการลงทุน</span>
       </span>
       {open
         ? <ChevronUp aria-hidden="true" className="shrink-0 text-[var(--text-muted)]" size={18} />
@@ -92,7 +100,89 @@ export function AccountingDetails({ summary, open, onToggle, money, signed, note
       /> : null}
       {note && <div className="data-strip__cell col-span-2 text-xs leading-5 text-[var(--text-muted)] sm:col-span-3 lg:col-span-4">{note}</div>}
     </dl>}
+    {open && <RealizedYears years={summary.realizedByYear ?? []} money={money} signed={signed} />}
+    {open && <CycleHistory cycles={summary.cycles ?? []} signed={signed} />}
   </section>;
+}
+
+const cycleDate = new Intl.DateTimeFormat(THAI_LOCALE, { dateStyle: 'medium', timeZone: BANGKOK_TIME_ZONE });
+function formatCycleDate(value: string): string {
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00.000Z` : value);
+  return Number.isNaN(date.valueOf()) ? '—' : cycleDate.format(date);
+}
+
+/**
+ * สรุปกำไรที่รับรู้แล้วรายปี — what was locked in each calendar year.
+ *
+ * A table, because it is read across (one year's parts) and down (one part
+ * across the years), which is exactly what a table is for. The year is printed
+ * in พ.ศ. like every other Thai tax document the reader will hold it against.
+ */
+export function RealizedYears({ years, money, signed }: {
+  years: readonly RealizedYear[];
+  money: (value: number | string | null) => string;
+  signed: (value: number | null) => string;
+}) {
+  if (years.length === 0) return null;
+  const tone = (value: number) => isMasked(signed) ? 'text-[var(--text)]' : gainColor(value);
+  const hasOptions = years.some((year) => year.options !== 0);
+  const hasTax = years.some((year) => year.withholdingTax !== 0);
+  return <div className="border-t border-[var(--border)] p-3.5" data-testid="portfolio-realized-years">
+    <h3 className="text-sm font-bold text-[var(--text)]">สรุปกำไรที่รับรู้แล้วรายปี</h3>
+    <p className="mt-0.5 text-xs text-[var(--text-muted)]">เฉพาะที่ขายแล้ว รับปันผลแล้ว หรือจ่ายไปแล้ว ไม่รวมกำไรของหุ้นที่ยังถืออยู่</p>
+    <div className="mt-2 overflow-x-auto">
+      <table className="w-full min-w-[22rem] text-right text-xs tabular-nums">
+        <thead className="text-[var(--text-muted)]">
+          <tr>
+            <th scope="col" className="py-1.5 pr-2 text-left font-semibold">ปี</th>
+            <th scope="col" className="px-2 py-1.5 font-semibold">ขายหุ้น</th>
+            {hasOptions && <th scope="col" className="px-2 py-1.5 font-semibold">ออปชัน</th>}
+            <th scope="col" className="px-2 py-1.5 font-semibold">ปันผล</th>
+            {hasTax && <th scope="col" className="px-2 py-1.5 font-semibold">ภาษีปันผล</th>}
+            <th scope="col" className="px-2 py-1.5 font-semibold">ค่าธรรมเนียม</th>
+            <th scope="col" className="py-1.5 pl-2 font-semibold">รวม</th>
+          </tr>
+        </thead>
+        <tbody>
+          {years.map((year) => <tr key={year.year} className="border-t border-[var(--border)]">
+            <th scope="row" className="py-1.5 pr-2 text-left font-semibold text-[var(--text)]">{Number(year.year) + 543}</th>
+            <td className={`px-2 py-1.5 ${tone(year.trades)}`}>{signed(year.trades)}</td>
+            {hasOptions && <td className={`px-2 py-1.5 ${tone(year.options)}`}>{signed(year.options)}</td>}
+            <td className="px-2 py-1.5 text-[var(--text)]">{money(year.dividends)}</td>
+            {hasTax && <td className="px-2 py-1.5 text-[var(--text)]">{money(year.withholdingTax)}</td>}
+            <td className="px-2 py-1.5 text-[var(--text)]">{money(year.fees)}</td>
+            <td className={`py-1.5 pl-2 font-bold ${tone(year.total)}`}>{signed(year.total)}</td>
+          </tr>)}
+        </tbody>
+      </table>
+    </div>
+  </div>;
+}
+
+/** ประวัติรอบการลงทุน — every cycle that ended with the portfolio emptied. */
+export function CycleHistory({ cycles, signed }: {
+  cycles: readonly PortfolioCycle[];
+  signed: (value: number | null) => string;
+}) {
+  if (cycles.length === 0) return null;
+  const masked = isMasked(signed);
+  return <div className="border-t border-[var(--border)] p-3.5" data-testid="portfolio-cycle-history">
+    <h3 className="text-sm font-bold text-[var(--text)]">ประวัติรอบการลงทุน</h3>
+    <p className="mt-0.5 text-xs text-[var(--text-muted)]">รอบหนึ่งจบเมื่อขายหมดและถอนเงินออกหมด รอบถัดไปเริ่มนับจากเงินที่ใส่ใหม่</p>
+    <ol className="mt-2 space-y-1.5">
+      {[...cycles].reverse().map((cycle, index) => {
+        const percent = masked || cycle.peak <= 0 ? null : cycle.gain / cycle.peak * 100;
+        return <li key={`${cycle.startedAt}-${cycle.endedAt}`} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 text-xs">
+          <span className="text-[var(--text-secondary)]">
+            รอบที่ {cycles.length - index} · {formatCycleDate(cycle.startedAt)} – {formatCycleDate(cycle.endedAt)}
+          </span>
+          <span className={`font-semibold tabular-nums ${masked ? 'text-[var(--text)]' : gainColor(cycle.gain)}`}>
+            {signed(cycle.gain)}{percent === null ? '' : ` · ${percent > 0 ? '+' : ''}${percent.toFixed(2)}%`}
+          </span>
+        </li>;
+      })}
+    </ol>
+  </div>;
 }
 
 function Figure({ label, value, tone = 'text-[var(--text)]' }: { label: string; value: string; tone?: string }) {

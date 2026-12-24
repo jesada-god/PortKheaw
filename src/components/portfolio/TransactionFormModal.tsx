@@ -35,6 +35,11 @@ export interface TransactionFormState {
   expirationDate: string;
   multiplier: string;
   idempotencyKey: string;
+  /**
+   * Dividend only, new rows only: the tax withheld before the dividend landed.
+   * Saved as a second `fee` row — see `dividend-tax.ts`.
+   */
+  withholdingTax?: string;
 }
 
 /**
@@ -67,6 +72,7 @@ export const transactionLabels: Record<PortfolioTransactionType, string> = {
   exercise: 'ใช้สิทธิ์',
   assignment: 'ถูกใช้สิทธิ์',
   expired: 'หมดอายุ',
+  split: 'แตกหุ้น / รวมหุ้น',
 };
 
 /**
@@ -94,7 +100,16 @@ export const optionActionHelpers: Partial<Record<PortfolioTransactionType, strin
 export function transactionDisplayLabel(transaction: {
   type: PortfolioTransactionType;
   optionKind?: 'call' | 'put' | null;
+  quantity?: string | null;
+  price?: string | null;
 }): string {
+  if (transaction.type === 'split') {
+    // "แตกหุ้น 10 ต่อ 1" / "รวมหุ้น 1 ต่อ 10": the ratio IS the event.
+    const after = Number(transaction.quantity);
+    const before = Number(transaction.price);
+    if (!(after > 0 && before > 0)) return transactionLabels.split;
+    return `${after >= before ? 'แตกหุ้น' : 'รวมหุ้น'} ${after} ต่อ ${before}`;
+  }
   const base = transactionLabels[transaction.type];
   const settles = transaction.type === 'exercise' || transaction.type === 'assignment';
   return settles && transaction.optionKind
@@ -114,7 +129,7 @@ export const optionActionTerms: Partial<Record<PortfolioTransactionType, string>
 };
 
 const selectableTypes: PortfolioTransactionType[] = [
-  'acquisition', 'disposal', 'initial_position', 'deposit', 'withdrawal', 'dividend', 'fee', 'adjustment',
+  'acquisition', 'disposal', 'initial_position', 'deposit', 'withdrawal', 'dividend', 'fee', 'adjustment', 'split',
 ];
 
 const helpers: Partial<Record<PortfolioTransactionType, string>> = {
@@ -122,6 +137,7 @@ const helpers: Partial<Record<PortfolioTransactionType, string>> = {
   disposal: 'ลดจำนวนหุ้น รับเงินสดหลังหักค่าธรรมเนียม และคำนวณกำไรที่รับรู้',
   initial_position: 'นำเข้าจำนวน ต้นทุนเฉลี่ย และเงินสดตั้งต้น โดยไม่สร้างกำไรในวันนำเข้า',
   dividend: 'เพิ่มเงินสดและนับเป็นกำไรที่รับรู้',
+  split: 'จำนวนหุ้นที่ถืออยู่คูณตามสัดส่วน ต้นทุนรวมและเงินสดเท่าเดิม ไม่นับเป็นกำไรหรือขาดทุน',
   deposit: 'เพิ่มเงินสดและเงินฝากสุทธิ แต่ไม่ใช่กำไร',
   withdrawal: 'ลดเงินสดและเงินฝากสุทธิ แต่ไม่ใช่ขาดทุน',
   fee: 'หักค่าใช้จ่ายที่เกิดขึ้นแล้วออกจากเงินสด',
@@ -183,7 +199,20 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
         </select>
       </Field>
 
-      {assetType ? <div className="grid gap-4 sm:grid-cols-2">
+      {form.type === 'split' ? <div className="grid gap-4 sm:grid-cols-2" data-testid="split-fields">
+        <div className="sm:col-span-2">
+          <SymbolPreview value={form.symbol} onChange={(value) => onChange('symbol', value)} error={errors.symbol} />
+        </div>
+        <Field label="หุ้นใหม่" error={errors.quantity} helper="แตก 10 ต่อ 1 ใส่ 10">
+          <DecimalInput value={form.quantity} onChange={(value) => onChange('quantity', value)} placeholder="10" />
+        </Field>
+        <Field label="ต่อหุ้นเดิม" error={errors.price} helper="รวมหุ้น 1 ต่อ 10 ใส่หุ้นใหม่ 1 ต่อหุ้นเดิม 10">
+          <DecimalInput value={form.price} onChange={(value) => onChange('price', value)} placeholder="1" />
+        </Field>
+        <p className="text-xs leading-5 text-[var(--text-muted)] sm:col-span-2">
+          ใช้วันเวลาที่หุ้นเริ่มซื้อขายด้วยราคาใหม่ รายการที่บันทึกหลังจากนั้นให้ใช้จำนวนหุ้นหลังแตกแล้ว
+        </p>
+      </div> : assetType ? <div className="grid gap-4 sm:grid-cols-2">
         <SymbolPreview value={form.symbol} onChange={(value) => onChange('symbol', value)} error={errors.symbol} />
         <Field label="จำนวน (Quantity)" error={errors.quantity}>
           <DecimalInput value={form.quantity} onChange={(value) => onChange('quantity', value)} />
@@ -197,21 +226,38 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
         {form.type === 'initial_position' && <Field label={`เงินสดตั้งต้น (${form.originalCurrency})`} error={errors.amount} helper="ใส่ 0 ได้ หากต้องการนำเข้าเฉพาะสถานะหุ้น">
           <DecimalInput value={form.amount} onChange={(value) => onChange('amount', value)} placeholder="0.00" />
         </Field>}
-      </div> : <Field label={`จำนวนเงิน (${form.originalCurrency})`} error={errors.amount}>
+      </div> : <Field label={form.type === 'dividend' ? `ปันผลก่อนหักภาษี (${form.originalCurrency})` : `จำนวนเงิน (${form.originalCurrency})`} error={errors.amount}>
         <DecimalInput value={form.amount} onChange={(value) => onChange('amount', value)} signed={signedAmount} />
+      </Field>}
+      {form.type === 'dividend' && !editing && <Field
+        label={`ภาษีหัก ณ ที่จ่าย (${form.originalCurrency}) ไม่บังคับ`}
+        error={errors.withholdingTax}
+        helper="หุ้นสหรัฐฯ มักหักภาษีปันผล 15% สำหรับผู้ถือที่อยู่ไทย ใส่ไว้แล้วเงินสดจะตรงกับที่เข้าบัญชีจริง"
+      >
+        <div className="flex gap-2">
+          <DecimalInput value={form.withholdingTax ?? ''} onChange={(value) => onChange('withholdingTax', value)} placeholder="0.00" />
+          <button
+            type="button"
+            className="min-h-11 shrink-0 rounded-[var(--radius-control)] border border-[var(--border)] px-3 text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] disabled:opacity-50"
+            disabled={!(Number(form.amount) > 0)}
+            onClick={() => onChange('withholdingTax', (Math.round(Number(form.amount) * 15) / 100).toFixed(2))}
+          >
+            15%
+          </button>
+        </div>
       </Field>}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="สกุลเงินต้นฉบับ" error={errors.originalCurrency}>
+        {form.type !== 'split' && <Field label="สกุลเงินต้นฉบับ" error={errors.originalCurrency}>
           <select value={form.originalCurrency} onChange={(event) => onChange('originalCurrency', event.target.value)} className="form-input">
             <option value="USD">USD ($)</option>
             <option value="THB">THB (฿)</option>
           </select>
-        </Field>
-        {form.originalCurrency === 'THB' && <Field label="อัตรา USD/THB ณ เวลารายการ" error={errors.fxRateAtTransaction} helper="จำนวน THB ต่อ 1 USD เก็บไว้กับรายการต้นฉบับ">
+        </Field>}
+        {form.originalCurrency === 'THB' && form.type !== 'split' && <Field label="อัตรา USD/THB ณ เวลารายการ" error={errors.fxRateAtTransaction} helper="จำนวน THB ต่อ 1 USD เก็บไว้กับรายการต้นฉบับ">
           <DecimalInput value={form.fxRateAtTransaction} onChange={(value) => onChange('fxRateAtTransaction', value)} />
         </Field>}
-        <div className={form.originalCurrency === 'THB' ? 'sm:col-span-2' : undefined}>
+        <div className={form.originalCurrency === 'THB' || form.type === 'split' ? 'sm:col-span-2' : undefined}>
           <Field label="วันและเวลาที่เกิดรายการ" error={errors.occurredAt}>
           <input type="datetime-local" value={form.occurredAt.slice(0, 16)} max={maximumTransactionDateTimeLocal(form.timezone)} onChange={(event) => onChange('occurredAt', event.target.value)} className="form-input" />
           </Field>

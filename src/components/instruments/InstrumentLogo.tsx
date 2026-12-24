@@ -8,6 +8,7 @@ import {
   LOGO_FAILURE_TTL_MS,
   normalizeLogoUrl,
 } from '@/src/lib/instruments/logo-policy';
+import { isLogoFileUrl } from '@/src/lib/instruments/logo-url';
 import { useInstrumentLogoUrl } from './InstrumentLogoProvider';
 
 /**
@@ -41,9 +42,20 @@ function reportBrokenLogo(symbol: string, url: string): void {
   }).catch(() => {});
 }
 
-function initials(symbol: string): string {
-  return symbol.replace(/[^A-Z0-9]/gi, '').slice(0, 3).toUpperCase() || '?';
+function initial(symbol: string): string {
+  return symbol.replace(/[^A-Z0-9]/gi, '').charAt(0).toUpperCase() || '?';
 }
+
+/**
+ * The one tile: a circle of fixed size on white, whichever page, theme or
+ * source. White rather than a theme token because the artwork is made for paper
+ * and does not change with the theme; the letter sits on the same tile so a
+ * list with a gap in it still reads as one column.
+ */
+const TILE = 'relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full after:pointer-events-none after:absolute after:inset-0 after:rounded-full after:ring-1 after:ring-inset after:ring-[var(--border)]';
+
+/** Inline, because the theme layer repaints `bg-white` and slate text as theme surfaces. */
+const TILE_COLOURS = { backgroundColor: '#ffffff', color: '#334155' } as const;
 
 export function InstrumentLogo({
   symbol,
@@ -51,7 +63,6 @@ export function InstrumentLogo({
   logoUrl,
   size = 40,
   mobileSize,
-  appearance = 'framed',
   className,
   priority = false,
 }: {
@@ -64,12 +75,15 @@ export function InstrumentLogo({
   logoUrl?: string | null;
   size?: number;
   mobileSize?: number;
+  /** @deprecated Every logo now has the same tile; accepted and ignored. */
   appearance?: 'framed' | 'plain';
   className?: string;
   priority?: boolean;
 }) {
   const normalizedLogoUrl = useInstrumentLogoUrl(symbol, logoUrl);
-  const localLogo = normalizedLogoUrl?.startsWith('/') === true;
+  const ownFile = isLogoFileUrl(normalizedLogoUrl);
+  // Bundled marks only: our stored files are already the size they are drawn at.
+  const localLogo = normalizedLogoUrl?.startsWith('/') === true && !ownFile;
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const failed = Boolean(normalizedLogoUrl && (
     failedUrl === normalizedLogoUrl || failedLogos.has(normalizedLogoUrl)
@@ -97,6 +111,7 @@ export function InstrumentLogo({
     if (node.naturalWidth === 0) fail();
   };
   const style = {
+    ...TILE_COLOURS,
     position: 'relative',
     width: mobileSize ?? size,
     height: mobileSize ?? size,
@@ -104,7 +119,11 @@ export function InstrumentLogo({
     '--instrument-logo-mobile-size': `${mobileSize ?? size}px`,
   } as CSSProperties;
   const responsiveSize = 'sm:!size-[var(--instrument-logo-desktop-size)]';
-  const plain = appearance === 'plain';
+  /*
+   * Our own files and the bundled marks are drawn to fill the circle. Anything
+   * else is a square of unknown artwork, inset until its corners fall inside.
+   */
+  const inset = ownFile || localLogo ? '' : 'p-[14.6%]';
 
   if (!normalizedLogoUrl || failed) {
     return (
@@ -112,29 +131,9 @@ export function InstrumentLogo({
         role="img"
         aria-label={`โลโก้สำรอง ${companyName || symbol}`}
         style={style}
-        className={cn(
-          responsiveSize,
-          'figure inline-flex shrink-0 items-center justify-center text-[11px] font-bold tracking-tight text-[var(--text-secondary)]',
-          /*
-           * The monogram ALWAYS gets a tile, plain or framed. `plain` exists so a
-           * real logo with its own transparent artwork is not boxed twice — but
-           * a monogram has no artwork, and bare letters at the logo position
-           * read as a broken image with its alt text showing ("AAP", "NVD").
-           * Plain gets a borderless tint: the tile says "this is a mark", the
-           * missing border keeps it quieter than a framed logo beside it.
-           *
-           * A translucent ink rather than `--surface-elevated`: the watchlist
-           * rows ARE `--surface-elevated`, and a tile the same colour as the row
-           * under it is no tile at all. 8% of the text colour reads on every
-           * surface in every theme, light or dark.
-           */
-          plain
-            ? 'rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--text)_8%,transparent)]'
-            : 'rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]',
-          className,
-        )}
+        className={cn(responsiveSize, TILE, 'figure text-sm font-bold', className)}
       >
-        {initials(symbol)}
+        {initial(symbol)}
       </span>
     );
   }
@@ -142,14 +141,7 @@ export function InstrumentLogo({
   return (
     <span
       style={style}
-      className={cn(
-        responsiveSize,
-        'relative inline-flex shrink-0',
-        plain
-          ? 'bg-transparent'
-          : 'overflow-hidden rounded-xl border border-[var(--border)] bg-white',
-        className,
-      )}
+      className={cn(responsiveSize, TILE, className)}
     >
       {localLogo ? (
         <Image
@@ -161,7 +153,7 @@ export function InstrumentLogo({
           priority={priority}
           loading={priority ? 'eager' : 'lazy'}
           referrerPolicy="no-referrer"
-          className={plain ? 'object-contain' : 'object-contain p-1'}
+          className={cn('object-contain', inset)}
           ref={settleOnAttach}
           onError={fail}
         />
@@ -173,10 +165,10 @@ export function InstrumentLogo({
         <img
           src={normalizedLogoUrl}
           alt={`Logo ${companyName || symbol}`}
-          loading="lazy"
+          loading={ownFile && priority ? 'eager' : 'lazy'}
           decoding="async"
           referrerPolicy="no-referrer"
-          className={`absolute inset-0 h-full w-full ${plain ? 'object-contain' : 'object-contain p-1'}`}
+          className={cn('absolute inset-0 h-full w-full object-contain', inset)}
           ref={settleOnAttach}
           onError={fail}
         />

@@ -430,8 +430,7 @@ describe('Stock Detail overview provenance and metric hints', () => {
     // The company card keeps its freshness word and as-of, minus the vendor.
     expect(markup).toContain('ข้อมูลแคช');
     expect(markup).not.toContain('ไม่ทราบผู้ให้บริการ');
-    // The provider itself is untouched in the data and still readable for support.
-    expect(markup).toContain('data-profile-provider="alpha-vantage"');
+    expect(markup).not.toMatch(/alpha-vantage|finnhub/i);
   });
 
   it('opens a metric explanation by click, by keyboard, and closes it again', async () => {

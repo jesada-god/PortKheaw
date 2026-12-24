@@ -51,6 +51,8 @@ import type {
   MarketDataApiError,
   MarketOverview,
 } from '@/src/lib/market-data/types';
+import { MarketPanel } from '@/src/components/market/MarketPanel';
+import type { BoardItem } from '@/src/lib/market-overview/board-types';
 import { CompanyProfileCard } from './CompanyProfileCard';
 import {
   buildStockPriceHeaderModel,
@@ -150,6 +152,8 @@ interface StockDetailClientProps {
   keyStatisticsEnabled: boolean;
   analystConsensusEnabled: boolean;
   marketSignal?: MarketSignalResult | null;
+  /** Set for the markets ตลาดวันนี้ shows that keep this page: gold, oil, Bitcoin… */
+  marketItem?: BoardItem | null;
   /** Next scheduled report, from the shared earnings calendar service. */
   earnings?: EarningsSchedule | null;
 }
@@ -244,6 +248,7 @@ export function StockDetailClient({
   analystConsensusEnabled,
   marketSignal = null,
   earnings = null,
+  marketItem = null,
 }: StockDetailClientProps) {
   const router = useRouter();
   const { addToast } = useToast();
@@ -437,7 +442,12 @@ export function StockDetailClient({
    * is the one the header actually shows.
    */
   const marketSnapshot = nonEquityMarket
-    ? resolveContinuousMarketSnapshot({ symbol, quote: quoteResource, evaluatedAt: exchangeNow })
+    ? resolveContinuousMarketSnapshot({
+        symbol,
+        quote: quoteResource,
+        evaluatedAt: exchangeNow,
+        venueSession: commodityMarket ? resolvedSession : undefined,
+      })
     : resolveCanonicalMarketSnapshot({
         symbol,
         session: {
@@ -445,9 +455,7 @@ export function StockDetailClient({
           session: currentSession,
           phase: sessionPhaseOf(currentSession),
         },
-        sessionSourceLabel: resolvedSession.provider.accepted
-          ? `${resolvedSession.source} (${resolvedSession.provider.source ?? 'ไม่ทราบผู้ให้บริการ'})`
-          : `${resolvedSession.source} · provider ${resolvedSession.provider.rejection ?? 'missing'}`,
+        sessionSourceLabel: resolvedSession.source,
         quote: quoteResource,
         // The server-rendered quote's `regularClose` was verified against the canonical
         // trading date server-side, so it backs the live pipeline's own close.
@@ -674,10 +682,14 @@ export function StockDetailClient({
         </div>
 
         <div className="bleed-mobile sticky top-16 z-30 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-[var(--page-gutter)] pt-3 backdrop-blur md:static md:border-0 md:bg-transparent md:px-0">
-          <Tabs tabs={tabs} activeTab={tab} onChange={setTab} />
+          {/* A contract has no company accounts; its Financials tab holds the price signal. */}
+          <Tabs tabs={tabs} activeTab={tab} onChange={setTab} labels={commodityMarket ? { Financials: 'สัญญาณราคา' } : undefined} />
         </div>
 
         <section className="min-h-[360px]">
+          {tab === 'Overview' && marketItem && (
+            <div className="mb-5"><MarketPanel item={marketItem} now={evaluatedAt} /></div>
+          )}
           {tab === 'Overview' && (
             <Overview
               symbol={symbol}
@@ -725,7 +737,7 @@ export function StockDetailClient({
               supportResistanceEnabled={supportResistanceEnabled}
             />
           )}
-          {tab === 'News' && <NewsTab symbol={symbol} />}
+          {tab === 'News' && <NewsTab symbol={symbol} watched={watched} watchPending={pending} onToggleWatch={toggleWatch} />}
           {tab === 'Financials' && (
             /*
               Three independent panels, each behind the flag that decides whether
@@ -869,7 +881,6 @@ function Overview({
       footnote: marketCapitalizationValue && profileAsOf
         // Provider names are deliberately absent: the footnote exists to say the
         // number is a fundamental with its own as-of, not to credit a vendor.
-        // `profileResource.provider` is untouched and still flows to the card.
         ? `ข้อมูลพื้นฐาน · ${formatMarketDataAsOf(profileAsOf)}`
         : null,
     }] : []),
@@ -916,7 +927,6 @@ function Overview({
         symbol={symbol}
         profile={profile}
         freshness={profileResource.freshness}
-        provider={profileResource.provider}
         fallbackUsed={profileResource.fallbackUsed}
         error={profileResource.error}
         loading={profileLoading}

@@ -138,7 +138,6 @@ function AnalystTargetBody({
         {target.upsideDownsidePct === null ? '—' : signedPercent(target.upsideDownsidePct)}
       </p>
       <div className="mt-3 flex min-w-0 items-center gap-1 text-xs text-slate-400">
-        <span className="min-w-0 break-words">Source: {target.providerLabel}</span>
         <TargetDetailsDialog data={target} clientCached={clientCached} />
       </div>
     </div>
@@ -191,7 +190,6 @@ function TargetDetails({
   const potentialLabel = data.upsideDownsidePct === null
     ? 'Potential'
     : data.upsideDownsidePct >= 0 ? 'Potential Upside' : 'Potential Downside';
-  const showFinnhubDetails = data.provider === 'finnhub';
 
   return (
     <div className="min-w-0 space-y-4 text-sm text-slate-300">
@@ -203,22 +201,21 @@ function TargetDetails({
           label={potentialLabel}
           value={data.upsideDownsidePct === null ? '—' : signedPercent(data.upsideDownsidePct)}
         />
-        <DetailCell label="แหล่งข้อมูล" value={data.providerLabel ?? '—'} />
         {data.lastUpdated && (
           <DetailCell label="อัปเดตล่าสุด" value={formatDate(data.lastUpdated)} />
         )}
         <DetailCell label="สถานะข้อมูล" value={dataStatusLabel(data, clientCached)} />
 
-        {showFinnhubDetails && data.medianTarget !== null && (
+        {data.medianTarget !== null && (
           <DetailCell label="Median Target" value={money(data.medianTarget, data.currency)} />
         )}
-        {showFinnhubDetails && data.lowTarget !== null && data.highTarget !== null && (
+        {data.lowTarget !== null && data.highTarget !== null && (
           <DetailCell
             label="Low–High"
             value={`${money(data.lowTarget, data.currency)}–${money(data.highTarget, data.currency)}`}
           />
         )}
-        {showFinnhubDetails && data.analystCount !== null && (
+        {data.analystCount !== null && (
           <DetailCell label="Analyst Count" value={data.analystCount.toLocaleString('en-US')} />
         )}
       </dl>

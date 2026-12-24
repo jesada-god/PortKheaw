@@ -44,31 +44,25 @@ export type ReleaseFormat = Pick<ReleaseRow, 'unit' | 'multiplier' | 'digits'>;
 /** One release with biquote and the consensus file already put together. */
 export interface ReleaseNumbers extends ReleaseFormat {
   actual: number | null;
-  /** Where `actual` came from when it was not biquote. */
-  actualSource: string | null;
   /** Market consensus from the news. Never biquote's own forecast. */
   forecast: number | null;
-  forecastSource: string | null;
   previous: number | null;
   revisedPrevious: number | null;
   hasBiquote: boolean;
 }
 
+/** Sent to the browser, so it names no source: neither the supplier nor the news. */
 export interface ReleaseFigureView {
   metricLabel: string;
   actualLabel: string;
   /** True while the slot reads "รอประกาศ" rather than a number. */
   actualPending: boolean;
-  /** Named only when the number was typed in from the news. */
-  actualSource: string | null;
   forecastLabel: string;
-  forecastSource: string | null;
   previousLabel: string;
   previousRevised: boolean;
   comparisonTh: ComparisonLabel | null;
   /** False when nothing about the result is known, from biquote or from the news. */
   hasSource: boolean;
-  hasBiquote: boolean;
 }
 
 export type ForecastCase = 'high' | 'near' | 'low';
@@ -167,14 +161,11 @@ export function toReleaseFigure(
     metricLabel: series.label,
     actualLabel: pending ? PENDING_TH : print(actual),
     actualPending: pending,
-    actualSource: row?.actualSource ?? null,
     forecastLabel: print(row?.forecast ?? null),
-    forecastSource: row?.forecastSource ?? null,
     previousLabel: print(revised ?? row?.previous ?? null),
     previousRevised: revised !== null,
     comparisonTh: row ? compareWithForecast(event.kind, row)?.labelTh ?? null : null,
     hasSource: row !== null && (row.hasBiquote || row.actual !== null),
-    hasBiquote: row?.hasBiquote ?? false,
   };
 }
 

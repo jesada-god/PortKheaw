@@ -113,7 +113,7 @@ describe('OptionsLevelsPanel success', () => {
     await act(async () => root.unmount());
   });
 
-  it('shows every enriched contract field with truthful provenance and changes selection without fetching', async () => {
+  it('shows every enriched contract field without naming a supplier and changes selection without fetching', async () => {
     const fetcher = vi.fn();
     vi.stubGlobal('fetch', fetcher);
     const enrichedCall: OptionContract = {
@@ -164,8 +164,8 @@ describe('OptionsLevelsPanel success', () => {
     expect(metric('gamma')).toBe('0.0426');
     expect(metric('theta')).toBe('-0.5146');
     expect(metric('vega')).toBe('0.1074');
-    expect(detail.textContent).toContain('Alpaca Options Data · indicative');
-    expect(detail.textContent).toContain('IV / GreeksAlpaca Options Data · indicative');
+    expect(detail.textContent).toContain('IV / Greeksข้อมูลตลาด');
+    expect(detail.textContent).not.toMatch(/alpaca|indicative/i);
 
     for (const term of ['optionsSection', 'callWall', 'putWall', 'maxPain', 'openInterest', 'impliedVolatility', 'delta', 'gamma', 'theta', 'vega']) {
       expect(host.querySelector(`[data-testid="info-hint-${term}"]`)).toBeTruthy();
@@ -173,7 +173,7 @@ describe('OptionsLevelsPanel success', () => {
     await act(async () => root.unmount());
   });
 
-  it('keeps provider and delay wording out of the primary UI and inside the ⓘ detail', async () => {
+  it('keeps delay wording inside the ⓘ detail and the supplier out of both', async () => {
     const { host, root } = mount();
     await act(async () => root.render(
       <OptionsLevelsPanel {...baseProps()} chain={chain} result={levels} expirations={[EXPIRATION]} selectedExpiration={EXPIRATION} />,
@@ -184,7 +184,7 @@ describe('OptionsLevelsPanel success', () => {
     const trigger = host.querySelector('[data-testid="options-provenance-trigger"]') as HTMLButtonElement;
     await act(async () => trigger.click());
     const provenance = host.querySelector('[data-testid="options-provenance-detail"]')!;
-    expect(provenance.textContent).toContain('Alpaca');
+    expect(provenance.textContent).not.toMatch(/alpaca|แหล่งข้อมูล/i);
     expect(provenance.textContent).toContain('Delayed');
     expect(provenance.textContent).toContain('EOD');
     await act(async () => root.unmount());

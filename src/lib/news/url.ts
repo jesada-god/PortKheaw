@@ -40,3 +40,13 @@ export function canonicalNewsUrl(raw: string | null | undefined): string | null 
     return `${host}${path}${query ? `?${query}` : ''}`;
   } catch { return null; }
 }
+
+/**
+ * The link as a uniqueness key, or `null` when it cannot be one. A bare site
+ * address is not an article: two stories that both link to a front page are not
+ * the same story.
+ */
+export function newsUrlKey(raw: string | null | undefined): string | null {
+  const key = canonicalNewsUrl(raw);
+  return key && /[/?]/.test(key) ? key : null;
+}

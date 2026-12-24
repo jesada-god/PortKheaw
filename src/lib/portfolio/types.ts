@@ -16,6 +16,8 @@ export const transactionTypes = [
   'exercise',
   'assignment',
   'expired',
+  /** แตกหุ้น/รวมหุ้น: `quantity` shares after for every `price` shares before. Needs 202612240001. */
+  'split',
 ] as const;
 
 export type PortfolioTransactionType = typeof transactionTypes[number];
@@ -208,6 +210,10 @@ export interface PortfolioSummary {
   previousCyclesGain?: number;
   /** When the current cycle began, or null if the portfolio never went flat. */
   cycleStartedAt?: string | null;
+  /** Investment cycles already closed off, oldest first. */
+  cycles?: PortfolioCycle[];
+  /** Realized money per calendar year, newest first. */
+  realizedByYear?: RealizedYear[];
   todayChange: number | null;
   todayChangePercent: number | null;
   /** See {@link HoldingSummary.todayChangeAsOf}; reconciled across every position. */
@@ -232,4 +238,31 @@ export interface MarketPriceInput {
    * always did and gets the live behaviour it always got.
    */
   daySnapshot?: import('./day-change').DaySnapshotInput | null;
+}
+
+/** One finished investment cycle: from its start until the portfolio went flat. */
+export interface PortfolioCycle {
+  startedAt: string;
+  endedAt: string;
+  /** What the cycle made or lost, in USD. */
+  gain: number;
+  /** The most capital the cycle held — the base its percentage is read against. */
+  peak: number;
+}
+
+/** Money locked in during one calendar year, in USD. */
+export interface RealizedYear {
+  year: string;
+  /** Gain or loss on shares sold. */
+  trades: number;
+  /** Gain or loss on contracts closed, exercised, assigned or expired. */
+  options: number;
+  /** Dividends, before tax. */
+  dividends: number;
+  /** Broker fees not tied to a trade. */
+  fees: number;
+  /** Dividend tax withheld at source. */
+  withholdingTax: number;
+  /** trades + options + dividends − fees − withholdingTax. */
+  total: number;
 }

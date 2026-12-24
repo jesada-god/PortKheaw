@@ -2,177 +2,112 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { symbolSchema } from '@/src/lib/market-data/validation';
-import {
-  getNewsProvider,
-  NewsProviderError,
-  type NewsErrorCode,
-} from './provider';
-import type { NewsProvider } from './types';
-import { loadPersonalizedNews } from './personalized';
-import { selectMarketWideNews } from './market-wide';
+import { NEWS_MAX_COUNT, selectLatestNews } from './feed';
+import { MARKET_WIDE_NEWS_LIMIT } from './market-wide';
+import { loadPersonalizedNews, NEWS_READ_MARGIN } from './personalized';
+import { getNewsStore, NewsStoreError, toListArticle, type NewsStore } from './store';
+import { canonicalNewsSymbol } from './symbols';
+import type { NewsArticle } from './types';
 
-const cursorSchema = z.coerce.number().int().min(1).max(100).transform(String);
-const topicListSchema = z.string().max(500).transform((value) =>
-  [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 8));
+/**
+ * The news a page shows.
+ *
+ * Every path here reads the database and nothing else. This module must never
+ * import a news provider or the summariser: opening a page is free, however
+ * many readers do it.
+ */
 
-type NewsRouteCode = NewsErrorCode | 'NEWS_INVALID_REQUEST' | 'OK';
-interface NewsRouteLog {
-  route: '/api/news';
-  provider: string | null;
-  code: NewsRouteCode;
-  status: number;
-  retryable: boolean;
-}
+const topicListSchema = z.string().max(4_000).transform((value) =>
+  [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 200));
 
 export interface NewsRouteDependencies {
-  getProvider: () => NewsProvider;
+  getStore: () => NewsStore | null;
   now: () => Date;
-  log: (entry: NewsRouteLog) => void;
+}
+const defaults: NewsRouteDependencies = { getStore: getNewsStore, now: () => new Date() };
+
+/**
+ * Runs a read, and answers "nothing yet" when there is nothing to read from: no
+ * database configured, or one the news migration has not reached. A database
+ * that fails is a different answer and is thrown.
+ */
+export async function readNews<T>(getStore: () => NewsStore | null, empty: T, read: (store: NewsStore) => Promise<T>): Promise<T> {
+  const store = getStore();
+  if (!store) return empty;
+  try {
+    return await read(store);
+  } catch (cause) {
+    if (!(cause instanceof NewsStoreError) || !cause.missingSchema) throw cause;
+    console.warn(JSON.stringify({ event: 'news_store_not_migrated', code: cause.code }));
+    return empty;
+  }
 }
 
-function defaultLog(entry: NewsRouteLog) {
-  const method = entry.status >= 500 ? 'error' : entry.status >= 400 ? 'warn' : 'info';
-  console[method](entry);
-}
-
-const defaults: NewsRouteDependencies = {
-  getProvider: getNewsProvider,
-  now: () => new Date(),
-  log: defaultLog,
-};
+const latest = async (rows: ReturnType<NewsStore['listMarket']>, limit: number) =>
+  selectLatestNews((await rows).map(toListArticle), limit);
 
 export async function handleNewsRequest(
   request: NextRequest,
   dependencies: Partial<NewsRouteDependencies> = {},
 ) {
   const deps = { ...defaults, ...dependencies };
-  const rawSymbol = request.nextUrl.searchParams.get('symbol');
-  const rawCursor = request.nextUrl.searchParams.get('cursor');
-  const marketWide = request.nextUrl.searchParams.get('scope') === 'market-wide';
-  const parsedSymbol = rawSymbol ? symbolSchema.safeParse(rawSymbol) : null;
-  const parsedCursor = rawCursor ? cursorSchema.safeParse(rawCursor) : null;
-  const parsedPortfolio = request.nextUrl.searchParams.has('portfolio')
-    ? topicListSchema.safeParse(request.nextUrl.searchParams.get('portfolio') ?? '')
-    : null;
-  const parsedWatchlist = request.nextUrl.searchParams.has('watchlist')
-    ? topicListSchema.safeParse(request.nextUrl.searchParams.get('watchlist') ?? '')
-    : null;
-  const parsedIndustries = request.nextUrl.searchParams.has('industries')
-    ? topicListSchema.safeParse(request.nextUrl.searchParams.get('industries') ?? '')
-    : null;
-  const timestamp = deps.now().toISOString();
+  const params = request.nextUrl.searchParams;
+  const list = (name: string) => topicListSchema.safeParse(params.get(name) ?? '');
+  const symbol = params.get('symbol') ? symbolSchema.safeParse(params.get('symbol')) : null;
+  const portfolio = list('portfolio');
+  const watchlist = list('watchlist');
+  const industries = list('industries');
+  const headers = { 'Cache-Control': 'private, no-store' };
+  const meta = { provider: null, timestamp: deps.now().toISOString(), asOf: null };
 
-  if (
-    (parsedSymbol && !parsedSymbol.success)
-    || (parsedCursor && !parsedCursor.success)
-    || (parsedPortfolio && !parsedPortfolio.success)
-    || (parsedWatchlist && !parsedWatchlist.success)
-    || (parsedIndustries && !parsedIndustries.success)
-  ) {
-    const entry: NewsRouteLog = {
-      route: '/api/news',
-      provider: null,
-      code: 'NEWS_INVALID_REQUEST',
-      status: 400,
-      retryable: false,
-    };
-    deps.log(entry);
+  if ((symbol && !symbol.success) || !portfolio.success || !watchlist.success || !industries.success) {
     return NextResponse.json({
       data: null,
-      error: {
-        code: entry.code,
-        message: 'Invalid news request',
-        retryable: false,
-      },
-      meta: {
-        provider: null,
-        timestamp,
-        asOf: null,
-        status: 'unavailable',
-      },
-    }, { status: entry.status });
+      error: { code: 'NEWS_INVALID_REQUEST', message: 'Invalid news request', retryable: false },
+      meta: { ...meta, status: 'unavailable' },
+    }, { status: 400, headers });
   }
 
-  let provider: NewsProvider | null = null;
   try {
-    provider = deps.getProvider();
-    const cursor = parsedCursor?.success ? parsedCursor.data : undefined;
-    const personalized = parsedPortfolio || parsedWatchlist || parsedIndustries;
-    const loaded = personalized
-      ? await loadPersonalizedNews({
-        portfolioSymbols: parsedPortfolio?.success ? parsedPortfolio.data : [],
-        watchlistSymbols: parsedWatchlist?.success ? parsedWatchlist.data : [],
-        industryNames: parsedIndustries?.success ? parsedIndustries.data : [],
-      }, provider)
-      : parsedSymbol?.success
-        ? await provider.getSymbolNews(parsedSymbol.data, cursor)
-        : await provider.getMarketNews(cursor);
-    const result = marketWide && !parsedSymbol?.success && !personalized
-      ? {
-          ...loaded,
-          data: {
-            ...loaded.data,
-            articles: selectMarketWideNews(loaded.data.articles),
-            nextCursor: null,
-          },
-        }
-      : loaded;
-    deps.log({
-      route: '/api/news',
-      provider: provider.id,
-      code: 'OK',
-      status: 200,
-      retryable: false,
+    const articles = await readNews<NewsArticle[]>(deps.getStore, [], (store) => {
+      if (symbol) return latest(store.listBySymbols([canonicalNewsSymbol(symbol.data)], NEWS_MAX_COUNT * NEWS_READ_MARGIN), NEWS_MAX_COUNT);
+      if (portfolio.data.length || watchlist.data.length || industries.data.length) {
+        return loadPersonalizedNews({
+          portfolioSymbols: portfolio.data, watchlistSymbols: watchlist.data, industryNames: industries.data,
+        }, store);
+      }
+      return latest(store.listMarket(MARKET_WIDE_NEWS_LIMIT * NEWS_READ_MARGIN), MARKET_WIDE_NEWS_LIMIT);
     });
+    return NextResponse.json({ data: { articles, nextCursor: null }, error: null, meta: { ...meta, status: 'live' } }, { headers });
+  } catch (cause) {
+    console.error(JSON.stringify({ event: 'news_read_failed', route: '/api/news', detail: cause instanceof NewsStoreError ? cause.message : 'unknown error' }));
     return NextResponse.json({
-      data: result.data,
-      error: null,
-      meta: {
-        provider: provider.id,
-        timestamp,
-        asOf: result.asOf,
-        status: result.status,
-      },
-    }, {
-      headers: {
-        'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=3600',
-      },
+      data: null,
+      error: { code: 'NEWS_UNAVAILABLE', message: 'News is temporarily unavailable', retryable: true },
+      meta: { ...meta, status: 'unavailable' },
+    }, { status: 502, headers });
+  }
+}
+
+/** `GET /api/news/summary/{symbol}` — the stored stories of one ticker, for its public page. */
+export async function handleSymbolNewsRequest(rawSymbol: string, dependencies: Partial<NewsRouteDependencies> = {}) {
+  const deps = { ...defaults, ...dependencies };
+  const symbol = symbolSchema.safeParse(rawSymbol);
+  if (!symbol.success) {
+    return NextResponse.json({
+      symbol: null, news: [], error: { code: 'NEWS_INVALID_REQUEST', message: 'Invalid symbol', retryable: false },
+    }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+  }
+  try {
+    const news = await readNews<NewsArticle[]>(deps.getStore, [], (store) =>
+      latest(store.listBySymbols([canonicalNewsSymbol(symbol.data)], NEWS_MAX_COUNT * NEWS_READ_MARGIN), NEWS_MAX_COUNT));
+    return NextResponse.json({ symbol: symbol.data, news, error: null }, {
+      headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
     });
   } catch (cause) {
-    const error = cause instanceof NewsProviderError
-      ? cause
-      : new NewsProviderError(
-        'NEWS_PROVIDER_UPSTREAM_FAILURE',
-        'News is temporarily unavailable',
-      );
-    deps.log({
-      route: '/api/news',
-      provider: provider?.id ?? null,
-      code: error.code,
-      status: error.status,
-      retryable: error.retryable,
-    });
-    const response = NextResponse.json({
-      data: null,
-      error: {
-        code: error.code,
-        message: error.message,
-        retryable: error.retryable,
-        ...(error.retryAfterSeconds
-          ? { retryAfterSeconds: error.retryAfterSeconds }
-          : {}),
-      },
-      meta: {
-        provider: provider?.id ?? null,
-        timestamp,
-        asOf: null,
-        status: 'unavailable',
-      },
-    }, { status: error.status });
-    response.headers.set('Cache-Control', 'no-store');
-    if (error.retryAfterSeconds) {
-      response.headers.set('Retry-After', String(error.retryAfterSeconds));
-    }
-    return response;
+    console.error(JSON.stringify({ event: 'news_read_failed', route: '/api/news/summary', detail: cause instanceof NewsStoreError ? cause.message : 'unknown error' }));
+    return NextResponse.json({
+      symbol: symbol.data, news: [], error: { code: 'NEWS_UNAVAILABLE', message: 'News is temporarily unavailable', retryable: true },
+    }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
   }
 }

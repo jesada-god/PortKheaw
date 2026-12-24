@@ -60,10 +60,14 @@ html[data-theme="cosmic"]:not([data-appearance]) {
   --chart-bg: #23212C;
   --chart-grid: #35323F;
   --chart-axis: #A2A697;
-  /* The mascot plate and the wordmark never recolour with the theme. */
+  /* The mascot plate never recolours with the theme. */
   --brand-mark-bg: #000000;
   --brand-green: #96DD5C;
   --brand-green-deep: #7ECB3C;
+  /* The logo wordmark: Cosmic's own violet, matching the dyed mascot. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #BDB6E6;
+  --brand-word-deep: #A39BD3;
   --dock-bg: #2B2936;
   --dock-border: #454154;
   --dock-shadow: 0 20px 48px rgba(8, 7, 14, 0.62), 0 2px 10px rgba(8, 7, 14, 0.45);

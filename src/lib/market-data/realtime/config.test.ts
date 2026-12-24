@@ -58,7 +58,7 @@ describe('resolveFinnhubConfig', () => {
     }))).toEqual({
       enabled: true,
       apiKey: 'server-key',
-      feed: 'finnhub',
+      feed: 'live-feed',
       provider: 'finnhub',
       url: 'wss://ws.finnhub.io/?token=server-key',
       realtime: true,

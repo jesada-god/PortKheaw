@@ -451,7 +451,6 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     const expiration = params.get('expiration');
     const contractSymbol = params.get('contract');
     const acceptedPrice = Number(params.get('underlyingPrice'));
-    const acceptedProvider = params.get('underlyingProvider');
     const acceptedAsOf = params.get('underlyingAsOf');
     const acceptedMode = params.get('underlyingMode');
     const hasAcceptedPrice = Number.isFinite(acceptedPrice) && acceptedPrice > 0;
@@ -488,7 +487,6 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           const canonicalUnderlying = hasAcceptedPrice && acceptedStatus ? {
             ...next,
             underlyingPrice: acceptedPrice,
-            dataSource: acceptedProvider?.slice(0, 80) || next.dataSource,
             dataTimestamp: acceptedAsOf && Number.isFinite(Date.parse(acceptedAsOf)) ? acceptedAsOf : next.dataTimestamp,
             dataStatus: acceptedStatus,
             scenarios: next.scenarios.map((scenario, index) => index === 0
@@ -500,7 +498,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         setSelectedLegId('portfolio');
         setValuation(null); setWhatIfDecomposition(null); setMc(null); setCallPutScore(null);
         setSaveStatus('Unsaved'); setTab('Inputs');
-        addToast({ title: 'นำเข้าสัญญาจริงแล้ว', message: `${contractSymbol} · ${chain.provider}`, type: 'success' });
+        addToast({ title: 'นำเข้าสัญญาจริงแล้ว', message: contractSymbol, type: 'success' });
       } catch (cause) {
         if (controller.signal.aborted) return;
         setOperationError(presentError(cause).message);
@@ -1113,7 +1111,7 @@ const premiumBasisLabels: Record<NonNullable<OptionLeg['premiumSource']>, string
 
 /**
  * The market snapshot behind one imported contract, written for a reader who has
- * never seen an option chain. The provider identifiers stay available — they
+ * never seen an option chain. The contract identifiers stay available — they
  * just move into a disclosure instead of leading with a raw contract symbol.
  *
  * Nothing here is inferred: a field with no value says so, the timestamp is the
@@ -1140,7 +1138,6 @@ function ContractMarketData({ leg }: { leg: OptionLeg }) {
     <MetricDisclosure summary="รายละเอียดข้อมูลทางเทคนิค" icon="chevron" className="mt-3" triggerClassName="text-xs font-semibold text-[#D4FF00]">
       <dl className="mt-1 grid min-w-0 gap-x-4 gap-y-1 [&>*]:min-w-0 sm:grid-cols-2">
         <div><dt className="text-slate-500">รหัสสัญญา</dt><dd className="font-mono break-all">{leg.contractSymbol ?? 'ไม่มีข้อมูล'}</dd></div>
-        <div><dt className="text-slate-500">ผู้ให้บริการข้อมูล</dt><dd>{leg.contractProvider ?? 'ไม่มีข้อมูล'}</dd></div>
         <div><dt className="text-slate-500">ข้อมูล ณ เวลา</dt><dd>{leg.contractAsOf ?? 'ไม่มีข้อมูล'}</dd></div>
         <div><dt className="text-slate-500">สถานะข้อมูล</dt><dd>{leg.contractStatus ? contractStatusLabels[leg.contractStatus] : 'ไม่มีข้อมูล'}</dd></div>
         <div><dt className="text-slate-500">ที่มาของราคาสัญญา</dt><dd>{leg.premiumSource ? premiumBasisLabels[leg.premiumSource] : 'กรอกเอง'}</dd></div>
@@ -1165,7 +1162,7 @@ function ResultCurrencyControl({ currency, fxQuote, fxState, onCurrencyChange }:
       <div className="inline-flex rounded-lg border border-slate-700 p-1" role="group" aria-label="สกุลเงินผลลัพธ์">
         {(['USD', 'THB'] as const).map((item) => <button key={item} type="button" aria-pressed={currency === item} disabled={item === 'THB' && !thbAvailable} onClick={() => onCurrencyChange(item)} className={`min-h-10 rounded-md px-4 text-sm font-semibold ${currency === item ? 'bg-[#D4FF00] text-slate-950' : 'text-slate-300'} disabled:cursor-not-allowed disabled:opacity-40`}>{item}</button>)}
       </div>
-      {fxQuote ? <div className="text-right text-xs text-slate-400"><p>1 USD = {Number(fxQuote.rate).toFixed(2)} THB <span className={`ml-1 rounded-full px-2 py-0.5 font-semibold uppercase ${fxQuote.stale ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{status}</span></p><p>อัตรา ณ {formatTimestamp(fxQuote.asOf)} · {fxQuote.source}</p></div>
+      {fxQuote ? <div className="text-right text-xs text-slate-400"><p>1 USD = {Number(fxQuote.rate).toFixed(2)} THB <span className={`ml-1 rounded-full px-2 py-0.5 font-semibold uppercase ${fxQuote.stale ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{status}</span></p><p>อัตรา ณ {formatTimestamp(fxQuote.asOf)}</p></div>
         : <p role="status" className="text-xs text-amber-300">{fxState === 'loading' ? 'กำลังโหลดอัตราแลกเปลี่ยน ยังเลือกบาทไม่ได้' : 'ยังไม่มีอัตราแลกเปลี่ยนที่ใช้ได้ จึงแสดงผลเป็นดอลลาร์เท่านั้น'}</p>}
     </div>
     <p className="mt-2 text-[11px] text-slate-500">ระบบคำนวณเป็นดอลลาร์เสมอ การเลือกบาทเป็นการแปลงหน่วยตอนแสดงผลเท่านั้น ตัวเลขผลลัพธ์ไม่เปลี่ยน</p>
@@ -1362,7 +1359,7 @@ function CallPutScenarioScoreCard({ score }: { score: CallPutScenarioScore | nul
         {strategy.reason && <p className="mt-3 text-xs text-amber-200">{presentUnavailableReason(strategy.reason)}</p>}
         <MetricDisclosure summary="รายละเอียดทางเทคนิคของคะแนนนี้" icon="chevron" className="mt-3 rounded-lg border border-slate-700 p-3 text-xs text-slate-300" panelClassName="text-xs text-slate-300"><div className="mt-2 space-y-2">
           <p>ค่าสัญญา ${formatResultNumber(strategy.assumptions.premium)} · ค่าธรรมเนียม ${formatResultNumber(strategy.assumptions.fees)} · จำนวนหุ้นต่อสัญญา {strategy.assumptions.multiplier.join(', ')} · จำนวนสัญญา {strategy.assumptions.quantity.join(', ')}</p>
-          <p>ที่มาของราคาสัญญา {strategy.assumptions.premiumSources.join(', ')} · ผู้ให้บริการข้อมูล {strategy.assumptions.source ?? 'ไม่มีข้อมูล'} · ข้อมูล ณ {formatTimestamp(strategy.assumptions.asOf)}</p>
+          <p>ที่มาของราคาสัญญา {strategy.assumptions.premiumSources.join(', ')} · ข้อมูล ณ {formatTimestamp(strategy.assumptions.asOf)}</p>
           {strategy.scoreComponents && <p>ที่มาของคะแนน — โอกาสได้กำไร {formatResultNumber(strategy.scoreComponents.pop)} · กำไรที่คาดหวัง {formatResultNumber(strategy.scoreComponents.ev)} · ผลค่ากลาง {formatResultNumber(strategy.scoreComponents.median)} · กรณีแย่ที่สุด {formatResultNumber(strategy.scoreComponents.tail)} · รูปแบบผลตอบแทน {formatResultNumber(strategy.scoreComponents.payoff)} · ความทนเมื่อสถานการณ์เปลี่ยน {formatResultNumber(strategy.scoreComponents.robustness)}</p>}
           {strategy.metrics && <p>ความคลาดเคลื่อนของผล — โอกาสได้กำไร ±{formatResultNumber(strategy.metrics.popStandardError * 100, 4)}% · กำไรที่คาดหวัง ±${formatResultNumber(strategy.metrics.expectedPnLStandardError, 4)} · ช่วงที่เป็นไปได้ 95% อยู่ระหว่าง ${formatResultNumber(strategy.metrics.expectedPnLConfidence95[0])} ถึง ${formatResultNumber(strategy.metrics.expectedPnLConfidence95[1])}</p>}
           {strategy.stressScenarios.length > 0 && <p>ผลตอบแทนต่อเงินที่เสี่ยง เมื่อลองเปลี่ยนสถานการณ์ — {strategy.stressScenarios.map((item) => `${stressScenarioLabels[item.id] ?? item.id}: ${formatResultNumber(item.evr * 100)}%`).join(' · ')}</p>}

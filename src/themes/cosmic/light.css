@@ -1,28 +1,25 @@
 /*
   Cosmic Vanilla — light appearance.
 
-  The pair swaps roles rather than inverting mechanically: the Vanilla family
-  becomes the page and the raised surfaces, and Cosmic becomes the ink. That
-  keeps the two reference colours doing the same job they do in the dark
-  appearance — vanilla is the soft field, cosmic is the thing that cuts through
-  it — instead of producing a washed-out lime page.
+  Cosmic is the ink and the accent here, and every surface is a pale step on its
+  own 251° violet axis, the same axis the dark appearance climbs.
 
-  Vanilla cannot be the accent here: at 97% luminance it cannot carry label text
-  on a light surface at AA, and forcing it would trade a legible palette for a
-  literal one. So --accent is Cosmic deepened, and the vanilla character stays
-  in --bg, the elevated steps and --accent-soft.
+  The page used to be a tint of Vanilla (#F1FEC8). At the strength a background
+  needs, that yellow-green reads as PortKheaw's green: page, dock, borders and
+  the loading bubble all looked as if the theme had not been applied. Vanilla
+  stays where it is a colour of its own, as the dark appearance's accent.
 */
 html[data-theme="cosmic"][data-appearance="light"] {
-  --bg: #FAFDEF;
+  --bg: #F6F5FA;
   --surface: #FFFFFF;
-  --surface-elevated: #F4FADF;
-  --surface-hover: #EDF5CE;
-  --surface-selected: #E3EEB9;
+  --surface-elevated: #EFEDF6;
+  --surface-hover: #E7E5F0;
+  --surface-selected: #DCD9E9;
   --text: #1B1A24;
   --text-secondary: #454153;
   --text-muted: #5C5769;
-  --border: #DFE8C7;
-  --border-strong: #BDCB9E;
+  --border: #DDDAE8;
+  --border-strong: #BBB6CF;
   --accent: #3A3651;
   --accent-hover: #2B2840;
   --accent-active: #1F1D2E;
@@ -56,15 +53,19 @@ html[data-theme="cosmic"][data-appearance="light"] {
   --brand-mark-bg: #000000;
   --brand-green: #38771B;
   --brand-green-deep: #2B6212;
+  /* The logo wordmark: Cosmic's own violet, matching the dyed mascot. Kept apart from --brand-green, which
+     plan status badges also use and which is the same in every theme. */
+  --brand-word: #3A3651;
+  --brand-word-deep: #2B2840;
   --dock-bg: #FFFFFF;
-  --dock-border: #DFE8C7;
-  --dock-shadow: 0 20px 44px rgba(30, 30, 16, 0.16), 0 2px 8px rgba(30, 30, 16, 0.08);
+  --dock-border: #DDDAE8;
+  --dock-shadow: 0 20px 44px rgba(35, 33, 44, 0.16), 0 2px 8px rgba(35, 33, 44, 0.08);
   --overlay: rgba(27, 26, 36, 0.48);
-  --shadow: 0 18px 45px rgba(30, 30, 16, 0.12);
+  --shadow: 0 18px 45px rgba(35, 33, 44, 0.12);
 }
 
 html[data-appearance="light"] [data-theme-swatch="cosmic"] {
-  --swatch-bg: #FAFDEF;
+  --swatch-bg: #F6F5FA;
   --swatch-surface: #FFFFFF;
   --swatch-accent: #3A3651;
 }

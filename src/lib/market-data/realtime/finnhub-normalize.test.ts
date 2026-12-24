@@ -8,7 +8,7 @@ describe('Finnhub normalization', () => {
       data: [{ s: 'nvda', p: 187.5, v: 25, t: Date.UTC(2026, 6, 24, 14, 0), c: ['1'] }],
     });
     expect(trade).toMatchObject({
-      symbol: 'NVDA', price: 187.5, size: 25, provider: 'finnhub', session: 'regular',
+      symbol: 'NVDA', price: 187.5, size: 25, provider: 'live-feed', session: 'regular',
     });
     expect(trade.tradeId).toContain('NVDA:');
   });

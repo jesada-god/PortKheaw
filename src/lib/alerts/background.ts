@@ -18,7 +18,7 @@ import { runBillingReconciliation } from '@/src/lib/billing/reconciliation-run';
 import { adminReconciliationFailedNotification } from '@/src/lib/notifications/account-events';
 import { notifyAdmins } from '@/src/lib/notifications/dispatch';
 import { captureServerError } from '@/src/lib/monitoring/report';
-import { targetObservation, type TargetObservation } from './observation';
+import { canEvaluateAlert, targetObservation, type TargetObservation } from './observation';
 import { describeCondition } from './logic';
 
 const ALERT_BATCH_SIZE = 20;
@@ -413,7 +413,7 @@ export async function runBackgroundAlerts(
     for (const alert of alerts ?? []) {
       const display = canonicalPrices.get(alert.symbol)?.display;
       const observation = display ? targetObservation(display) : null;
-      if (!observation) {
+      if (!canEvaluateAlert(alert.condition, observation)) {
         empty.unavailable += 1;
         await client.from('price_alerts')
           .update({ last_evaluated_at: now.toISOString(), updated_at: now.toISOString() })

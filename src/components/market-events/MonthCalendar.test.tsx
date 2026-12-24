@@ -298,13 +298,13 @@ describe('the day panel', () => {
     expect(at('[data-testid="market-events-calendar"]')?.contains(panel!)).toBe(true);
   });
 
-  it('shows every release on the selected day, with the Thai clock and the agency', () => {
+  it('shows every release on the selected day, with the Thai clock and no agency', () => {
     render('2026-12-10T04:00:00.000Z');
     expect(at('[data-testid="market-events-panel-count"]')?.textContent).toBe('2 รายการ');
     const fomc = at('[data-testid="market-events-panel-item-fomc-dec"]');
     expect(fomc?.textContent).toContain('02:00');
     expect(fomc?.textContent).toContain('ผลการประชุม Fed (FOMC)');
-    expect(fomc?.textContent).toContain('FED');
+    expect(fomc?.textContent).not.toContain('FED');
     expect(at('[data-testid="market-events-panel-importance-fomc-dec"]')?.textContent)
       .toBe('สำคัญมาก');
   });
@@ -734,37 +734,44 @@ describe('the published figures in the day panel', () => {
 
 describe('actual, forecast and previous in the day panel', () => {
   const RELEASE: ReleaseView = {
-    metricLabel: 'CPI YoY', actualLabel: '3.7%', actualPending: false, actualSource: null,
-    forecastLabel: '3.5%', forecastSource: 'Reuters',
-    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true, hasBiquote: true, outlook: null,
+    metricLabel: 'CPI YoY', actualLabel: '3.7%', actualPending: false,
+    forecastLabel: '3.5%',
+    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true, outlook: null,
   };
   const slot = (name: string) => at(`[data-testid="market-events-panel-release-cpi-dec${name}"]`);
 
-  it('prints the three slots, the metric, the revision and the credit', () => {
+  it('prints the three slots, the metric, and the revision, and names no source', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
     expect(slot('')?.textContent).toContain('CPI YoY');
     expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาด');
-    expect(slot('-forecast')?.textContent).toBe('ตลาดคาด3.5%Reuters');
+    expect(slot('-forecast')?.textContent).toBe('ตลาดคาด3.5%');
     expect(slot('-previous')?.textContent).toBe('ครั้งก่อน3.4%ปรับแล้ว');
-    expect(at('[data-testid="market-events-release-credit"]')?.textContent).toBe('ข้อมูลตัวเลขจาก biquote');
+    expect(text()).not.toMatch(/biquote|ข้อมูลตัวเลขจาก/);
     // The day's other release was given no figures and draws no slots.
     expect(at('[data-testid="market-events-panel-release-fomc-dec"]')).toBeNull();
     expect(cell('2026-12-10')?.textContent).not.toContain('3.7');
   });
 
-  it('names the news an actual came from, and credits biquote only for its own numbers', () => {
-    render('2026-12-10T04:00:00.000Z', {}, EVENTS, {
-      'cpi-dec': { ...RELEASE, actualSource: 'dpa', forecastLabel: '—', forecastSource: null, hasBiquote: false },
-    });
-    expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาดdpa');
-    expect(slot('-forecast')?.textContent).toBe('ตลาดคาด—');
-    expect(at('[data-testid="market-events-release-credit"]')).toBeNull();
+  it.each([
+    ['สูงกว่าคาด', '--positive'], ['สูงกว่าคาดเล็กน้อย', '--positive'],
+    ['ต่ำกว่าคาด', '--negative'], ['ต่ำกว่าคาดเล็กน้อย', '--negative'],
+    ['ตามคาด', null], [null, null],
+  ] as const)('colours the actual by where it landed: %s', (comparisonTh, token) => {
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': { ...RELEASE, comparisonTh } });
+    const colours = slot('-actual')!.outerHTML.match(/--(positive|negative)/g) ?? [];
+    // The number and the words under it, and nothing else in the block.
+    expect(colours).toEqual(token ? [token, token] : []);
+    expect(slot('')!.outerHTML.match(/--(positive|negative)/g) ?? []).toHaveLength(colours.length);
+    // The key appears only when there is a colour to explain.
+    expect(text().includes('เขียว = สูงกว่าคาด')).toBe(comparisonTh !== null);
   });
 
-  it('gives the comparison no good-or-bad colour', () => {
-    render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
-    expect(slot('')?.outerHTML).not.toMatch(/--positive|--negative/);
-  });
+  /** What a reader sees before opening anything. */
+  const closedText = (selector: string) => {
+    const copy = at(selector)!.cloneNode(true) as Element;
+    copy.querySelectorAll('details').forEach((node) => node.remove());
+    return copy.textContent;
+  };
 
   it('prints the three cases before a release, with the reason, the warning and the disclaimer', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, {
@@ -776,9 +783,13 @@ describe('actual, forecast and previous in the day panel', () => {
         },
       },
     }, [{ noteTh: 'CPI กับ GDP ออกเวลาเดียวกัน ผลอาจหักล้างกัน', overall: null }]);
-    for (const part of ['ถ้าตัวเลขออกมา...', 'รอตัวเลขอัปเดต', 'หุ้น: มีโอกาสลง', 'ทอง: มีโอกาสลง', 'เพราะดอกเบี้ย', 'ไม่ใช่คำแนะนำการลงทุน']) {
+    for (const part of ['ถ้าตัวเลขออกมา...', 'รอตัวเลขอัปเดต', 'หุ้น: มีโอกาสลง', 'ทอง: มีโอกาสลง', 'เพราะดอกเบี้ย']) {
       expect(slot('-outlook')?.textContent).toContain(part);
     }
+    expect(slot('-outlook-more')?.hasAttribute('open')).toBe(false);
+    expect(closedText('[data-testid="market-events-panel-release-cpi-dec-outlook"]'))
+      .toBe('รอตัวเลขอัปเดตถ้าตัวเลขออกมา...สูงกว่าคาดหุ้น: มีโอกาสลงทอง: มีโอกาสลง');
+    expect(text().split('ไม่ใช่คำแนะนำการลงทุน')).toHaveLength(2);
     expect(slot('-outlook')?.outerHTML).not.toMatch(/--positive|--negative/);
     expect(at('[data-testid="market-events-same-time-note"]')?.textContent).toContain('หักล้างกัน');
   });
@@ -794,14 +805,18 @@ describe('actual, forecast and previous in the day panel', () => {
         },
       },
     }, [{ noteTh: null, overall: { headingTh: 'ภาพรวม CPI กับ GDP', stocks: 'ไปได้สองทาง', gold: 'มีโอกาสลง', bodyTh: 'เอนไปทาง CPI' } }]);
-    for (const part of ['0.2 จุดเปอร์เซ็นต์', 'หุ้น: มีโอกาสลง', 'เนื้อความ', 'ดูต่อ: บอนด์ยีลด์', '3.3% เป็น 3.4%', 'ไม่ใช่คำแนะนำการลงทุน']) {
+    for (const part of ['0.2 จุดเปอร์เซ็นต์', 'หุ้น: มีโอกาสลง', 'เนื้อความ', 'ดูต่อ: บอนด์ยีลด์', '3.3% เป็น 3.4%']) {
       expect(slot('-outlook')?.textContent).toContain(part);
     }
     expect(slot('-outlook')?.querySelectorAll('li')).toHaveLength(0);
     const overall = at('[data-testid="market-events-overall"]');
-    for (const part of ['ภาพรวม CPI กับ GDP', 'หุ้น: ไปได้สองทาง', 'เอนไปทาง CPI', 'ไม่ใช่คำแนะนำการลงทุน']) {
+    for (const part of ['ภาพรวม CPI กับ GDP', 'หุ้น: ไปได้สองทาง', 'เอนไปทาง CPI']) {
       expect(overall?.textContent).toContain(part);
     }
+    expect(closedText('[data-testid="market-events-panel-release-cpi-dec-outlook"]')).toBe('หุ้น: มีโอกาสลงทอง: มีโอกาสลง');
+    expect(closedText('[data-testid="market-events-overall"]')).toBe('ภาพรวมหุ้น: ไปได้สองทางทอง: มีโอกาสลง');
+    // Once for the day, and never hidden behind a tap.
+    expect(closedText('[data-testid="market-events-day-panel"]')!.split('ไม่ใช่คำแนะนำการลงทุน')).toHaveLength(2);
     expect(at('[data-testid="market-events-same-time-note"]')).toBeNull();
   });
 
@@ -810,11 +825,10 @@ describe('actual, forecast and previous in the day panel', () => {
     render('2026-12-10T04:00:00.000Z', { figureRows: FIGURES }, EVENTS, { 'cpi-dec': RELEASE });
     expect(bls()).toBeNull();
     render('2026-12-10T04:00:00.000Z', { figureRows: FIGURES }, EVENTS, {
-      'cpi-dec': { ...RELEASE, hasSource: false, hasBiquote: false },
+      'cpi-dec': { ...RELEASE, hasSource: false },
     });
     expect(bls()).not.toBeNull();
     expect(slot('')).toBeNull();
-    expect(at('[data-testid="market-events-release-credit"]')).toBeNull();
   });
 });
 

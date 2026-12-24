@@ -226,3 +226,23 @@ describe('portfolio transaction-ledger accounting', () => {
     expect(assigned.holdings[0]).toMatchObject({ symbol: 'AAPL', quantity: 100, costBasis: 20000 });
   });
 });
+
+describe('แตกหุ้น / รวมหุ้น', () => {
+  const at = (n: number) => `2026-03-0${n}T03:00:00.000Z`;
+  const row = (id: string, n: number, values: Partial<PortfolioTransaction>): PortfolioTransaction => ({
+    id, portfolioId: 'p1', symbol: null, quantity: null, price: null, amount: null, fee: null, originalCurrency: 'USD',
+    occurredAt: at(n).slice(0, 10), occurredAtTime: at(n), note: null, createdAt: at(n), updatedAt: at(n),
+    type: 'deposit', ...values,
+  });
+  it('multiplies the shares, keeps the cost, and moves no cash or gain', () => {
+    const summary = calculatePortfolio([
+      row('a', 1, { type: 'deposit', amount: '1000', normalizedAmountUsd: '1000' }),
+      row('b', 2, { type: 'acquisition', symbol: 'NVDA', quantity: '1', price: '900', fee: '0', normalizedPriceUsd: '900', normalizedFeeUsd: '0' }),
+      row('c', 3, { type: 'split', symbol: 'NVDA', quantity: '10', price: '1' }),
+      row('d', 4, { type: 'disposal', symbol: 'NVDA', quantity: '4', price: '100', fee: '0', normalizedPriceUsd: '100', normalizedFeeUsd: '0' }),
+    ], { NVDA: 100 });
+    expect(summary.holdings[0]).toMatchObject({ quantity: 6, costBasis: 540, averageCost: 90, realizedGain: 40 });
+    expect(summary.cashBalance).toBe(500);
+    expect(summary.totalGain).toBe(100);
+  });
+});

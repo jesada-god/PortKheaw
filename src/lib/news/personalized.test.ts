@@ -1,69 +1,41 @@
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('server-only', () => ({}));
-
+import { expect, it } from 'vitest';
 import { loadPersonalizedNews } from './personalized';
-import type { NewsArticle, NewsProvider, NewsProviderResult } from './types';
+import type { StoredNews } from './store';
 
-function article(id: string, title: string): NewsArticle {
-  return {
-    id,
-    title,
-    source: 'Example',
-    publishedAt: '2026-07-31T01:00:00.000Z',
-    url: `https://example.com/${id}`,
-    imageUrl: null,
-    symbols: [],
-  };
-}
-
-function result(articles: NewsArticle[]): NewsProviderResult {
-  return {
-    data: { articles, nextCursor: null },
-    status: 'live',
-    asOf: '2026-07-31T02:00:00.000Z',
-  };
-}
-
-it('orders portfolio, watchlist, industry, then market and adds truthful tags', async () => {
-  const buckets = [
-    result([article('portfolio', 'AAPL earnings surprise')]),
-    result([article('watchlist', 'NVDA launches a new chip')]),
-    result([article('industry', 'Semiconductors rally')]),
-  ];
-  const provider: NewsProvider = {
-    id: 'test',
-    getMarketNews: vi.fn(async () => result([article('market', 'Stock market update')])),
-    getSymbolNews: vi.fn(async () => result([])),
-    getTopicNews: vi.fn(async () => buckets.shift() ?? result([])),
-  };
-  const output = await loadPersonalizedNews({
-    portfolioSymbols: ['AAPL'],
-    watchlistSymbols: ['NVDA'],
-    industryNames: ['Semiconductors'],
-  }, provider);
-  expect(output.data.articles.map((item) => item.id))
-    .toEqual(['portfolio', 'watchlist', 'industry', 'market']);
-  expect(output.data.articles[0]).toMatchObject({ symbols: ['AAPL'] });
-  expect(output.data.articles[2]).toMatchObject({ industries: ['Semiconductors'] });
+const story = (id: string, title: string, symbols: string[] = []): StoredNews => ({
+  id, title, source: 'Example', publishedAt: '2026-07-31T01:00:00.000Z', url: `https://example.com/${id}`,
+  imageUrl: null, symbols, isMarket: false, summary: null,
+});
+const storeOf = (stories: StoredNews[], market: StoredNews[] = []) => ({
+  listBySymbols: async (symbols: readonly string[]) => stories.filter((item) => item.symbols.some((symbol) => symbols.includes(symbol))),
+  listMarket: async () => market,
 });
 
-it('keeps successful categories when one personalized provider request fails', async () => {
-  let topicCall = 0;
-  const provider: NewsProvider = {
-    id: 'test',
-    getMarketNews: vi.fn(async () => result([article('market', 'Market update')])),
-    getSymbolNews: vi.fn(async () => result([])),
-    getTopicNews: vi.fn(async () => {
-      topicCall += 1;
-      if (topicCall === 1) throw new Error('portfolio unavailable');
-      return result([article('watchlist', 'NVDA rises')]);
-    }),
-  };
-  const output = await loadPersonalizedNews({
-    portfolioSymbols: ['AAPL'],
-    watchlistSymbols: ['NVDA'],
-    industryNames: [],
-  }, provider);
-  expect(output.data.articles.map((item) => item.id)).toEqual(['watchlist', 'market']);
+it('orders portfolio, watchlist, then market and tags what the story is about', async () => {
+  const output = await loadPersonalizedNews(
+    { portfolioSymbols: ['AAPL'], watchlistSymbols: ['NVDA'], industryNames: ['Semiconductors'] },
+    storeOf(
+      [story('watchlist', 'New chip', ['NVDA']), story('portfolio', 'Earnings surprise', ['AAPL'])],
+      [story('market', 'Semiconductors rally')],
+    ),
+  );
+  expect(output.map((item) => item.id)).toEqual(['portfolio', 'watchlist', 'market']);
+  expect(output[0]).toMatchObject({ symbols: ['AAPL'] });
+  expect(output[2]).toMatchObject({ industries: ['Semiconductors'] });
+});
+
+it('uses the tickers that came with the story, not words in its headline', async () => {
+  const [item] = await loadPersonalizedNews(
+    { portfolioSymbols: ['ON', 'AAPL'], watchlistSymbols: [], industryNames: [] },
+    storeOf([story('a', 'ON THE RISE: a supplier jumps', ['AAPL'])]),
+  );
+  expect(item!.symbols).toEqual(['AAPL']);
+});
+
+it("puts the reader's own tickers first, in the reader's spelling", async () => {
+  const [item] = await loadPersonalizedNews(
+    { portfolioSymbols: ['BRK-B'], watchlistSymbols: ['BTC-USD'], industryNames: [] },
+    storeOf([story('a', 'Mixed', ['AAPL', 'BRK.B', 'BTCUSD'])]),
+  );
+  expect(item!.symbols).toEqual(['BRK-B', 'BTC-USD', 'AAPL']);
 });

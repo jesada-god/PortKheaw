@@ -26,6 +26,9 @@
  * compat layer below, which is still free to override any of it.
  */
 @import "../src/themes/foundation.css";
+/* The dyed Kheaw per theme, and the tokens that fade when the theme changes. */
+@import "../src/themes/brand-art.css";
+@import "../src/themes/theme-transition.css";
 
 @theme inline {
   /*
@@ -703,7 +706,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
  * dock can change height in one place.
  * ========================================================================== */
 :root {
-  --dock-height: 70px;
+  --dock-height: 58px;
   /* The gap the capsule floats above the viewport edge, pushed clear of the
      home indicator on a notched handset. */
   --dock-inset: max(12px, env(safe-area-inset-bottom));
@@ -737,7 +740,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   height: var(--dock-height);
   padding-inline: 8px;
   border-radius: calc(var(--dock-height) / 2);
-  /* Solid: content scrolling underneath must never show through the menu. */
+  /* Solid here; the glass below replaces it only where it can be drawn. */
   background: var(--surface-elevated);
   box-shadow: var(--dock-shadow);
   /* The bar owns every one-finger movement, so a drag that wanders is not taken
@@ -749,11 +752,35 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   -webkit-tap-highlight-color: transparent;
 }
 
+/*
+ * Frosted glass. The tint stays at 86% so an unselected icon keeps 3:1 over
+ * whatever scrolls underneath, black or white, in every theme.
+ */
+@supports (backdrop-filter: blur(1px)) {
+  .dock {
+    background: color-mix(in srgb, var(--surface-elevated) 86%, transparent);
+    backdrop-filter: blur(20px) saturate(1.8);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent),
+      inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
+      var(--dock-shadow);
+  }
+}
+
+/* An override rather than a `not` gate around the glass: Safari does not know this
+   query, and a negated unknown query is false. */
+@media (prefers-reduced-transparency: reduce) {
+  .dock {
+    background: var(--surface-elevated);
+    backdrop-filter: none;
+  }
+}
+
 /* One slot wide, so a translateX percentage is a slot number. */
 .dock__pill {
   position: absolute;
-  top: 7px;
-  bottom: 7px;
+  top: 6px;
+  bottom: 6px;
   left: 8px;
   pointer-events: none;
   will-change: transform;
@@ -768,6 +795,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   margin-inline: auto;
   border-radius: 24px;
   background: color-mix(in srgb, var(--accent) 17%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent);
 }
 
 .dock__list {
@@ -788,19 +816,23 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
 .dock__item {
   --p: 0;
   --dock-rest: var(--text-muted);
+  --dock-ink: var(--accent);
   display: flex;
   flex: 1 1 auto;
   min-width: 0;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   border-radius: 28px;
-  color: color-mix(in oklab, var(--accent) calc(var(--p) * 100%), var(--dock-rest));
+  color: color-mix(in oklab, var(--dock-ink) calc(var(--p) * 100%), var(--dock-rest));
   text-decoration: none;
   /* Overrides the `manipulation` every anchor gets in `@layer base`. */
   touch-action: pinch-zoom;
   -webkit-user-drag: none;
 }
+
+/* On the pill's tint the plain accent falls under 4.5:1 in two light themes, so
+   light takes the theme's own darker step of it. */
+html[data-appearance="light"] .dock__item { --dock-ink: var(--accent-active); }
 
 /* What the server renders, before the component writes `--p` itself. */
 .dock__item[aria-current="page"] { --p: 1; }
@@ -811,21 +843,9 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
 }
 
 .dock__item > svg {
-  width: 22px;
-  height: 22px;
-  margin-block: 3px;
+  width: 24px;
+  height: 24px;
   transform: scale(calc(1 + var(--p) * 0.1));
-}
-
-.dock__label {
-  max-width: 100%;
-  overflow: hidden;
-  /* The caption size and Thai leading of foundation.css's --text-caption and
-     --leading-thai; spelled out because this file may only read theme tokens. */
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.5;
-  white-space: nowrap;
 }
 
 /* ==========================================================================
@@ -914,11 +934,11 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
  * it where clipping text is actually supported, so "Kheaw" can never come out
  * invisible.
  */
-.brand-lockup__kheaw { color: var(--brand-green); }
+.brand-lockup__kheaw { color: var(--brand-word); }
 
 @supports ((background-clip: text) or (-webkit-background-clip: text)) {
   .brand-lockup__kheaw {
-    background-image: linear-gradient(100deg, var(--brand-green) 12%, var(--brand-green-deep) 92%);
+    background-image: linear-gradient(100deg, var(--brand-word) 12%, var(--brand-word-deep) 92%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -930,7 +950,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   width: 0.72em;
   height: 0.72em;
   margin-inline-start: 0.18em;
-  color: var(--brand-green);
+  color: var(--brand-word);
   /* Lifted to the cap height of the word it follows, so it rides the top of the
      lettering rather than sitting on the baseline like a sixth letter. */
   transform: translateY(-0.32em);

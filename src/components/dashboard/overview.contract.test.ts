@@ -41,12 +41,10 @@ describe('Overview dashboard contracts', () => {
     expect(dashboard).not.toContain('provider error');
   });
 
-  it('draws the market as one scroll-contained strip', () => {
-    const strip = read('src/components/dashboard/MarketTodaySection.tsx');
-    const css = read('src/themes/foundation.css');
-    expect(strip).toContain('home-strip');
-    const rule = css.slice(css.indexOf('.home-strip {'));
-    expect(rule.slice(0, rule.indexOf('}'))).toContain('overflow-x: auto');
+  it('shows every market without a sideways scroll', () => {
+    const section = read('src/components/dashboard/MarketTodaySection.tsx');
+    expect(section).not.toContain('home-strip');
+    expect(section).not.toContain('overflow-x');
   });
 
   it('keeps the compact service status readable without truncating its Thai label', () => {
@@ -81,7 +79,7 @@ describe('Overview dashboard contracts', () => {
    */
   it('renders Home sections from the ordered list, with the portfolio leading', () => {
     const dashboard = read('src/components/dashboard/DashboardClient.tsx');
-    const body = dashboard.slice(dashboard.indexOf('<main className="home-stack mx-auto w-full max-w-[1440px]'));
+    const body = dashboard.slice(dashboard.indexOf('<div className="home-stack mx-auto w-full max-w-[1440px]'));
     const run = body.indexOf('{sections.map((key) => (');
     expect(run).toBeGreaterThan(-1);
     expect(dashboard).toContain('orderedOverviewSections({');

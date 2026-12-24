@@ -79,7 +79,7 @@ describe('BrandLockup styling contract', () => {
 
   it('colours the halves from tokens, with a readable fallback under the gradient', () => {
     expect(styles).toContain('.brand-lockup__port { color: var(--text); }');
-    expect(styles).toContain('.brand-lockup__kheaw { color: var(--brand-green); }');
+    expect(styles).toContain('.brand-lockup__kheaw { color: var(--brand-word); }');
     // The gradient only replaces the flat colour where clipping text works, so
     // "Kheaw" can never render as transparent-on-transparent.
     expect(styles).toContain('@supports ((background-clip: text) or (-webkit-background-clip: text))');

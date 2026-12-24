@@ -19,15 +19,13 @@ describe('StockPriceHeader integration contract', () => {
     expect(header).toContain('aria-haspopup="dialog"');
   });
 
-  it('discloses the provider, the session and every value with its own source', () => {
-    expect(header).toContain('<Detail label="Provider"');
+  it('discloses the session and every value, but not where a value came from', () => {
+    expect(header).not.toContain('<Detail label="Provider"');
+    expect(header).not.toMatch(/<Detail label="[^"]*Source"/);
     expect(header).toContain('<Detail label="สถานะตลาด"');
     expect(header).toContain('<Detail label="Session Phase"');
     expect(header).toContain('<Detail label="ช่วงเวลาของราคา"');
     expect(header).toContain("label={quoteDate ? 'Trading date' : 'Timestamp'}");
-    // Each canonical value is inspectable with the provider field it came from, so
-    // "which number is this and where is it from" is always answerable.
-    expect(header).toContain('<Detail label="Main Price Source"');
     expect(header).toContain('label="Regular Close"');
     expect(header).toContain('label="Previous Regular Close"');
     expect(header).toContain('comparisonBaseLabel(main.comparisonBaseKind)');

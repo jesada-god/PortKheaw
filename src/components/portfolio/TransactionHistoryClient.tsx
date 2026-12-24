@@ -3,9 +3,7 @@
 import { useEffect, useMemo, useState, useTransition, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  ArrowDownCircle, ArrowLeft, ArrowUpCircle, Edit3, Eye, EyeOff, Repeat2, Trash2,
-} from 'lucide-react';
+import { ArrowDownCircle, ArrowLeft, ArrowUpCircle, Download, Edit3, Eye, EyeOff, Repeat2, Trash2 } from 'lucide-react';
 import {
   deletePortfolioTransactionAction,
   updatePortfolioTransactionAction,
@@ -211,14 +209,29 @@ export function TransactionHistoryClient({
       >
         <ArrowLeft aria-hidden="true" size={17} /> กลับไปหน้าพอร์ต
       </Link>
-      <button
-        type="button"
-        onClick={toggleVisibility}
-        aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงินชั่วคราว'}
-        className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-400 hover:text-white"
-      >
-        {showBalances ? <EyeOff size={19} /> : <Eye size={19} />}
-      </button>
+      <div className="flex shrink-0 items-center gap-1">
+        {/*
+          A plain link to the export route: the browser downloads it, the
+          server reads only the caller's own rows. It follows the scope picker,
+          so "ทุกพอร์ต" exports everything and one portfolio exports just that.
+        */}
+        <a
+          href={scope === 'all' ? '/portfolio/export' : `/portfolio/export?portfolio=${encodeURIComponent(scope)}`}
+          download
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+          data-testid="transaction-history-export"
+        >
+          <Download aria-hidden="true" size={17} /> ส่งออก CSV
+        </a>
+        <button
+          type="button"
+          onClick={toggleVisibility}
+          aria-label={showBalances ? 'ซ่อนยอดเงินทั้งหมด' : 'แสดงยอดเงิน'}
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-slate-400 hover:text-white"
+        >
+          {showBalances ? <EyeOff size={19} /> : <Eye size={19} />}
+        </button>
+      </div>
     </div>
 
     <section className="rounded-2xl border border-slate-800 bg-[#151B28] p-4 sm:p-5">
@@ -310,7 +323,7 @@ export function TransactionHistoryClient({
           <DetailRow label="วันและเวลา" value={`${formatTransactionHistoryDay(formatDateTimeLocal(selected.occurredAtIso, timezone).slice(0, 10))} ${displayTime(selected.occurredAtIso, timezone)}`} />
           {selected.transaction.symbol && <DetailRow label="สินทรัพย์" value={selected.transaction.symbol} />}
           {selected.transaction.contractSymbol && <DetailRow label="สัญญา" value={selected.transaction.contractSymbol} />}
-          {selected.transaction.quantity && Number(selected.transaction.quantity) > 0
+          {selected.transaction.type !== 'split' && selected.transaction.quantity && Number(selected.transaction.quantity) > 0
             && <DetailRow label="จำนวน" value={showBalances ? selected.transaction.quantity : SENSITIVE_VALUE_MASK} />}
           <DetailRow
             label="ผลต่อเงินสด"

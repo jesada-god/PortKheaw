@@ -1,4 +1,5 @@
 export {
+  LIVE_FEED_ID,
   normalizedTradeSchema,
   normalizedQuoteSchema,
   normalizedBarSchema,

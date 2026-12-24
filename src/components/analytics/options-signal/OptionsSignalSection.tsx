@@ -527,7 +527,6 @@ function DetailBody({ breakdown, summary }: {
                 )}
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                   <DataStatusBadge status={displayStatusOf(factor.state)} />
-                  <span>{factor.provider ?? 'ไม่ทราบผู้ให้บริการ'}</span>
                   {factor.asOf && <span>{formatBangkokDateTimeCE(factor.asOf)}</span>}
                 </div>
               </div>
@@ -778,7 +777,6 @@ function DetailBody({ breakdown, summary }: {
               : iv.level === null ? 'ไม่พร้อมใช้งาน' : IV_LEVEL_LABEL[iv.level]}
           />
           <Detail label="สถานะข้อมูล IV" value={DATA_STATE_LABEL[iv.state]} />
-          <Detail label="แหล่งข้อมูล IV" value={iv.source ?? 'ไม่พร้อมใช้งาน'} />
           <Detail label="ดึงข้อมูลเมื่อ" value={iv.fetchedAt ? formatBangkokDateTimeCE(iv.fetchedAt) : '—'} />
           <Detail label="Put/Call (Open Interest)" value={diagnostics.factors.sentiment.detail} term="putCallRatio" />
         </dl>
@@ -873,7 +871,6 @@ function DetailBody({ breakdown, summary }: {
           <Detail label="เหลืออีก" value={event.daysToEarnings === null ? '—' : `${event.daysToEarnings} วัน`} />
           <Detail label="ช่วงเวลา" value={event.timeOfDay ?? '—'} />
           <Detail label="สถานะข้อมูล" value={DATA_STATE_LABEL[event.state]} />
-          <Detail label="แหล่งข้อมูล" value={event.source ?? 'ไม่พร้อมใช้งาน'} />
           <Detail label="ดึงข้อมูลเมื่อ" value={event.fetchedAt ? formatBangkokDateTimeCE(event.fetchedAt) : '—'} />
         </dl>
         {event.reason && <p className="mt-2 text-xs leading-5 text-amber-300">{event.reason}</p>}
@@ -1079,7 +1076,7 @@ function DetailBody({ breakdown, summary }: {
           </div>
           {provenance.sources.map((source) => (
             <div key={source.id} className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-slate-300">{source.id} · {source.provider ?? 'ไม่ทราบผู้ให้บริการ'}</span>
+              <span className="text-slate-300">{source.id}</span>
               <span className="flex gap-4 font-mono">
                 <span className="w-40 text-right text-slate-300">{formatBangkokDateTimeCE(source.asOf)}</span>
                 <span className="w-40 text-right text-slate-500">

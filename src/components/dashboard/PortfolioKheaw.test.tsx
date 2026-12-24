@@ -53,15 +53,29 @@ describe('Kheaw beside the portfolio — a sentence from real holdings', () => {
     expect(html).toContain('05_loss_big.png');
     expect(html).toContain('data-mood="down"');
     expect(html).toContain('ASTS ลงแรงสุด');
+    expect(html).toMatch(/text-\[var\(--negative\)\][^>]*>-8.30%</);
   });
 
   it('gives nothing away while balances are hidden', () => {
     const html = renderToStaticMarkup(
       <PortfolioKheaw summary={summary([holding('ASTS', -8.3)], -4)} visible={false} />,
     );
-    expect(html).toContain('kheaw-mark.png');
+    expect(html).toContain('03_neutral.png');
     expect(html).not.toContain('ASTS');
     expect(html).not.toContain('05_loss_big');
     expect(html).toContain('data-mood="calm"');
+  });
+});
+
+describe('Kheaw message as data', () => {
+  it('keeps the move as a number beside the words and colours it from the value', () => {
+    const html = renderToStaticMarkup(<PortfolioKheaw summary={summary([holding('NVDA', -2)], -1)} visible />);
+    expect(html).toMatch(/text-\[var\(--negative\)\][^>]*>-2.00%</);
+    expect(html).toContain('วันนี้ NVDA ลงแรงสุด');
+  });
+
+  it('a sold-out portfolio that still holds its result is not called empty', () => {
+    const soldOut = { ...summary([]), totalGain: 200, totalGainPercent: 20, cashBalance: 1200 } as PortfolioSummary;
+    expect(portfolioKheawLine(soldOut)).toBe('ขายหมดแล้ว เงินสดรอลงทุนรอบถัดไป');
   });
 });

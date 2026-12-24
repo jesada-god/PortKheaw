@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyOverviewSectionUpdate } from './client-state';
+import { testBoard } from '@/src/test/market-board';
 import type { OverviewDashboardData } from './types';
 
 const base = {
@@ -20,7 +21,7 @@ const base = {
     portfolios: [],
   },
   usdThbRate: null,
-  indices: [],
+  marketBoard: null,
   industries: [],
   watchlist: [],
   breadth: null,
@@ -40,8 +41,8 @@ const base = {
 
 describe('overview section retry isolation', () => {
   it('updates only the requested section and preserves last-good siblings', () => {
-    const indices = [{ symbol: 'SPY' }] as OverviewDashboardData['indices'];
-    const current = { ...base, indices };
+    const marketBoard = testBoard();
+    const current = { ...base, marketBoard };
     const next = applyOverviewSectionUpdate(current, 'breadth', {
       advancing: 2,
       declining: 1,
@@ -65,18 +66,18 @@ describe('overview section retry isolation', () => {
       status: 'partial',
       universeDescription: 'test',
     }, 'new');
-    expect(next.indices).toBe(indices);
+    expect(next.marketBoard).toBe(marketBoard);
     expect(next.breadth?.validCount).toBe(3);
     expect(next.generatedAt).toBe('new');
   });
 
   it('hydrates Industry and Breadth together without reloading sibling sections', () => {
-    const indices = [{ symbol: 'SPY' }] as OverviewDashboardData['indices'];
+    const marketBoard = testBoard();
     const industries = (
       [{ slug: 'semiconductors', name: 'Semiconductors' }]
     ) as OverviewDashboardData['industries'];
     const next = applyOverviewSectionUpdate(
-      { ...base, indices },
+      { ...base, marketBoard },
       'industries',
       industries,
       'new',
@@ -113,7 +114,7 @@ describe('overview section retry isolation', () => {
         },
       },
     );
-    expect(next.indices).toBe(indices);
+    expect(next.marketBoard).toBe(marketBoard);
     expect(next.industries).toBe(industries);
     expect(next.breadth?.validCount).toBe(12);
     expect(next.industryData).toMatchObject({

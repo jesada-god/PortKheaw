@@ -102,8 +102,6 @@ describe('FloatingDock navigation', () => {
     await render('/');
     expect(links().map((link) => link.getAttribute('href')))
       .toEqual(['/', '/watchlist', '/search', '/portfolio', '/tools']);
-    expect(links().map((link) => link.textContent))
-      .toEqual(['ภาพรวม', 'ติดตาม', 'ค้นหา', 'พอร์ต', 'เครื่องมือ']);
     expect(primaryNavItems).toHaveLength(5);
   });
 
@@ -151,13 +149,12 @@ describe('the active item is the same size as every other item', () => {
     expect(styles).toMatch(/\.dock__slot\s*\{[^}]*flex:\s*1 1 0;/);
   });
 
-  it('paints a name under every icon while the link keeps the full name', async () => {
+  it('shows icons only, while every link keeps its full name', async () => {
     await render('/tools/monte-carlo');
-    expect(styles).not.toContain('clip-path: inset(50%);');
-    const labels = [...container.querySelectorAll('.dock__label')].map((node) => node.textContent);
-    expect(labels).toEqual(primaryNavItems.map((item) => item.shortName ?? item.name));
-    expect(links().map((link) => link.getAttribute('aria-label')))
-      .toEqual(primaryNavItems.map((item) => item.name));
+    expect(dockEl().textContent).toBe('');
+    const names = primaryNavItems.map((item) => item.name);
+    expect(links().map((link) => link.getAttribute('aria-label'))).toEqual(names);
+    expect(links().map((link) => link.title)).toEqual(names);
   });
 });
 
@@ -403,7 +400,10 @@ describe('the shell it replaces', () => {
     const styles = read('app/globals.css');
     expect(styles).toContain('--dock-clearance:');
     expect(styles).toContain('--dock-inset: max(12px, env(safe-area-inset-bottom));');
-    // Solid, so content scrolling under it never shows through, and no glow.
+    // Solid by default: the glass is an enhancement, gated on support and on the
+    // reader not having asked for less transparency.
+    expect(styles).toMatch(/@supports \(backdrop-filter: blur\(1px\)\) \{\s*\.dock \{/);
+    expect(styles).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{\s*\.dock \{\s*background: var\(--surface-elevated\);\s*backdrop-filter: none;/);
     const dock = styles.slice(styles.indexOf('.dock {'));
     const body = dock.slice(0, dock.indexOf('}'));
     expect(body).toContain('background: var(--surface-elevated);');
@@ -453,6 +453,10 @@ describe('dock placement and content clearance', () => {
     expect(styles).toContain('--dock-clearance: calc(var(--dock-height) + var(--dock-inset) + 20px);');
     // The safe area is read once, by the inset every other measurement builds on.
     expect(styles.match(/--dock-inset:/g)).toHaveLength(1);
+  });
+
+  it('darkens the selected icon in light themes, where the tint costs contrast', () => {
+    expect(styles).toContain('html[data-appearance="light"] .dock__item { --dock-ink: var(--accent-active); }');
   });
 
   it('owns one-finger movement but leaves pinch zoom to the browser', () => {

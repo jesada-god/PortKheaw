@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import Header from '@/src/components/layout/Header';
 import { WatchlistClient } from '@/src/components/watchlist/WatchlistClient';
 import { WatchlistV2Client } from '@/src/components/watchlist/WatchlistV2Client';
@@ -125,7 +126,7 @@ export default async function WatchlistPage({
       <div className="mx-auto w-full max-w-5xl p-4 md:p-8">
         <WatchlistClient
           watchlist={watchlist}
-          initialQuotes={Object.fromEntries(entries)}
+          initialQuotes={hideDataSources(Object.fromEntries(entries))}
           initialInstruments={Object.fromEntries(
             [...metadata].map(([symbol, instrument]) => [
               symbol,

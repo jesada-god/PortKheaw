@@ -87,6 +87,8 @@ export function resolveContinuousMarketSnapshot(input: {
   symbol: string;
   quote: StockDetailQuoteResource;
   evaluatedAt: Date | string;
+  /** A venue that does shut, such as Globex. Without it the market is 24/7. */
+  venueSession?: CurrentMarketSessionResult;
 }): CanonicalMarketSnapshot {
   const quote = input.quote.data;
   const evaluatedAt = input.evaluatedAt instanceof Date
@@ -102,10 +104,10 @@ export function resolveContinuousMarketSnapshot(input: {
   if (previousClose === null) flags.push('previous-close-unavailable');
   return {
     symbol: input.symbol.trim().toUpperCase(),
-    session: 'REGULAR',
-    closeReason: null,
-    sessionLabel: 'REGULAR',
-    sessionSource: 'continuous-market-24/7',
+    session: input.venueSession?.phase ?? 'REGULAR',
+    closeReason: input.venueSession?.closeReason ?? null,
+    sessionLabel: input.venueSession?.session ?? 'REGULAR',
+    sessionSource: input.venueSession?.provider.source ?? 'continuous-market-24/7',
     evaluatedAt,
     tradingDate: utcDate(asOf) ?? quote?.latestTradingDay ?? null,
     mainPrice: price,

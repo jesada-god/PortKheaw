@@ -1,9 +1,10 @@
-import { handleNewsSummaryRequest } from '@/src/lib/news/summary-route';
+import { handleSymbolNewsRequest } from '@/src/lib/news/route';
 
+/** Stored stories for one ticker. Reads the database only. */
 export async function GET(
   _request: Request,
   context: { params: Promise<{ symbol: string }> },
 ) {
   const { symbol } = await context.params;
-  return handleNewsSummaryRequest(symbol);
+  return handleSymbolNewsRequest(symbol);
 }

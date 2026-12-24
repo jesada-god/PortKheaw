@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useStore } from '@/src/store/useStore';
 import { DEVICE_PREFERENCES_SYNC_EVENT } from '@/src/lib/privacy';
+import { reportClientError } from '@/src/lib/observability/report-client-error';
+import { adoptAccountPrivacy } from '@/src/lib/privacy-sync';
 
 const REFRESH_AFTER_MS = 2 * 60_000;
 
@@ -16,12 +18,33 @@ export function AppRuntime() {
   const motionPreference = useStore((state) => state.motionPreference);
   const inactiveAt = useRef<number | null>(null);
 
+  /*
+   * Crashes outside React's error boundaries — a failed promise in an event
+   * handler, an exception in a timer. Only the app's own scripts are reported:
+   * "Script error." is a cross-origin script (an extension, an ad blocker) the
+   * app cannot see into or fix.
+   */
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => {
+      if (event.message === 'Script error.' || (event.filename && !event.filename.startsWith(window.location.origin))) return;
+      reportClientError(event.error ?? event.message, 'uncaught');
+    };
+    const onRejection = (event: PromiseRejectionEvent) => reportClientError(event.reason, 'uncaught');
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, []);
+
   useEffect(() => {
     const rehydrateDevicePreferences = async () => {
       await useStore.persist.rehydrate();
       window.dispatchEvent(new Event(DEVICE_PREFERENCES_SYNC_EVENT));
     };
-    void rehydrateDevicePreferences();
+    // The browser's own value first (instant, offline-safe), then the account's.
+    void rehydrateDevicePreferences().then(() => adoptAccountPrivacy());
     const syncDevicePreferences = (event: StorageEvent) => {
       if (event.key === 'nexora-ai-storage') void rehydrateDevicePreferences();
     };
@@ -143,6 +166,8 @@ export function AppRuntime() {
       const awayFor = inactiveAt.current == null ? 0 : Date.now() - inactiveAt.current;
       inactiveAt.current = null;
       window.dispatchEvent(new CustomEvent('app-active', { detail: { awayFor } }));
+      // Back on this tab: the eye button may have been pressed on another device.
+      if (navigator.onLine && !pathname.startsWith('/auth/')) void adoptAccountPrivacy();
       if (navigator.onLine && awayFor >= REFRESH_AFTER_MS && !pathname.startsWith('/auth/')) router.refresh();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);

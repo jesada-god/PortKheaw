@@ -209,7 +209,6 @@ export function StockPriceHeader({
   // decided here.
   const { session: phase, main, secondary, presentation, snapshot } = model;
   const freshness = main.freshness;
-  const provider = main.provider;
   const fallbackLabel = main.fallbackLabel;
   const mainPrice = main.price;
   const mainChange = main.change;
@@ -548,7 +547,6 @@ export function StockPriceHeader({
         {extendedDateLabel && <span data-testid="extended-hours-date" className="ml-auto shrink-0 whitespace-nowrap text-xs text-text-muted">{extendedDateLabel}</span>}
         {extendedDataStatusView && <span data-testid="extended-hours-status" className="basis-full font-sans text-[11px] text-text-muted">
           {extendedDataStatusView.label}
-          {secondary.provider ? ` · ${secondary.provider}` : ''}
           {` · ${formatProviderTimestamp(secondary.asOf)}`}
         </span>}
       </div>}
@@ -558,39 +556,36 @@ export function StockPriceHeader({
 
     <Modal isOpen={detailsOpen} onClose={() => setDetailsOpen(false)} title="รายละเอียดราคา">
       <dl className="text-sm">
-        <Detail label="Provider" value={provider ?? 'ไม่พบข้อมูล'}/>
         <Detail label="Symbol" value={symbol}/>
         <Detail label="Exchange" value={exchange ?? 'ไม่พบข้อมูล'}/>
-        {/* Market Session provenance: WHICH session, WHY it is closed, resolved from
-            WHAT, and WHEN it was evaluated. Kept strictly separate from the price
+        {/* Market Session provenance: WHICH session, WHY it is closed, and WHEN it
+            was evaluated. Kept strictly separate from the price
             timestamps below so the two can never be read as the same fact. */}
         <Detail label="สถานะตลาด" value={`${combinedStatus} (${presentation.fullName})`}/>
         <Detail label="Session Phase" value={`${phase}${model.closeReason ? ` · ${model.closeReason}` : ''} (${currentSessionPresentation(model.sessionLabel).fullName})`}/>
-        <Detail label="Market Session Source" value={model.currentSessionSource}/>
         <Detail
           label="Session Evaluated At"
           value={`${model.currentSessionEvaluatedAt} (${formatProviderTimestamp(model.currentSessionEvaluatedAt)})`}
         />
-        {/* The canonical snapshot's own answers, each with the field it came from —
-            so "which value is this, and where is it from" is always inspectable. */}
+        {/* The canonical snapshot's own answers. Which field or supplier each came
+            from is not shown: only news names its source. */}
         <Detail label="ราคาหลักคืออะไร" value={mainPriceRoleLabel(main.role)}/>
         <Detail label="Main Price" value={`${formatNumber(mainPrice)} ${normalizedSourceCurrency ?? 'ไม่ทราบสกุลเงิน'}`}/>
-        <Detail label="Main Price Source" value={main.source ?? 'ไม่พบข้อมูล'}/>
         <Detail label="ช่วงเวลาของราคา" value={priceSessionLabel(displayedQuoteAsOf)}/>
         <Detail
           label="Regular Close"
-          value={`${formatNumber(snapshot.regularClose)} ${normalizedSourceCurrency ?? ''} · ${snapshot.regularCloseSource ?? 'ไม่พบแหล่งข้อมูล'}`}
+          value={`${formatNumber(snapshot.regularClose)} ${normalizedSourceCurrency ?? ''}`}
         />
         <Detail
           label="Previous Regular Close"
-          value={`${formatNumber(snapshot.previousRegularClose)} ${normalizedSourceCurrency ?? ''} · ${snapshot.previousRegularCloseSource ?? 'ไม่พบแหล่งข้อมูล'}`}
+          value={`${formatNumber(snapshot.previousRegularClose)} ${normalizedSourceCurrency ?? ''}`}
         />
         <Detail label="Comparison Base" value={`${formatNumber(main.comparisonBase)} · ${comparisonBaseLabel(main.comparisonBaseKind)}`}/>
         {secondary && <Detail
           label="Extended Price"
           value={`${formatNumber(secondary.price)} ${normalizedSourceCurrency ?? 'ไม่ทราบสกุลเงิน'} · ${extendedSessionPresentation(secondary.session).label} · ${secondary.tradingDate ?? 'ไม่ทราบวันซื้อขาย'}`}
         />}
-        {secondary && <Detail label="Extended Source" value={`${secondary.source ?? 'ไม่พบข้อมูล'} · ${formatProviderTimestamp(secondary.asOf)}`}/>}
+        {secondary && <Detail label="Extended Timestamp" value={formatProviderTimestamp(secondary.asOf)}/>}
         {secondary && <Detail label="Extended Comparison Base" value={`${formatNumber(secondary.comparisonBase)} · ${comparisonBaseLabel(secondary.comparisonBaseKind)}`}/>}
         {secondary && extendedDataStatusView && <Detail label="Extended Data Status" value={extendedDataStatusView.label}/>}
         {!secondary && <Detail label="Extended Price" value="ไม่มีการซื้อขายนอกเวลาทำการที่ตรวจสอบได้"/>}
@@ -614,7 +609,7 @@ export function StockPriceHeader({
             : 'ใช้ข้อมูลจากวันซื้อขายก่อนหน้า'}
         />}
         <Detail label="Delay Duration" value="Provider ไม่ได้ระบุ"/>
-        {selectedCurrency === 'THB' && <Detail label="FX" value={fxQuote ? `1 USD = ${fxQuote.rate} THB · ${fxQuote.source} · ณ ${fxQuote.asOf}${fxQuote.stale ? ' · ข้อมูลเก่า' : fxQuote.cached ? ' · ข้อมูลแคช' : ''}` : 'ไม่พบข้อมูล'}/>}
+        {selectedCurrency === 'THB' && <Detail label="FX" value={fxQuote ? `1 USD = ${fxQuote.rate} THB · ณ ${fxQuote.asOf}${fxQuote.stale ? ' · ข้อมูลเก่า' : fxQuote.cached ? ' · ข้อมูลแคช' : ''}` : 'ไม่พบข้อมูล'}/>}
       </dl>
       {/* Plain-language explanation for a beginner: what the big number means in
           THIS session, and what each change is measured against. */}

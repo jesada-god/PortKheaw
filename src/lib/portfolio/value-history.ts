@@ -9,8 +9,11 @@ import type { PortfolioTransaction } from './types';
  * comes from) and priced at that day's close, so the line can never disagree
  * with the ledger, and editing an old trade redraws the past correctly.
  *
- * Open option contracts have no historical marks here, so a day holding one is
- * valued without it, and `optionsExcluded` says so for the caption to admit it.
+ * Open option contracts have no historical marks, so a day holding one values
+ * each contract at its remaining cost — what was paid for a long, minus the
+ * credit still owed back on a short. Leaving them out made the line drop by the
+ * premium the moment a contract was opened, which is a loss that never happened.
+ * `optionsAtCost` says so for the caption to admit it.
  */
 
 export interface DailyClose {
@@ -28,7 +31,8 @@ export interface ValueHistoryPoint {
 
 export interface ValueHistory {
   points: ValueHistoryPoint[];
-  optionsExcluded: boolean;
+  /** Some day held an open contract, valued at its remaining cost. */
+  optionsAtCost: boolean;
 }
 
 /** The symbols whose closes the history needs: every share the ledgers ever touched. */
@@ -65,7 +69,7 @@ export function buildValueHistory({
   const sorted = Object.fromEntries(Object.entries(closes).map(([symbol, list]) =>
     [symbol, [...list].sort((left, right) => left.date.localeCompare(right.date))]));
   const cursor: Record<string, number> = {};
-  let optionsExcluded = false;
+  let optionsAtCost = false;
 
   const points = dates.map((date): ValueHistoryPoint => {
     // Last close on or before `date`, walked forward once across the whole run.
@@ -80,13 +84,28 @@ export function buildValueHistory({
     let value: number | null = 0;
     let invested = 0;
     for (const ledger of ledgers) {
-      const upTo = ledger.filter((transaction) => dayOf(transaction) <= date);
+      /*
+       * Daily closes from the price providers are split-ADJUSTED: NVDA's close
+       * before its 10-for-1 already reads as a tenth. So a past day is counted
+       * in today's share terms — the ledger up to that day, plus every split
+       * that came after it — or the line would show a fall the holder never had.
+       */
+      const upTo = ledger.filter((transaction) => dayOf(transaction) <= date || transaction.type === 'split');
       if (upTo.length === 0) continue;
       try {
         const summary = calculatePortfolio(upTo, prices, {}, date);
         invested += summary.netDepositedCapital + summary.netTransferredCapital;
-        if (summary.optionPositions.some((position) => position.status === 'open')) optionsExcluded = true;
-        if (value !== null) value = summary.equityMarketValue === null ? null : value + summary.cashBalance + summary.equityMarketValue;
+        let optionsValue = 0;
+        for (const position of summary.optionPositions) {
+          if (position.status !== 'open') continue;
+          optionsAtCost = true;
+          optionsValue += position.side === 'short' ? -position.remainingCost : position.remainingCost;
+        }
+        if (value !== null) {
+          value = summary.equityMarketValue === null
+            ? null
+            : value + summary.cashBalance + summary.equityMarketValue + optionsValue;
+        }
       } catch {
         // A ledger that cannot be replayed to this day (out-of-order history) leaves a gap.
         value = null;
@@ -97,5 +116,5 @@ export function buildValueHistory({
 
   // Days before the first transaction are not part of the story.
   const first = points.findIndex((point) => point.invested !== 0 || (point.value !== null && point.value !== 0));
-  return { points: first === -1 ? [] : points.slice(first), optionsExcluded };
+  return { points: first === -1 ? [] : points.slice(first), optionsAtCost };
 }

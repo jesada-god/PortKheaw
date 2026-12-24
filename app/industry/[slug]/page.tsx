@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { IndustryDetailClient } from '@/src/components/industry/IndustryDetailClient';
 import { loadIndustryDetail } from '@/src/lib/overview/service';
 import { createClient } from '@/src/lib/supabase/server';
@@ -24,5 +25,5 @@ export default async function IndustryDetailPage({
       }
     })(),
   ]);
-  return <IndustryDetailClient industry={industry} watchedSymbols={watched} slug={slug} />;
+  return <IndustryDetailClient industry={hideDataSources(industry)} watchedSymbols={watched} slug={slug} />;
 }

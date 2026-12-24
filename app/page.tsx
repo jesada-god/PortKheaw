@@ -1,3 +1,4 @@
+import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { createClient } from '@/src/lib/supabase/server';
 import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
@@ -14,7 +15,6 @@ import { getFxRate } from '@/src/lib/market-data/fx/service';
 import {
   buildServiceStatus,
   loadIndustryDashboardSnapshot,
-  loadMarketIndices,
   loadPortfolioPrices,
   loadWatchlistPrices,
   warmIndustryDashboard,
@@ -39,11 +39,7 @@ import {
   watchlistV2Enabled,
 } from '@/src/config/features';
 import { alertCountsBySymbol } from '@/src/lib/alerts/logic';
-import {
-  loadOvMarketSnapshot,
-  ovMarketSnapshotView,
-  warmOvMarketSnapshot,
-} from '@/src/lib/market-overview/indices';
+import { boardStatuses, loadHomeMarketBoard } from '@/src/lib/market-overview/board';
 import { ovChanges } from '@/src/lib/market-overview/what-changed';
 import { ovEventWindow } from '@/src/lib/market-overview/events';
 import { buildOverviewEvents } from '@/src/lib/overview/events-feed';
@@ -228,8 +224,12 @@ export default async function Home() {
     ]);
   });
 
-  const [indices, watchlist, portfolioPriceMap, fxResult] = await Promise.all([
-    loadMarketIndices(new Date(generatedAt)),
+  const [marketBoard, watchlist, portfolioPriceMap, fxResult] = await Promise.all([
+    /*
+      Bounded: a slow provider costs this section its first paint, never the
+      page. The reload button on the section asks again.
+    */
+    settleWithin(loadHomeMarketBoard(overviewNow).catch(() => null), 5_000, null),
     loadWatchlistPrices(watchlistSymbols, new Date(generatedAt)),
     loadPortfolioPrices(portfolioSymbols, new Date(generatedAt)),
     settleWithin(
@@ -400,22 +400,6 @@ export default async function Home() {
     : null;
 
   /*
-   * The six-instrument snapshot.
-   *
-   * Bounded like the FX read above it: the last good snapshot is returned
-   * immediately when there is one, and a cold start waits no longer than two
-   * seconds before the section falls back to the nine asset cards — which is
-   * the block that shipped, so the fallback is never an empty section.
-   */
-  const marketToday = phase2MarketSnapshotEnabled()
-    ? await settleWithin(
-      loadOvMarketSnapshot(overviewNow).catch(() => null),
-      2_000,
-      ovMarketSnapshotView(overviewNow),
-    )
-    : null;
-
-  /*
    * The rename, not a second detection. `ovChanges` maps the detector ids the
    * watchlist already produced onto the six kinds and dedupes the two that
    * describe one move. Null when the reader does not have the section, which is
@@ -464,7 +448,6 @@ export default async function Home() {
 
   after(async () => {
     await Promise.allSettled([
-      phase2MarketSnapshotEnabled() ? warmOvMarketSnapshot(overviewNow) : null,
       needsWatchlistView
         ? warmOverviewWatchlistView({
           client: client!,
@@ -478,9 +461,16 @@ export default async function Home() {
     ]);
   });
 
+  // Two weeks covers the longest gap between two sessions many times over.
+  const recentSince = new Date(overviewNow.valueOf() - 14 * 86_400_000).toISOString().slice(0, 10);
+  const recentTransactionDates = [...new Set(portfolios
+    .flatMap((portfolio) => portfolio.transactions)
+    .map((item) => item.occurredAt.slice(0, 10))
+    .filter((date) => date >= recentSince))];
+
   const serviceStatus = buildServiceStatus({
     checkedAt: generatedAt,
-    indices,
+    market: boardStatuses(marketBoard),
     watchlist,
     industryCandidateCount: industryResult.candidateCount,
     industries: industryResult.industries.length,
@@ -525,12 +515,13 @@ export default async function Home() {
   return (
     <DashboardClient
       onboarding={onboarding}
-      data={{
+      data={hideDataSources({
         generatedAt,
         serviceStatus,
         portfolio: portfolioOverview,
+        portfolioTransactionDates: recentTransactionDates,
         usdThbRate: fxResult.quote?.rate ?? null,
-        indices,
+        marketBoard,
         industries: industryResult.industries,
         watchlist,
         watchlistPreview,
@@ -579,7 +570,6 @@ export default async function Home() {
           ? buildMarketEventsCardView({ now: generatedAt })
           : null,
         overviewV2: overviewV2Enabled(),
-        marketToday,
         changes,
         /*
           The richer rows, only while `WATCHLIST_V2` is on. With it off the
@@ -591,7 +581,7 @@ export default async function Home() {
         alertCountBySymbol,
         newsDefaultScope: newsFilterEnabled() ? 'portfolio' : undefined,
         limitations,
-      }}
+      })}
     />
   );
 }

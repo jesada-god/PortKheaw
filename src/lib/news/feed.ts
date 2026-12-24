@@ -26,6 +26,16 @@ function publishedMs(article: NewsArticle): number {
   return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY;
 }
 
+/** A story without a link is identified by its id and headline alone. */
+function identityKeys(article: NewsArticle): string[] {
+  const title = normalizeNewsTitle(article.title);
+  return [
+    `id:${article.id}`,
+    ...(article.url ? [`url:${canonicalNewsUrl(article.url) ?? article.url}`] : []),
+    ...(title ? [`title:${title}`] : []),
+  ];
+}
+
 /**
  * The feed contract shared by every News surface: newest first, one card per
  * story, never more than `limit` items.
@@ -50,11 +60,7 @@ export function selectLatestNews(
   const selected: NewsArticle[] = [];
   for (const article of ordered) {
     if (selected.length >= limit) break;
-    const keys = [
-      `id:${article.id}`,
-      `url:${canonicalNewsUrl(article.url) ?? article.url}`,
-      ...(normalizeNewsTitle(article.title) ? [`title:${normalizeNewsTitle(article.title)}`] : []),
-    ];
+    const keys = identityKeys(article);
     if (keys.some((key) => seen.has(key))) continue;
     keys.forEach((key) => seen.add(key));
     selected.push(article);
@@ -71,11 +77,7 @@ export function selectPrioritizedNews(
   const selected: NewsArticle[] = [];
   for (const category of categories) {
     for (const article of selectLatestNews(category, category.length)) {
-      const keys = [
-        `id:${article.id}`,
-        `url:${canonicalNewsUrl(article.url) ?? article.url}`,
-        ...(normalizeNewsTitle(article.title) ? [`title:${normalizeNewsTitle(article.title)}`] : []),
-      ];
+      const keys = identityKeys(article);
       if (keys.some((key) => seen.has(key))) continue;
       keys.forEach((key) => seen.add(key));
       selected.push(article);

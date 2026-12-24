@@ -391,7 +391,6 @@ Newly authenticated — expect **401** with `error.code: "unauthenticated"`:
 ```bash
 for p in "/api/market/fx?base=USD&quote=THB" \
          "/api/news?scope=market-wide" \
-         "/api/news/market-summary" \
          "/api/market/industry/semiconductors/chart"; do
   printf '%-48s %s\n' "$p" "$(curl -s -o /dev/null -w '%{http_code}' "$HOST$p")"
 done

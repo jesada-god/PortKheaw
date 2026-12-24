@@ -21,3 +21,27 @@ export async function register(): Promise<void> {
   );
   await assertOptionsSignalSchemaReady();
 }
+
+/**
+ * Every unhandled server error — a page, a route handler, a server action —
+ * as one structured log line (see `src/lib/observability/error-report.ts`).
+ * Next calls this after the error has already been turned into a response, so
+ * it only observes; it can never change what the visitor sees.
+ */
+export async function onRequestError(
+  error: unknown,
+  request: { path: string; method: string },
+  context: { routeType: string },
+): Promise<void> {
+  const { buildErrorReport, writeErrorReport } = await import('@/src/lib/observability/error-report');
+  const failure = error as { message?: unknown; digest?: unknown; stack?: unknown };
+  writeErrorReport(buildErrorReport({
+    event: 'server_request_error',
+    message: failure?.message ?? error,
+    digest: failure?.digest,
+    stack: failure?.stack,
+    path: request?.path,
+    method: request?.method,
+    routeType: context?.routeType,
+  }));
+}

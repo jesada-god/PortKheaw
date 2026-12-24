@@ -1,3 +1,6 @@
+/** While a news list is on screen it re-reads the stored stories this often. */
+export const NEWS_REFRESH_MS = 5 * 60_000;
+
 /**
  * Whether an article's own image may be requested.
  *

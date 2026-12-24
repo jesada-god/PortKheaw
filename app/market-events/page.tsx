@@ -134,15 +134,6 @@ export default async function MarketEventsPage({
           hiddenDayKey={hiddenDayKey}
           exposureNoteTh={exposureNoteTh(holdingCount)}
         />
-        {/*
-          Where the dates came from, on the page that shows them. Each one was
-          transcribed from the publishing agency's own schedule, and a reader who
-          wants to check a row should not have to take that on trust.
-        */}
-        <p className="px-1 text-[11px] leading-5 text-[var(--text-muted)]" data-testid="market-events-sources">
-          ที่มาของกำหนดการ: BLS (CPI, PPI, การจ้างงาน), BEA (GDP, PCE),
-          Federal Reserve (FOMC) และ DOL (ยอดขอรับสวัสดิการว่างงาน)
-        </p>
       </div>
     </div>
   );

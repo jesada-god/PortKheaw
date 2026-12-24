@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
+import { reportClientError } from '@/src/lib/observability/report-client-error';
 
 export default function ErrorBoundary({
   error,
@@ -13,6 +14,7 @@ export default function ErrorBoundary({
 }) {
   useEffect(() => {
     console.error('Route error', error);
+    reportClientError(error, 'render', error.digest);
   }, [error]);
 
   return (
