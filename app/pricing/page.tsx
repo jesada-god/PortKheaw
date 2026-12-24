@@ -47,7 +47,7 @@ export default async function PricingPage() {
 
   return (
     <div className="min-w-0">
-      <Header title="แพ็กเกจและราคา" subtitle="เลือกแพ็กเกจที่เหมาะกับพอร์ตของคุณ" />
+      <Header title="แพ็กเกจและราคา" subtitle="เลือกแพ็กเกจที่เหมาะกับพอร์ตของคุณ" back />
       <main className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-8 p-4 md:p-8">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6">
           <h2 className="text-base font-semibold text-[var(--text)]">

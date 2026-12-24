@@ -62,9 +62,9 @@ export function GoogleAuthButton({ next, label }: { next: string; label: string 
     }
     const redirectTo = new URL('/auth/callback', window.location.origin);
     redirectTo.searchParams.set('next', getSafeReturnPath(next));
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
+    const { data, error: oauthError } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: redirectTo.toString() },
+      options: { redirectTo: redirectTo.toString(), skipBrowserRedirect: true },
     });
     // Reaching this line at all means no redirect happened. A failed attempt is
     // released so the visitor can try again; a successful one stays latched,
@@ -73,7 +73,10 @@ export function GoogleAuthButton({ next, label }: { next: string; label: string 
       setError(describeAuthError(oauthError, 'oauth'));
       setPending(false);
       started.current = false;
+      return;
     }
+    // Replaces this page, so Back after signing in does not return to it.
+    if (data.url) window.location.replace(data.url);
   }
 
   return (

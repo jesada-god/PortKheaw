@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowDownRight, ArrowUpRight, Plus, Search, Star, Trash2, X } from 'lucide-react';
 import { addWatchlistItemAction, removeWatchlistItemAction } from '@/app/watchlist/actions';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { useToast } from '@/src/components/ui/Toast';
@@ -81,7 +82,7 @@ export function WatchlistClient({
   const [items, setItems] = useState(watchlist.items);
   const [quotes, setQuotes] = useState(initialQuotes);
   const [instruments, setInstruments] = useState(initialInstruments);
-  const [sort, setSort] = useState<SortKey>('newest');
+  const [sort, setSort] = useEntryState<SortKey>('watchlist-sort', 'newest');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SymbolSearchResult[]>([]);
   const [searching, setSearching] = useState(false);

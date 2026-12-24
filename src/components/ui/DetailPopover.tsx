@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
 
 export interface DetailPopoverProps {
   /** Accessible name of the trigger, e.g. "ดูรายละเอียดแนวรับ S1". */
@@ -65,6 +66,7 @@ export function DetailPopover({
     setOpen(false);
     triggerRef.current?.focus();
   };
+  useBackLayer(open, close);
 
   return (
     <span ref={wrapRef} className="relative inline-flex shrink-0 self-center align-middle">

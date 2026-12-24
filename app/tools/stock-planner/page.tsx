@@ -35,7 +35,7 @@ export default async function StockPlannerPage() {
   const copy = upgradeCopy(CAPABILITY);
   return (
     <div className="min-w-0">
-      <Header title="วางแผนหุ้น" subtitle="กรอกจุดเข้า จุดตัดขาดทุน และราคาเป้าหมาย" backFallbackHref="/tools" />
+      <Header title="วางแผนหุ้น" subtitle="กรอกจุดเข้า จุดตัดขาดทุน และราคาเป้าหมาย" back />
       <div className="w-full min-w-0 max-w-full p-4 md:p-8">
         {/*
           The locked panel, on tokens and without the furniture. It carried a

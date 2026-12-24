@@ -32,6 +32,7 @@ class RedirectError extends Error {
 }
 
 vi.mock('next/navigation', () => ({
+  RedirectType: { push: 'push', replace: 'replace' },
   redirect: (target: string) => {
     throw new RedirectError(target);
   },

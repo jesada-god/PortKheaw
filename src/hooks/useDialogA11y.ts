@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { useBackLayer } from './useBackLayer';
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -11,10 +12,12 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(',');
 
+/** Focus, Escape and Back for anything modal. */
 export function useDialogA11y(isOpen: boolean, onClose: () => void, initialFocusRef?: RefObject<HTMLElement | null>) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const initialFocusRefRef = useRef(initialFocusRef);
+  useBackLayer(isOpen, onClose);
 
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => { initialFocusRefRef.current = initialFocusRef; }, [initialFocusRef]);

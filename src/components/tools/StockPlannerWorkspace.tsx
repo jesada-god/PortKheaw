@@ -431,7 +431,7 @@ export function StockPlannerWorkspace() {
       <Header
         title="วางแผนหุ้น"
         subtitle="กรอกจุดเข้า จุดตัดขาดทุน และราคาเป้าหมาย"
-        backFallbackHref="/tools"
+        back
       />
 
       <div className="w-full min-w-0 max-w-full space-y-6 p-4 md:p-8">

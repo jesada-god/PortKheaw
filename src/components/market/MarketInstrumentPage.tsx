@@ -14,7 +14,7 @@ export async function MarketInstrumentPage({ instrument }: { instrument: BoardIn
   const item = await loadBoardItem(instrument, now);
   return (
     <div className="min-w-0">
-      <Header title={instrument.name} subtitle={instrument.summary} backHref="/" />
+      <Header title={instrument.name} subtitle={instrument.summary} back="/" />
       <div className="mx-auto w-full max-w-3xl px-[var(--page-gutter)] py-4 sm:py-6">
         <MarketPanel item={item} now={now.toISOString()} showPrice />
       </div>

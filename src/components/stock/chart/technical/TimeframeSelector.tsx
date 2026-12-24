@@ -16,6 +16,7 @@ import {
   type IntervalGroup,
 } from '@/src/lib/analytics/timeframe';
 import { DESKTOP_QUERY, useMediaQuery } from '@/src/hooks/useMediaQuery';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
 import { useHydrated } from '@/src/hooks/useHydrated';
 import { resolveAnchoredPanel } from '@/src/components/ui/anchored-panel';
 
@@ -135,6 +136,7 @@ export function TimeframeSelector({
     setOpen(false);
     triggerRef.current?.focus();
   }, []);
+  useBackLayer(open, close);
 
   // Selecting the value that is already active must not restart the chart's data
   // pipeline, so the handler closes without emitting a change.

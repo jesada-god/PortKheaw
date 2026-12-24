@@ -20,6 +20,8 @@ import {
   addWatchlistItemAction,
   removeWatchlistItemAction,
 } from '@/app/watchlist/actions';
+import { BackButton } from '@/src/components/layout/BackButton';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import Header from '@/src/components/layout/Header';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
 import type {
@@ -125,14 +127,14 @@ export function IndustryDetailClient({
 }) {
   const router = useRouter();
   const { addToast } = useToast();
-  const [tab, setTab] = useState<Tab>('gainers');
-  const [sort, setSort] = useState<Sort>('percent');
-  const [query, setQuery] = useState('');
+  const [tab, setTab] = useEntryState<Tab>('industry-tab', 'gainers');
+  const [sort, setSort] = useEntryState<Sort>('industry-sort', 'percent');
+  const [query, setQuery] = useEntryState('industry-query', '');
   const [watched, setWatched] = useState(() => new Set(watchedSymbols));
   const [savingSymbols, setSavingSymbols] = useState(() => new Set<string>());
   const [, startTransition] = useTransition();
-  const [page, setPage] = useState(1);
-  const [timeframe, setTimeframe] = useState<IndustryTimeframe>('1D');
+  const [page, setPage] = useEntryState('industry-page', 1);
+  const [timeframe, setTimeframe] = useEntryState<IndustryTimeframe>('industry-range', '1D');
   const [charts, setCharts] = useState<Partial<Record<
     IndustryTimeframe,
     { loading: boolean; result: IndustryChartResult | null }
@@ -240,9 +242,9 @@ export function IndustryDetailClient({
       <div className="min-w-0">
         <Header title="รายละเอียดอุตสาหกรรม" />
         <main className="mx-auto max-w-3xl p-4 sm:p-6">
-          <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm text-[var(--accent)]">
+          <BackButton className="inline-flex min-h-11 items-center gap-2 text-sm text-[var(--accent)]">
             <ArrowLeft size={18} /> กลับหน้าภาพรวม
-          </Link>
+          </BackButton>
           <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center">
             <BarChart3 className="mx-auto text-[var(--text-muted)]" />
             <h1 className="mt-3 font-bold text-[var(--text)]">ยังไม่มีข้อมูลอุตสาหกรรมนี้</h1>
@@ -274,9 +276,9 @@ export function IndustryDetailClient({
     <div className="min-w-0">
       <Header title={industry.nameTh ?? industry.name} subtitle={industry.nameTh ? industry.name : undefined} />
       <main className="mx-auto w-full max-w-6xl space-y-5 p-3 sm:p-5 lg:p-6">
-        <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--accent)]">
+        <BackButton className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-[var(--accent)]">
           <ArrowLeft size={18} /> กลับหน้าภาพรวม
-        </Link>
+        </BackButton>
 
         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6">
           <div className="grid gap-5 lg:grid-cols-[1fr_1.3fr]">

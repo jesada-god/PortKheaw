@@ -15,6 +15,7 @@ import {
 import { Fragment, useCallback, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { chooseOverviewWatchlistAction } from '@/app/watchlist/actions';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import Header from '@/src/components/layout/Header';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
 import { stockDetailHref } from '@/src/lib/instruments/routes';
@@ -447,7 +448,7 @@ function WatchlistSection({
   retrying: boolean;
   onRetry: (section: RetriableOverviewSection) => void;
 }) {
-  const [filter, setFilter] = useState<'all' | 'up' | 'down'>('all');
+  const [filter, setFilter] = useEntryState<'all' | 'up' | 'down'>('home-watchlist-filter', 'all');
   const visible = items.filter((item) =>
     filter === 'all' || (filter === 'up' ? (item.changePercent ?? 0) > 0 : (item.changePercent ?? 0) < 0));
   /*

@@ -80,7 +80,7 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source.match(/displayedSaveStatus\[saveStatus\]/g)).toHaveLength(1);
     expect(source.indexOf('displayedSaveStatus[saveStatus]')).toBeGreaterThan(saveIndex);
     // The top bar is now the back link only.
-    expect(source).toContain('data-testid="workspace-top-bar"><Button variant="ghost" onClick={() => router.push(\'/tools\')}><ArrowLeft size={16} className="mr-2" />กลับไปหน้าเครื่องมือ</Button></div>');
+    expect(source).toContain('data-testid="workspace-top-bar"><Button variant="ghost" onClick={() => goBack(router)}><ArrowLeft size={16} className="mr-2" />กลับไปหน้าเครื่องมือ</Button></div>');
   });
 
   it('uses Thai-first contract field labels and keeps the English term in parentheses', () => {

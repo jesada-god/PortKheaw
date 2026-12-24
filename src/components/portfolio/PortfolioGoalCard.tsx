@@ -15,6 +15,7 @@ import {
   resolveAnchoredPanel,
   type AnchoredPanelPlacement,
 } from '@/src/components/ui/anchored-panel';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
 import { useHydrated } from '@/src/hooks/useHydrated';
 import {
   formatPortfolioGoalTime,
@@ -260,6 +261,7 @@ function PortfolioScopeSelector({
 }) {
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<AnchoredPanelPlacement | null>(null);
+  useBackLayer(open, () => setOpen(false));
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const mounted = useHydrated();

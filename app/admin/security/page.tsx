@@ -53,7 +53,7 @@ export default async function AdminSecurityPage({
 
   return (
     <>
-      <Header title="ความปลอดภัยผู้ดูแลระบบ" subtitle="ยืนยันตัวตนสองชั้น" backFallbackHref="/admin" />
+      <Header title="ความปลอดภัยผู้ดูแลระบบ" subtitle="ยืนยันตัวตนสองชั้น" back />
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-6 pb-24">
         <AdminSecurityControl
           /*

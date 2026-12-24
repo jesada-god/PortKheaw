@@ -156,7 +156,6 @@ export function AppRuntime() {
   }, [motionPreference]);
 
   useEffect(() => {
-    if ('scrollRestoration' in history) history.scrollRestoration = 'auto';
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         inactiveAt.current = Date.now();

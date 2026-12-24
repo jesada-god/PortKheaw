@@ -12,6 +12,7 @@
 import Link from 'next/link';
 import { ChevronRight, Gauge } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { KheawLoadingBoundary } from '@/src/components/ui/KheawLoadingBoundary';
 import { StatusLabel } from '@/src/components/ui/StatusLabel';
 import { rankIndustries, type IndustryRankingOrder } from '@/src/lib/overview/industry-ranking';
@@ -92,7 +93,7 @@ export function IndustryRanking({
   loading: boolean;
   onRetry: (section: RetriableOverviewSection) => void;
 }) {
-  const [order, setOrder] = useState<IndustryRankingOrder>('gainers');
+  const [order, setOrder] = useEntryState<IndustryRankingOrder>('industry-order', 'gainers');
   const ranked = useMemo(() => rankIndustries(industries, order, 8), [industries, order]);
   const tabs: Array<{ value: IndustryRankingOrder; label: string }> = [
     { value: 'gainers', label: 'ขึ้นมากสุด' },

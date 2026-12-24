@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { History, Plus, Search, Star, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Tabs } from '@/src/components/ui/Tabs';
 import { useToast } from '@/src/components/ui/Toast';
 import { DataState, reportDataError, type DataStateKind } from '@/src/components/ui/DataState';
@@ -64,8 +65,8 @@ export function SearchClient({ watchedSymbols }: { watchedSymbols: readonly stri
   const router = useRouter();
   const { recentSearches, addRecentSearch, clearRecentSearches } = useStore();
   const { addToast } = useToast();
-  const [query, setQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('ALL');
+  const [query, setQuery] = useEntryState('search-query', '');
+  const [activeTab, setActiveTab] = useEntryState('search-tab', 'ALL');
   const [results, setResults] = useState<SymbolSearchResult[]>([]);
   const [prices, setPrices] = useState<Record<string, Quote>>({});
   const [watched, setWatched] = useState<Set<string>>(() => new Set(watchedSymbols));

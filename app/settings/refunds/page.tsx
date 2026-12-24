@@ -22,7 +22,7 @@ export default async function RefundsPage({
   if (!supabase) {
     return (
       <>
-        <Header title="คำขอคืนเงิน" />
+        <Header title="คำขอคืนเงิน" back />
         <div className="mx-auto max-w-2xl p-4 md:p-8"><ConfigurationRequired /></div>
       </>
     );
@@ -42,7 +42,7 @@ export default async function RefundsPage({
       <Header
         title="คำขอคืนเงิน"
         subtitle="ส่งคำขอ ติดตามสถานะ และดูผลการพิจารณา"
-        backFallbackHref="/settings/subscription"
+        back
       />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 p-4 md:p-8">
         <section className="min-w-0 space-y-4">

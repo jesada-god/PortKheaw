@@ -21,7 +21,7 @@ const LINK = 'font-medium text-[var(--accent)] underline underline-offset-4 hove
 export default function OpenSourcePage() {
   return (
     <div className="min-w-0">
-      <Header title={OPEN_SOURCE_PAGE.title} subtitle={OPEN_SOURCE_PAGE.subtitle} backFallbackHref="/" />
+      <Header title={OPEN_SOURCE_PAGE.title} subtitle={OPEN_SOURCE_PAGE.subtitle} back />
       <main className="mx-auto w-full max-w-3xl min-w-0 p-4 md:p-8">
         <article className="min-w-0 space-y-8">
           <header className="min-w-0">

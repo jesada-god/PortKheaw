@@ -354,7 +354,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <Header
         title="การเปิดใช้งานแบบควบคุม"
         subtitle="สถานะรอบทดลอง โควตา และรายงานการใช้งาน"
-        backFallbackHref="/admin"
+        back
       />
       <main className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 p-4 md:p-8">
         {children}

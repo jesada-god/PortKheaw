@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, Newspaper, Star } from 'lucide-react';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { canExpandNews, NEWS_PREVIEW_COUNT } from '@/src/lib/news/feed';
 import type { NewsArticle } from '@/src/lib/news/types';
@@ -72,7 +73,7 @@ export function NewsTab({
   const [payload, setPayload] = useState<{ symbol: string; response: SymbolNewsResponse }>();
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ symbol: string; error: ApiError }>();
-  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  const [expandedFor, setExpandedFor] = useEntryState<string | null>('stock-news-expanded', null);
   const saveData = useDataSaver();
   const visible = useAppVisible();
   const isOnline = useOnlineStatus();

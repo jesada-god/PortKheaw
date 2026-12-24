@@ -111,7 +111,7 @@ function Block({ block }: { block: LegalBlock }) {
 export function LegalDocumentView({ document }: { document: LegalDocument }) {
   return (
     <div className="min-w-0">
-      <Header title={document.title} subtitle={document.subtitle} backFallbackHref="/" />
+      <Header title={document.title} subtitle={document.subtitle} back />
       <main className="mx-auto w-full max-w-3xl min-w-0 p-4 md:p-8">
         <article className="min-w-0 space-y-8">
           <header className="min-w-0 space-y-3">

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
 import { anonymousNavItems, isNavItemActive, primaryNavItems } from '@/src/config/navigation';
+import { returnToHome } from '@/src/lib/navigation/history';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { createDockMotion, type DockMotion } from './dock-motion';
 import { useHideOnScroll } from './useHideOnScroll';
@@ -84,7 +85,9 @@ export default function FloatingDock({ authenticated }: {
 
   const go = (index: number) => {
     motion.current?.settle(index, reducedMotion);
-    startNavigation(() => router.push(navItems[index].href));
+    const { href } = navItems[index];
+    // Home is stepped back to, scroll and all, rather than opened a second time.
+    if (!returnToHome(href)) startNavigation(() => router.push(href));
   };
 
   const follow = (current: Press) => {

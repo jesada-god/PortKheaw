@@ -54,7 +54,7 @@ export default async function AdminSupportPage({
 
   return (
     <div className="min-w-0">
-      <Header title="เรื่องที่ผู้ใช้แจ้ง" subtitle="ค้นหา ตอบกลับ และเปลี่ยนสถานะ" backFallbackHref="/admin" />
+      <Header title="เรื่องที่ผู้ใช้แจ้ง" subtitle="ค้นหา ตอบกลับ และเปลี่ยนสถานะ" back />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-5 p-4 md:p-8">
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">
           <Input

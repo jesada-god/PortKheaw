@@ -151,6 +151,6 @@ describe('the header that carries it', () => {
       each kind of back control and with neither.
     */
     expect(header).toContain('{!hasBack && (');
-    expect(header).toContain('const hasBack = Boolean(backFallbackHref || backHref);');
+    expect(header).toContain('const hasBack = Boolean(back);');
   });
 });

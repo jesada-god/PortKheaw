@@ -58,7 +58,7 @@ export default async function SupportPage({
 
   return (
     <div className="min-w-0">
-      <Header title="ช่วยเหลือ" subtitle="คำถามที่พบบ่อย ติดต่อทีมงาน และรายงานปัญหา" />
+      <Header title="ช่วยเหลือ" subtitle="คำถามที่พบบ่อย ติดต่อทีมงาน และรายงานปัญหา" back />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 p-4 md:p-8">
         <SupportFaq />
         <SupportContactCard />

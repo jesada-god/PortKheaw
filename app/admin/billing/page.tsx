@@ -158,7 +158,7 @@ export default async function AdminBillingPage({
       <Header
         title="ปฏิบัติการบิลลิ่ง"
         subtitle="ดูอย่างเดียว · ไม่มีตัวระบุของผู้ให้บริการชำระเงินและไม่มีข้อมูลบัตร"
-        backFallbackHref="/admin"
+        back
       />
       <main className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 p-4 md:p-8">
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">

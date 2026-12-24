@@ -2,9 +2,10 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
 import { ArrowLeft, Bell, Share2, Star } from 'lucide-react';
 import { addWatchlistItemAction, removeWatchlistItemAction } from '@/app/watchlist/actions';
+import { BackButton } from '@/src/components/layout/BackButton';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { BrandLockup } from '@/src/components/brand/BrandLockup';
 import { Tabs } from '@/src/components/ui/Tabs';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
@@ -274,9 +275,8 @@ export function StockDetailClient({
   miniChart = null,
   marketItem = null,
 }: StockDetailClientProps) {
-  const router = useRouter();
   const { addToast } = useToast();
-  const [tab, setTab] = useState('Overview');
+  const [tab, setTab] = useEntryState('stock-tab', 'Overview');
   const [chartHeaderSlot, setChartHeaderSlot] = useState<HTMLElement | null>(null);
   const [displayCurrency, setDisplayCurrency] = useState<PriceDisplayCurrency>('USD');
   const [watched, setWatched] = useState(initialWatched);
@@ -646,17 +646,12 @@ export function StockDetailClient({
           */}
           <BrandLockup className="brand-lockup--from-lg" />
           <span aria-hidden="true" className="hidden h-7 w-px flex-none bg-[var(--border)] lg:block" />
-          <button
-            aria-label="กลับ"
-            onClick={() => {
-              const sameOriginReferrer = document.referrer.startsWith(window.location.origin);
-              if (sameOriginReferrer && window.history.length > 1) router.back();
-              else router.push('/search');
-            }}
+          <BackButton
+            label="กลับ"
             className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
           >
             <ArrowLeft size={20} />
-          </button>
+          </BackButton>
           <InstrumentLogo
             symbol={symbol}
             companyName={identity.name}

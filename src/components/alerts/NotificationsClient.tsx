@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { AlertTriangle, Bell, CalendarClock, CheckCheck, TrendingUp } from 'lucide-react';
 import { markAllNotificationsReadAction, markNotificationReadAction } from '@/app/notifications/actions';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { useToast } from '@/src/components/ui/Toast';
@@ -60,7 +61,7 @@ function maskedMessage(item: AppNotification, privacyMode: boolean): string {
 
 export function NotificationsClient({ initialNotifications }: { initialNotifications: AppNotification[] }) {
   const [items, setItems] = useState(initialNotifications);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [visibleCount, setVisibleCount] = useEntryState('notifications-count', PAGE_SIZE);
   const [pending, startTransition] = useTransition();
   const { addToast } = useToast();
   const privacyMode = useStore((state) => state.privacyMode);

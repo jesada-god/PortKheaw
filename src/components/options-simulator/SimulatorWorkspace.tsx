@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { ArrowLeft, CalendarDays, Check, Copy, LoaderCircle, Plus, Save, Search, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { goBack } from '@/src/lib/navigation/history';
 import Header from '@/src/components/layout/Header';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
@@ -893,7 +894,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       sticky Calculate bar's own height, and only on the two tabs that show one.
     */}
     <main className={`mx-auto min-w-0 max-w-7xl space-y-5 p-4 md:p-8 ${stickyCalculateVisible ? 'pb-[var(--simulator-cta-clearance)]' : ''}`}>
-      <div className="flex flex-wrap justify-between gap-2" data-testid="workspace-top-bar"><Button variant="ghost" onClick={() => router.push('/tools')}><ArrowLeft size={16} className="mr-2" />กลับไปหน้าเครื่องมือ</Button></div>
+      <div className="flex flex-wrap justify-between gap-2" data-testid="workspace-top-bar"><Button variant="ghost" onClick={() => goBack(router)}><ArrowLeft size={16} className="mr-2" />กลับไปหน้าเครื่องมือ</Button></div>
       <section className={box}><h2 className="mb-3 text-lg font-bold">เลือกหุ้นหรือ ETF</h2><div className="relative w-full min-w-0 max-w-xl"><Search size={16} className="absolute left-3 top-3 text-slate-500" /><Input className="pl-9" value={query} data-validation-path="symbol" onChange={(event) => { setQuery(event.target.value); if (!event.target.value.trim()) setMatches([]); }} placeholder="ค้นหา Symbol หรือชื่อบริษัท" />{matches.length > 0 && <div className="absolute z-20 mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 shadow-2xl">{matches.map((asset) => <button key={asset.symbol} onClick={() => choose(asset)} className="flex w-full justify-between p-3 text-left hover:bg-slate-800"><span><strong>{asset.symbol}</strong> <span className="text-sm text-slate-400">{asset.name}</span></span><small>{asset.exchange} · {asset.assetType}</small></button>)}</div>}</div>
         {workspace.symbol ? <div className="mt-4 flex min-w-0 flex-wrap gap-4 break-words rounded-xl bg-slate-900 p-3 text-sm"><strong>{workspace.symbol} · {workspace.companyName}</strong><span>{workspace.exchange ?? 'ไม่มีข้อมูลตลาด'}</span><span>{workspace.currency}</span><span>{workspace.underlyingPrice ?? 'ไม่มีข้อมูลราคา'}</span><span>{dataStatusLabels[workspace.dataStatus] ?? 'ไม่มีข้อมูล'}</span><span className="text-slate-500">{formatTimestamp(workspace.dataTimestamp, 'ไม่มีเวลาข้อมูล')}</span></div> : <p className="mt-3 text-sm text-amber-300">เลือกหุ้นจากระบบ ข้อมูลราคาหรือสัญญาจะไม่ถูกสร้างขึ้นเอง</p>}
         {workspace.symbol && <div className="mt-3 w-full min-w-0 max-w-xs"><Numeric title="ราคาหุ้นปัจจุบัน" placeholder="เช่น 130" helper="กรอกเองเมื่อไม่มีราคาจากผู้ให้บริการ" value={workspace.underlyingPrice ?? 0} min={0.0000001} validationPath="underlyingPrice" onChange={(value) => { if (hasResults.current) setInputsOutdated(true); change({ underlyingPrice: value || null, dataStatus: 'manual' }); }} /></div>}

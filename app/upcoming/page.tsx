@@ -59,7 +59,7 @@ export default async function UpcomingPage() {
   const feed = buildUpcomingFeed({ earnings, positions, alerts: alertInputs });
 
   return <div className="min-w-0">
-    <Header title="สิ่งที่ควรรู้" subtitle="วันประกาศผลประกอบการ วันหมดอายุสัญญา และการแจ้งเตือนที่ใกล้ถึง" />
+    <Header title="สิ่งที่ควรรู้" subtitle="วันประกาศผลประกอบการ วันหมดอายุสัญญา และการแจ้งเตือนที่ใกล้ถึง" back />
     <main className="mx-auto w-full max-w-3xl space-y-4 p-3 sm:p-4 md:p-6">
       <UpcomingSection feed={feed} variant="full" />
       <p className="text-xs leading-6 text-[var(--text-muted)]">

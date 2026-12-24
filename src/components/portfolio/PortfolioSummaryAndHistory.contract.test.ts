@@ -165,7 +165,7 @@ describe('transaction history route', () => {
   });
 
   it('gives the reader a way back, a portfolio scope and privacy masking', () => {
-    expect(history).toContain('href="/portfolio"');
+    expect(history).toContain('<BackButton');
     expect(history).toContain('กลับไปหน้าพอร์ต');
     expect(history).toContain('id="transaction-history-scope"');
     expect(history).toContain('รวมทุกพอร์ต');

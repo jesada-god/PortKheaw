@@ -9,6 +9,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Info, RefreshCw } from 'lucide-react';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
 import { moveOf } from '@/src/lib/presentation/move';
 import type { RetriableOverviewSection } from '@/src/lib/overview/client-state';
 
@@ -158,6 +159,7 @@ export function SectionInfo({
 }) {
   const [open, setOpen] = useState(false);
   const [shift, setShift] = useState(0);
+  useBackLayer(open, () => setOpen(false));
   const wrapRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLSpanElement>(null);

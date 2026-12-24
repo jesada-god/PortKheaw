@@ -46,7 +46,7 @@ export default async function AdminRefundsPage({
 
   return (
     <div className="min-w-0">
-      <Header title="คำขอคืนเงิน" subtitle="ตรวจสอบและบันทึกผล" backFallbackHref="/admin" />
+      <Header title="คำขอคืนเงิน" subtitle="ตรวจสอบและบันทึกผล" back />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-5 p-4 md:p-8">
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">
           <Input

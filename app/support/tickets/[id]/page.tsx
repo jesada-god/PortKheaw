@@ -47,7 +47,7 @@ export default async function TicketDetailPage({ params }: { params: Promise<{ i
 
   return (
     <div className="min-w-0">
-      <Header title={ticket.subject} subtitle={`เรื่องหมายเลข ${ticket.reference}`} backFallbackHref="/support" />
+      <Header title={ticket.subject} subtitle={`เรื่องหมายเลข ${ticket.reference}`} back />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 p-4 md:p-8">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)]">
           <div className="flex flex-wrap items-center gap-2">

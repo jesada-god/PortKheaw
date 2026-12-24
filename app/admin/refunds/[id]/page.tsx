@@ -57,7 +57,7 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
       <Header
         title="คำขอคืนเงิน"
         subtitle={`${request.reference} · ${REFUND_REASON_LABEL[request.reasonCategory]}`}
-        backFallbackHref="/admin/refunds"
+        back
       />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 p-4 md:p-8">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">

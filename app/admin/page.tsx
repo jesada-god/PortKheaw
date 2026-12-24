@@ -189,7 +189,7 @@ export default async function AdminDashboardPage({
 
   return (
     <div className="min-w-0">
-      <Header title="ศูนย์ปฏิบัติการ" subtitle="เฉพาะผู้ดูแลระบบ" backFallbackHref="/" />
+      <Header title="ศูนย์ปฏิบัติการ" subtitle="เฉพาะผู้ดูแลระบบ" back />
       <main className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-6 p-4 md:p-8">
         <p className="text-sm text-[var(--text-muted)]">
           ตัวเลขทั้งหมดอ่านจากฐานข้อมูลจริงตามเวลาไทย ไม่มีข้อมูลจำลอง
@@ -812,7 +812,7 @@ function ReadFailed({ what }: { what: string }) {
 function Unavailable() {
   return (
     <div className="min-w-0">
-      <Header title="ศูนย์ปฏิบัติการ" subtitle="เฉพาะผู้ดูแลระบบ" backFallbackHref="/" />
+      <Header title="ศูนย์ปฏิบัติการ" subtitle="เฉพาะผู้ดูแลระบบ" back />
       <main className="mx-auto w-full max-w-3xl p-4 md:p-8">
         <ReadFailed what="ข้อมูล" />
       </main>

@@ -204,7 +204,7 @@ export default async function AdminSystemPage({
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <Header title="สถานะระบบและประกาศ" subtitle="เฉพาะผู้ดูแลระบบ" backFallbackHref="/admin" />
+      <Header title="สถานะระบบและประกาศ" subtitle="เฉพาะผู้ดูแลระบบ" back />
       <main className="mx-auto w-full min-w-0 max-w-3xl space-y-6 p-4 md:p-8">{children}</main>
     </div>
   );

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
 import { getGlossaryTerm, type GlossaryTermId } from '@/src/lib/analytics/glossary';
 
 /**
@@ -65,6 +66,8 @@ export function InfoHint({
     setOpen(false);
     if (restoreFocus) triggerRef.current?.focus();
   }, []);
+  // Only the sheet: the desktop popover opens on hover, which is not a step.
+  useBackLayer(open && compact, close);
 
   useEffect(() => {
     if (!open) return;

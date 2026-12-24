@@ -57,7 +57,7 @@ export default async function RefundDetailPage({ params }: { params: Promise<{ i
       <Header
         title="คำขอคืนเงิน"
         subtitle={`หมายเลข ${request.reference}`}
-        backFallbackHref="/settings/refunds"
+        back
       />
       <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 p-4 md:p-8">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">

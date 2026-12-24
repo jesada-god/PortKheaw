@@ -1,7 +1,7 @@
 'use server';
 
 import { headers } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { redirect, RedirectType } from 'next/navigation';
 import { z } from 'zod';
 import { serverEnv } from '@/src/config/env/server';
 import { createClient } from '@/src/lib/supabase/server';
@@ -125,7 +125,7 @@ export async function signInAction(_prevState: AuthFormState, formData: FormData
   const { error } = await supabase.auth.signInWithPassword({ email: parsedEmail.data, password });
   if (error) return invalid(describeAuthError(error, 'sign-in'), { values: { email } });
 
-  redirect(next);
+  redirect(next, RedirectType.replace);
 }
 
 export async function signUpAction(_prevState: AuthFormState, formData: FormData): Promise<AuthFormState> {
@@ -175,7 +175,7 @@ export async function signUpAction(_prevState: AuthFormState, formData: FormData
   // shape a brand-new signup gets, on purpose, so the response cannot be used to
   // test whether an address has an account. This branch therefore treats both
   // identically and no second user is ever created for one address.
-  if (data.session) redirect(next);
+  if (data.session) redirect(next, RedirectType.replace);
   return { status: 'verification-sent', email: parsedEmail.data };
 }
 
@@ -245,13 +245,13 @@ export async function resetPasswordAction(_prevState: AuthFormState, formData: F
   // has to be used at least once, and a shared or borrowed device is not left
   // signed in by a password reset.
   await supabase.auth.signOut();
-  redirect('/auth/sign-in?message=' + encodeURIComponent('ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว กรุณาเข้าสู่ระบบ'));
+  redirect('/auth/sign-in?message=' + encodeURIComponent('ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว กรุณาเข้าสู่ระบบ'), RedirectType.replace);
 }
 
 export async function signOutAction(): Promise<never> {
   const supabase = await createClient();
   if (supabase) await supabase.auth.signOut();
-  redirect('/auth/sign-in?message=' + encodeURIComponent('ออกจากระบบแล้ว'));
+  redirect('/auth/sign-in?message=' + encodeURIComponent('ออกจากระบบแล้ว'), RedirectType.replace);
 }
 
 /**
@@ -351,5 +351,5 @@ export async function deleteAccountAction(
   // The account is gone; the cookie that pointed at it must go with it, or the
   // next request arrives with a token for a user that no longer exists.
   await supabase.auth.signOut().catch(() => undefined);
-  redirect('/auth/sign-in?message=' + encodeURIComponent(DELETE_ACCOUNT_SUCCESS_MESSAGE));
+  redirect('/auth/sign-in?message=' + encodeURIComponent(DELETE_ACCOUNT_SUCCESS_MESSAGE), RedirectType.replace);
 }

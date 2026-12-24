@@ -8,6 +8,8 @@ import {
   deletePortfolioTransactionAction,
   updatePortfolioTransactionAction,
 } from '@/app/portfolio/actions';
+import { BackButton } from '@/src/components/layout/BackButton';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Button } from '@/src/components/ui/Button';
 import { Modal } from '@/src/components/ui/Modal';
 import { useToast } from '@/src/components/ui/Toast';
@@ -101,8 +103,8 @@ export function TransactionHistoryClient({
   const isOnline = useOnlineStatus();
   const { visible: showBalances, toggleVisibility } = usePortfolioPrivacy();
   const [pending, startTransition] = useTransition();
-  const [scope, setScope] = useState<string>(initialPortfolioId);
-  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [scope, setScope] = useEntryState<string>('history-scope', initialPortfolioId);
+  const [visibleCount, setVisibleCount] = useEntryState('history-count', PAGE_SIZE);
   const [selected, setSelected] = useState<TransactionHistoryEntry | null>(null);
   const [editing, setEditing] = useState<PortfolioTransaction | null>(null);
   const [form, setForm] = useState<TransactionFormState | null>(null);
@@ -203,12 +205,11 @@ export function TransactionHistoryClient({
 
   return <main className="mx-auto w-full max-w-3xl space-y-4 overflow-x-clip p-3 sm:p-4 md:p-8">
     <div className="flex min-w-0 items-center justify-between gap-3">
-      <Link
-        href="/portfolio"
+      <BackButton
         className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-slate-300 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4FF00]"
       >
         <ArrowLeft aria-hidden="true" size={17} /> กลับไปหน้าพอร์ต
-      </Link>
+      </BackButton>
       <div className="flex shrink-0 items-center gap-1">
         {/*
           A plain link to the export route: the browser downloads it, the

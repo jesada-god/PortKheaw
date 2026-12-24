@@ -9,6 +9,7 @@ import {
   renameWatchlistAction,
   setWatchlistPinAction,
 } from '@/app/watchlist/actions';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { useToast } from '@/src/components/ui/Toast';
@@ -134,7 +135,7 @@ export function WatchlistV2Client({
   const router = useRouter();
   const { addToast } = useToast();
   const isOnline = useOnlineStatus();
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [expanded, setExpanded] = useEntryState<string | null>('watchlist-expanded', null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(watchlist.name);
   const [creating, setCreating] = useState(false);
@@ -203,7 +204,7 @@ export function WatchlistV2Client({
             key={list.id}
             type="button"
             data-testid={`watchlist-tab-${list.id}`}
-            onClick={() => router.push(`/watchlist?list=${encodeURIComponent(list.id)}`)}
+            onClick={() => router.replace(`/watchlist?list=${encodeURIComponent(list.id)}`)}
             className={`min-h-11 rounded-full px-4 text-xs font-semibold ${
               list.id === watchlist.id
                 ? 'bg-[var(--accent-soft)] text-[var(--accent)]'

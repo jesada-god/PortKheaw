@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
 import { BoardSparkline, MOVE_TEXT } from '@/src/components/market/BoardCharts';
 import { RangePicker, YearPosition } from '@/src/components/market/RangeControls';
@@ -98,7 +99,7 @@ function MarketCard({ instrument, item, range, now }: {
 }
 
 export function MarketTodayStrip({ board }: { board: MarketBoard | null }) {
-  const [range, setRange] = useState<BoardRange>('1D');
+  const [range, setRange] = useEntryState<BoardRange>('market-range', '1D');
   if (!board) {
     return (
       <p className="home-card p-4 text-[length:var(--text-body)] leading-[var(--leading-thai)] text-[var(--text-secondary)]" data-testid="market-today-empty">

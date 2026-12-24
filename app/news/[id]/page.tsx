@@ -30,7 +30,7 @@ export default async function NewsArticlePage({ params }: PageProps) {
   if (!article) notFound();
   return (
     <div className="min-w-0">
-      <Header title="ข่าว" backFallbackHref="/" />
+      <Header title="ข่าว" back />
       <div className="mx-auto w-full max-w-3xl min-w-0 p-4 md:p-8">
         <NewsReader article={article} />
       </div>

@@ -80,7 +80,7 @@ export default function MainLayout({ children, banner, announcement, authenticat
     <main className="flex min-h-dvh min-w-0 flex-col bg-[var(--bg)] pb-[var(--dock-clearance)] transition-colors duration-200">
       {banner}
       <OfflineNotice />
-      <div className="mx-auto w-full max-w-[1600px] flex-1">{children}</div>
+      <div data-page-content className="mx-auto w-full max-w-[1600px] flex-1">{children}</div>
     </main>
     <FloatingDock authenticated={authenticated} />
     {announcement}

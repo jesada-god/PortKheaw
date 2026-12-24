@@ -2,6 +2,7 @@ import type {Metadata, Viewport} from 'next';
 import { headers } from 'next/headers';
 import { IBM_Plex_Sans_Thai } from 'next/font/google';
 import './globals.css';
+import { NavigationRuntime } from '@/src/components/layout/NavigationRuntime';
 import MainLayout from '@/src/components/layout/MainLayout';
 import { Toaster } from '@/src/components/ui/Toast';
 import { appConfig } from '@/src/config/app';
@@ -161,6 +162,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
             >
               {children}
             </MainLayout>
+            <NavigationRuntime />
             <Toaster />
           </EntitlementProvider>
         </ThemeProvider>

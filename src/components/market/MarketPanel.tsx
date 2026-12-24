@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { boardInstrumentByKey } from '@/src/lib/market-overview/board-catalog';
 import type { BoardItem, BoardRange } from '@/src/lib/market-overview/board-types';
 import {
@@ -35,7 +36,7 @@ export function MarketPanel({ item, now, showPrice = false }: {
   showPrice?: boolean;
 }) {
   const instrument = boardInstrumentByKey(item.key);
-  const [range, setRange] = useState<BoardRange>('1D');
+  const [range, setRange] = useEntryState<BoardRange>('board-range', '1D');
   const series = item.series[range];
   const meaning = boardMeaning(instrument, series);
   const format = (value: number) => boardNumber(instrument, value);

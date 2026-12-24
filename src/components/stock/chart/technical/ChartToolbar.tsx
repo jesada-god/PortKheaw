@@ -7,6 +7,7 @@ import { InfoHint } from '@/src/components/ui/InfoHint';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { LockedFeatureButton } from '@/src/components/subscription/LockedFeatureButton';
 import { resolveAnchoredPanel, type AnchoredPanelPlacement } from '@/src/components/ui/anchored-panel';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
 import { useHydrated } from '@/src/hooks/useHydrated';
 import type { CandleInterval, CandleRange } from '@/src/lib/market-data/candles/contracts';
 import type { ChartDisplayType, ChartPreferences } from '@/src/lib/analytics/timeframe';
@@ -36,6 +37,7 @@ const MENU_MAX_HEIGHT = 420;
 function Menu({ label, testId, children }: { label: ReactNode; testId: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<AnchoredPanelPlacement | null>(null);
+  useBackLayer(open, () => setOpen(false));
   const panelRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const mounted = useHydrated();

@@ -32,6 +32,8 @@ import {
   setPortfolioBaseCurrencyAction,
 } from '@/app/portfolio/actions';
 import { reconcilePortfolioValueAction, restartPortfolioCycleAction } from '@/app/portfolio/reconcile-actions';
+import { useBackLayer } from '@/src/hooks/useBackLayer';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Button } from '@/src/components/ui/Button';
 import { rememberInstrumentLogo } from '@/src/components/instruments/InstrumentLogoProvider';
 import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
@@ -208,7 +210,7 @@ export function PortfolioClient({
   const { visible: showBalances, toggleVisibility } = usePortfolioPrivacy();
   const isOnline = useOnlineStatus();
   const [formOpen, setFormOpen] = useState(false);
-  const [selectedPortfolioId, setSelectedPortfolioId] = useState(portfolios.find((item) => item.archivedAt === null)?.id ?? portfolios[0]?.id ?? '');
+  const [selectedPortfolioId, setSelectedPortfolioId] = useEntryState<string>('portfolio-selected', portfolios.find((item) => item.archivedAt === null)?.id ?? portfolios[0]?.id ?? '');
   const portfolio = (portfolios.find((item) => item.id === selectedPortfolioId) ?? portfolios[0])!;
   const [currency, setCurrency] = useState<SupportedCurrency>(portfolio?.baseCurrency ?? 'USD');
   const [currentFx, setCurrentFx] = useState(fx);
@@ -234,13 +236,15 @@ export function PortfolioClient({
   const [addAssetSheetOpen, setAddAssetSheetOpen] = useState(false);
   const [optionActionRequest, setOptionActionRequest] = useState<{ id: number; type: 'buy' | 'sell' } | null>(null);
   const [managerRequest, setManagerRequest] = useState<PortfolioManagerRequest | null>(null);
-  const [view, setView] = useState<TrackerView>('assets');
-  const [assetFilter, setAssetFilter] = useState<'all' | AssetCategoryKey>('all');
-  const [portfolioFilter, setPortfolioFilter] = useState<'all' | 'STOCK' | 'OPTION'>('all');
-  const [screen, setScreen] = useState<Screen>({ kind: 'home' });
-  const [sortKey, setSortKey] = useState<HoldingSortKey>('value');
-  const [accountingOpen, setAccountingOpen] = useState(false);
-  const [insightOpen, setInsightOpen] = useState(false);
+  const [view, setView] = useEntryState<TrackerView>('portfolio-view', 'assets');
+  const [assetFilter, setAssetFilter] = useEntryState<'all' | AssetCategoryKey>('portfolio-asset-filter', 'all');
+  const [portfolioFilter, setPortfolioFilter] = useEntryState<'all' | 'STOCK' | 'OPTION'>('portfolio-type-filter', 'all');
+  const [screen, setScreen] = useEntryState<Screen>('portfolio-screen', { kind: 'home' });
+  // Where the overview was scrolled to when a category or a portfolio was opened from it.
+  const [overviewScroll, setOverviewScroll] = useEntryState('portfolio-overview-scroll', 0);
+  const [sortKey, setSortKey] = useEntryState<HoldingSortKey>('portfolio-sort', 'value');
+  const [accountingOpen, setAccountingOpen] = useEntryState('portfolio-accounting', false);
+  const [insightOpen, setInsightOpen] = useEntryState('portfolio-insight', false);
   const [overflowOpen, setOverflowOpen] = useState(false);
 
   const prices = useMemo(
@@ -610,14 +614,20 @@ export function PortfolioClient({
     setSelectedPortfolioId(portfolioId);
     setExpandedKey(null);
     closeForm();
-    setScreen({ kind: 'portfolio', id: portfolioId });
-    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+    openScreen({ kind: 'portfolio', id: portfolioId });
+  }
+
+  function openScreen(next: Screen) {
+    if (screen.kind === 'home') setOverviewScroll(window.scrollY);
+    setScreen(next);
+    window.scrollTo({ top: 0 });
   }
 
   function goHome() {
     setScreen({ kind: 'home' });
     setExpandedKey(null);
-    if (typeof window !== 'undefined') window.scrollTo({ top: 0 });
+    // Once the overview is back on screen and tall enough to scroll.
+    window.requestAnimationFrame(() => window.scrollTo({ top: overviewScroll }));
   }
 
   function requestManager(kind: PortfolioManagerRequest['kind'], portfolioId?: string) {
@@ -767,6 +777,8 @@ export function PortfolioClient({
   const activeScreen: Screen = screen.kind === 'portfolio' && !portfolios.some((item) => item.id === screen.id)
     ? { kind: 'home' }
     : screen;
+  // One level inside this page, so the arrow and the browser's Back close it alike.
+  useBackLayer(activeScreen.kind !== 'home', goHome);
   const detailPortfolio = activeScreen.kind === 'portfolio'
     ? portfolios.find((item) => item.id === activeScreen.id) ?? portfolio
     : portfolio;
@@ -892,7 +904,7 @@ export function PortfolioClient({
                 valueText={money(group.value)}
                 todayText={group.todayChange === null ? `— ${dayCopy.label}` : `${signed(group.todayChange)} ${dayCopy.label}`}
                 gainText={group.unrealizedGain === null ? null : signed(group.unrealizedGain)}
-                onOpen={() => { setScreen({ kind: 'category', key: group.key }); setExpandedKey(null); }}
+                onOpen={() => { openScreen({ kind: 'category', key: group.key }); setExpandedKey(null); }}
               />)}
             </div>}
         </section>

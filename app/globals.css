@@ -1152,3 +1152,23 @@ html[data-appearance="light"] .dock__item { --dock-ink: var(--accent-active); }
   html:not([data-motion-preference="normal"]) [data-mood] { animation: none !important; }
 }
 html[data-reduce-motion] [data-mood] { animation: none !important; }
+
+/* ==========================================================================
+ * Going back
+ *
+ * The page being left slides off to the right over the one underneath, which
+ * does not move. Only while `navigation/history` has set `data-nav-back`; it never
+ * does so for a tab, for reduced motion, or after an edge swipe.
+ * ========================================================================== */
+@keyframes nav-slide-out { to { transform: translateX(100%); } }
+html[data-nav-back]::view-transition-group(root),
+html[data-nav-back]::view-transition-group(dock) { animation: none; }
+html[data-nav-back]::view-transition-old(root) {
+  z-index: 1;
+  mix-blend-mode: normal;
+  animation: nav-slide-out 220ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+html[data-nav-back]::view-transition-new(root) { mix-blend-mode: normal; animation: none; }
+html[data-nav-back] .dock { view-transition-name: dock; }
+html[data-nav-back]::view-transition-old(dock) { display: none; }
+html[data-nav-back]::view-transition-new(dock) { animation: none; }

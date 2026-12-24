@@ -1,6 +1,7 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Newspaper } from 'lucide-react';
+import { useEntryState } from '@/src/hooks/useEntryState';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import {
   NEWS_MAX_COUNT,
@@ -140,13 +141,13 @@ export function NewsFeed({
   ].join('|');
   const feedKey = symbol ?? (marketWide ? 'market-wide' : (personalizedKey || 'market'));
   const [feed, setFeed] = useState<{ key: string; articles: NewsArticle[]; loadedAt?: number; overview?: NewsOverview | null }>({ key: '', articles: [] });
-  const [expandedFor, setExpandedFor] = useState<string | null>(null);
+  const [expandedFor, setExpandedFor] = useEntryState<string | null>('news-expanded', null);
   /*
    * The selected tab, carried with the feed it belongs to for the same reason
    * the expansion is: switching feed must not leave the previous feed's tab
    * selected over a list that no longer has anything in it.
    */
-  const [scopeFor, setScopeFor] = useState<{ key: string; scope: NewsScope }>({ key: '', scope: defaultScope });
+  const [scopeFor, setScopeFor] = useEntryState<{ key: string; scope: NewsScope }>('news-scope', { key: '', scope: defaultScope });
   /*
     Memoised because the fallback is a fresh `[]` on every render, which would
     make the scoped-selection memo below recompute the filter and the
