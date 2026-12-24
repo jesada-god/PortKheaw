@@ -26,7 +26,6 @@ import {
   type MarketSelection,
   type MarketSessionKind,
 } from '@/src/lib/stock-detail/market-source';
-import { KeyStatisticsSection } from '@/src/components/analytics/key-statistics/KeyStatisticsSection';
 import { AnalystTargetSection } from '@/src/components/analytics/analyst-target/AnalystTargetSection';
 import { MarketSignalSection } from '@/src/components/analytics/market-signal/MarketSignalSection';
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
@@ -35,6 +34,8 @@ import { buildStockSummary } from '@/src/lib/stock-detail/summary';
 import { StockSummaryCard } from './StockSummaryCard';
 import { resolveYearRange, type StockKeyFigures } from '@/src/lib/stock-detail/key-figures-view';
 import { YearRangeBar } from './YearRangeBar';
+import { FinancialsSection } from './financials/FinancialsSection';
+import { nextReportOf } from './financials/next-report';
 import { PriceDisplayProvider, usePagePriceDisplay, usePriceDisplay } from './price-display';
 import { endAtPrice, type MiniChartPoint } from '@/src/lib/stock-detail/mini-chart-view';
 import { MiniPriceChart } from './MiniPriceChart';
@@ -111,8 +112,8 @@ const OptionsSignalSection = dynamic(
 /**
  * The tab strip an instrument actually has content for.
  *
- * Financials holds analyst targets, key statistics and the technical signal;
- * Analysis is the US-listed options chain and its analytics. Neither exists for
+ * Financials holds the company's accounts; Analysis holds the analyst targets,
+ * the technical signal and the options analytics. Neither exists for
  * a spot crypto pair, so both used to open on a permanently empty panel. A
  * futures contract keeps Financials for the signal alone — see
  * `resolveAssetPresentationPolicy`, which is what decides all of this. This
@@ -164,7 +165,6 @@ interface StockDetailClientProps {
   advancedChartTypesEnabled: boolean;
   extendedIndicatorsEnabled: boolean;
   supportResistanceEnabled: boolean;
-  keyStatisticsEnabled: boolean;
   analystConsensusEnabled: boolean;
   marketSignal?: MarketSignalResult | null;
   /** Set for the markets ตลาดวันนี้ shows that keep this page: gold, oil, Bitcoin… */
@@ -265,7 +265,6 @@ export function StockDetailClient({
   advancedChartTypesEnabled,
   extendedIndicatorsEnabled,
   supportResistanceEnabled,
-  keyStatisticsEnabled,
   analystConsensusEnabled,
   marketSignal = null,
   earnings = null,
@@ -517,6 +516,20 @@ export function StockDetailClient({
   const fxRate = fxQuote ? Number(fxQuote.rate) : null;
   const priceDisplay = usePagePriceDisplay(sourceCurrency, displayCurrency, fxRate, headlinePrice);
 
+  const nextReport = nextReportOf(earnings, earningsConfirmed, exchangeNow);
+  const signalCard = (
+    <MarketSignalSection
+      result={marketSignal}
+      capability={presentation.technicalOutlookCapability}
+      // The header's own price. The signal is computed from the last FINALIZED
+      // close, so the zone bar draws both and labels which is which.
+      livePrice={headlinePrice}
+      currency={priceDisplay.currency}
+      priceScale={priceDisplay.scale}
+      daysToEarnings={nextReport?.daysAway ?? null}
+    />
+  );
+
   /*
    * The compact summary, built from the canonical values this page already
    * resolved: the header's own price, the market-signal engine's own
@@ -535,7 +548,10 @@ export function StockDetailClient({
     });
     return {
       ...built,
-      statuses: built.statuses.filter((row) => tabs.includes(row.target)),
+      statuses: built.statuses
+        // A contract's signal lives in its Financials tab; it has no Analysis one.
+        .map((row) => (commodityMarket ? { ...row, target: 'Financials' as const } : row))
+        .filter((row) => tabs.includes(row.target)),
       levels: built.levels.filter((item) => tabs.includes(item.target)),
     };
   })();
@@ -775,43 +791,30 @@ export function StockDetailClient({
           )}
           {tab === 'News' && <NewsTab symbol={symbol} watched={watched} watchPending={pending} onToggleWatch={toggleWatch} />}
           {tab === 'Financials' && (
-            /*
-              Three independent panels, each behind the flag that decides whether
-              it describes THIS instrument — not one flag over all three. The
-              signal is the only one a futures contract keeps, because it is the
-              only one computed from the contract's own prices; the targets and
-              the statistics are about an issuer, and a contract has none.
-            */
             <div className="space-y-4">
-              {presentation.showAnalystTargets && (
-                <AnalystTargetSection symbol={symbol} enabled={analystConsensusEnabled} />
+              {!commodityMarket && (
+                <FinancialsSection
+                  symbol={symbol}
+                  isFund={presentation.kind === 'fund'}
+                  price={headlinePrice}
+                  priceCurrency={sourceCurrency}
+                  marketCapitalization={profile?.marketCapitalization ?? null}
+                  nextReport={nextReport}
+                  now={exchangeNow}
+                />
               )}
-              <MarketSignalSection
-                result={marketSignal}
-                capability={presentation.technicalOutlookCapability}
-                /*
-                 * The same price the header shows. The signal is computed from the last FINALIZED close,
-                 * which on an open market is a different number — the zone bar
-                 * draws both and labels which is which rather than letting a
-                 * reader assume they are the same.
-                 */
-                livePrice={headlinePrice}
-              />
-              {presentation.showKeyStatistics && keyStatisticsEnabled && (
-                <KeyStatisticsSection symbol={symbol} />
-              )}
-              {/*
-                Last in Financials, after the targets and the statistics: the
-                reader has just read what other people expect of this stock, and
-                this is where stating their own belongs. It carries the symbol
-                only, and it shows itself only for instruments the planner will
-                actually take — see PlanThisStockCta.
-              */}
-              <PlanThisStockCta symbol={symbol} assetType={instrumentAssetType} currency={sourceCurrency} />
+              {/* A contract has no Analysis tab, so its signal is this one's whole content. */}
+              {commodityMarket && signalCard}
             </div>
           )}
           {tab === 'Analysis' && (
             <div className="space-y-4">
+              {presentation.showAnalystTargets && (
+                <AnalystTargetSection symbol={symbol} enabled={analystConsensusEnabled} />
+              )}
+              {signalCard}
+              {/* What others expect and what the chart says, then the reader's own plan. */}
+              <PlanThisStockCta symbol={symbol} assetType={instrumentAssetType} currency={sourceCurrency} />
               <OptionsSignalSection
                 symbol={symbol}
                 active={tab === 'Analysis'}

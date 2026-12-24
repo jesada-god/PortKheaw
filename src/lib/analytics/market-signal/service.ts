@@ -9,8 +9,10 @@ import {
 } from '@/src/config/signal-flags';
 import { loadEarningsSchedule } from '@/src/lib/analytics/earnings/service';
 import { getCandleMarketDataService } from '@/src/lib/market-data/candles';
+import { isCommoditySymbol } from '@/src/lib/market-data/commodities';
 import type { DataFreshness } from '@/src/lib/market-data/types';
 import { calculateMarketSignal } from './calculations';
+import { missingUsSession } from './data-gap';
 import { snapshotOf, summariseHistory } from './history';
 import { readSignalHistory, writeSignalSnapshot } from './history-repository';
 import type { MarketSignalCandle, MarketSignalEarningsContext, MarketSignalResult } from './types';
@@ -142,6 +144,9 @@ export async function loadMarketSignal(
       source: result.provider ?? result.data.provider,
       freshness: result.freshness,
       calculatedAt,
+      // A futures day does not end at the stock market's close.
+      dataGap: isCommoditySymbol(symbol) ? null
+        : missingUsSession(candles.findLast((candle) => candle.finalized)?.date ?? null, calculatedAt),
       features,
       earnings: await loadEarningsContext(symbol),
     }));

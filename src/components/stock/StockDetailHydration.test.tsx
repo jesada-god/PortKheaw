@@ -116,7 +116,6 @@ const props: React.ComponentProps<typeof StockDetailClient> = {
   advancedChartTypesEnabled: false,
   extendedIndicatorsEnabled: false,
   supportResistanceEnabled: false,
-  keyStatisticsEnabled: false,
   analystConsensusEnabled: true,
   marketSignal: {
     status: 'available',
@@ -339,14 +338,14 @@ describe('Stock Detail hydration regression', () => {
         { onRecoverableError: (error) => recoverable.push(error) },
       );
     });
-    const financials = [...container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'งบการเงิน');
-    await act(async () => financials?.click());
+    const analysis = [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'บทวิเคราะห์');
+    await act(async () => analysis?.click());
     await vi.waitFor(() => {
       expect(container.textContent).toContain('ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้');
     });
     expect(container.textContent).not.toMatch(/Finnhub|API plan|not-entitled|403|429/);
-    expect(container.querySelector('section[aria-label="Technical Outlook"]')).not.toBeNull();
+    expect(container.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]')).not.toBeNull();
 
     expect(recoverable).toEqual([]);
     expect(consoleError.mock.calls.flat().join(' ')).not.toMatch(
@@ -372,16 +371,16 @@ describe('Stock Detail hydration regression', () => {
     await act(async () => {
       root = hydrateRoot(container, stockDetailTree());
     });
-    const financials = [...container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'งบการเงิน');
-    await act(async () => financials?.click());
+    const analysis = [...container.querySelectorAll('button')]
+      .find((button) => button.textContent === 'บทวิเคราะห์');
+    await act(async () => analysis?.click());
     await vi.waitFor(() => {
       expect(container.textContent).toContain('$55.00');
-      expect(container.textContent).toContain('Technical Outlook · Market Signal');
+      expect(container.textContent).toContain('สัญญาณทางเทคนิค · รายวัน');
     });
 
     const targetCard = container.querySelector('section[aria-label="Target Price"]');
-    const signalCard = container.querySelector('section[aria-label="Technical Outlook"]');
+    const signalCard = container.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]');
     expect(targetCard).not.toBeNull();
     expect(signalCard).not.toBeNull();
     expect(targetCard).not.toBe(signalCard);
@@ -393,8 +392,8 @@ describe('Stock Detail hydration regression', () => {
        with a warning against reading it as a percentage does not belong on a
        ten-second read — so this asserts the line that replaced it: the Thai
        gloss now set beside the state name rather than under it. */
-    expect(signalCard?.textContent).toContain('BULLISH');
-    expect(signalCard?.textContent).toContain('กำลังเป็นขาขึ้น');
+    expect(signalCard?.textContent).not.toContain('BULLISH');
+    expect(signalCard?.textContent).toContain('เป็นขาขึ้น');
     expect(signalCard?.textContent).toContain('หลักฐานไปทางเดียวกันบ้าง');
     expect(signalCard?.textContent).not.toContain('$55.00');
 

@@ -492,18 +492,18 @@ async function run() {
       const detailPrice = numeric(await page.locator('[data-testid="stock-last-price"]').first().textContent().catch(() => ''));
 
       /*
-        The CTA closes the Financials tab rather than floating above the tab bar,
+        The CTA sits in the Analysis tab rather than floating above the tab bar,
         so reaching it is part of what this checks: it must NOT be on the page
-        before Financials is opened, and it must be there afterwards.
+        before Analysis is opened, and it must be there afterwards.
       */
       const ctaBeforeTab = await page.locator('[data-testid="stock-detail-plan-cta"]').count();
-      check(ctaBeforeTab === 0, `${symbol}: the CTA is on the page before Financials is opened`);
-      await page.getByRole('button', { name: 'Financials', exact: true }).click({ timeout: 30_000 }).catch(() => undefined);
+      check(ctaBeforeTab === 0, `${symbol}: the CTA is on the page before Analysis is opened`);
+      await page.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).click({ timeout: 30_000 }).catch(() => undefined);
       await page.locator('[data-testid="stock-detail-plan-section"]').waitFor({ timeout: 30_000 }).catch(() => undefined);
 
       const ctaCount = await page.locator('[data-testid="stock-detail-plan-cta"]').count();
-      report.detailCta.push({ symbol, present: ctaCount > 0, inFinancials: true });
-      check(ctaCount > 0, `${symbol}: the "วางแผนหุ้นนี้" CTA is missing from the Financials tab`);
+      report.detailCta.push({ symbol, present: ctaCount > 0, inAnalysis: true });
+      check(ctaCount > 0, `${symbol}: the "วางแผนหุ้นนี้" CTA is missing from the Analysis tab`);
       if (ctaCount > 0) {
         await page.locator('[data-testid="stock-detail-plan-cta"]').click();
         await page.waitForURL(/\/tools\/stock-planner/, { timeout: 30_000 }).catch(() => undefined);
@@ -622,7 +622,7 @@ async function run() {
         await detailPage.locator('[data-testid="stock-last-price"]').waitFor({ timeout: 60_000 }).catch(() => undefined);
 
         const beforeTab = await detailPage.locator('[data-testid="stock-detail-plan-section"]').count();
-        await detailPage.getByRole('button', { name: 'Financials', exact: true }).click({ timeout: 30_000 }).catch(() => undefined);
+        await detailPage.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).click({ timeout: 30_000 }).catch(() => undefined);
         await detailPage.locator('[data-testid="stock-detail-plan-section"]').waitFor({ timeout: 30_000 }).catch(() => undefined);
 
         // Geometry, not markup: the section's top edge must sit below the bottom
@@ -651,7 +651,7 @@ async function run() {
         };
         report.detailCta.push(row);
         check(appearanceProbe === appearance, `stock detail ${viewport.name}/${appearance}: the appearance did not apply`, row);
-        check(beforeTab === 0, `stock detail ${viewport.name}/${appearance}: the CTA is on the page before Financials is opened`, row);
+        check(beforeTab === 0, `stock detail ${viewport.name}/${appearance}: the CTA is on the page before Analysis is opened`, row);
         check(geometry !== null, `stock detail ${viewport.name}/${appearance}: the plan section is missing from Financials`, row);
         if (geometry) {
           check(geometry.siblingCount >= 2, `stock detail ${viewport.name}/${appearance}: Financials content is missing above the CTA`, row);

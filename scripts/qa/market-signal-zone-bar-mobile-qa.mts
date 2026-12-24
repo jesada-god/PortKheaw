@@ -22,9 +22,8 @@
  *
  * What it checks, per case, per width:
  *   1. nothing in the card extends past the card's own content box
- *   2. all three zone fields have real width; a field carries its name when it
- *      is wider than the name and goes unnamed when it is not, and a name that
- *      is drawn never overlaps into the field beside it
+ *   2. all three zone fields have real width; their names stand in a row of
+ *      their own under the bar
  *   3. NO TWO LABELS OVERLAP. Every label the picture draws — the price
  *      captions, the frame's edge prices, the three field names — is measured as
  *      a box and compared against every other one. This is the check the last
@@ -397,7 +396,7 @@ const PROBE = `() => {
 
   for (const section of document.querySelectorAll('[data-case]')) {
     const name = section.getAttribute('data-case');
-    const card = section.querySelector('section[aria-label="Technical Outlook"]');
+    const card = section.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]');
     if (!card) { note(name, 'missing-card', 'the card did not render'); continue; }
     const cardBox = card.getBoundingClientRect();
 
@@ -580,7 +579,7 @@ const PROBE = `() => {
      * for its name has none, and the two names either side of it are then the
      * adjacent pair.
      */
-    const drawnNames = [...bar.querySelectorAll('[data-zone] [data-label]')]
+    const drawnNames = [...bar.querySelectorAll('[data-track="names"] [data-label]')]
       .map((node) => ({ key: node.getAttribute('data-label'), text: (node.textContent || '').trim(), box: node.getBoundingClientRect() }))
       .sort((a, b) => a.box.left - b.box.left);
     for (let i = 1; i < drawnNames.length; i += 1) {

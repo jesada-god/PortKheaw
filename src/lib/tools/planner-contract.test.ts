@@ -157,17 +157,18 @@ describe('the road in from Stock Detail', () => {
   const detail = routeSource('src/components/stock/StockDetailClient.tsx');
   const cta = routeSource('src/components/stock/PlanThisStockCta.tsx');
 
-  it('closes the Financials tab, and appears nowhere else on the page', () => {
+  it('follows the targets and the signal in the Analysis tab, and appears nowhere else on the page', () => {
     expect(detail.match(/<PlanThisStockCta/g) ?? []).toHaveLength(1);
 
-    // Inside the Financials branch, and after the sections it already rendered.
-    const financials = detail.slice(
-      detail.indexOf("{tab === 'Financials' && ("),
-      detail.indexOf("{tab === 'Analysis' && ("),
-    );
-    expect(financials).toContain('<PlanThisStockCta');
-    expect(financials.indexOf('<AnalystTargetSection')).toBeLessThan(financials.indexOf('<PlanThisStockCta'));
-    expect(financials.indexOf('<KeyStatisticsSection')).toBeLessThan(financials.indexOf('<PlanThisStockCta'));
+    const analysis = detail.slice(detail.indexOf("{tab === 'Analysis' && ("));
+    expect(analysis).toContain('<PlanThisStockCta');
+    expect(analysis.indexOf('<AnalystTargetSection')).toBeLessThan(analysis.indexOf('<PlanThisStockCta'));
+    expect(analysis.indexOf('{signalCard}')).toBeLessThan(analysis.indexOf('<PlanThisStockCta'));
+
+    // The accounts tab holds the accounts; only a contract, with no Analysis tab, keeps its signal there.
+    const accounts = detail.slice(detail.indexOf("{tab === 'Financials' && ("), detail.indexOf("{tab === 'Analysis' && ("));
+    expect(accounts).not.toContain('<AnalystTargetSection');
+    expect(accounts).toContain('{commodityMarket && signalCard}');
 
     // And not in the header block, where it used to float above the tab bar.
     const aboveTabs = detail.slice(detail.indexOf('<StockPriceHeader'), detail.indexOf('<Tabs tabs={tabs}'));

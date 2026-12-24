@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Info, Minus, TrendingDown, TrendingUp, TriangleAlert, Zap } from 'lucide-react';
-import type { MarketSignalActionable, MarketSignalBias, MarketSignalHistory, MarketSignalMetrics, MarketSignalReason, MarketSignalResult, MarketSignalState, MarketSignalZones } from '@/src/lib/analytics/market-signal/types';
+import type { MarketSignalActionable, MarketSignalBias, MarketSignalDataGap, MarketSignalHistory, MarketSignalMetrics, MarketSignalReason, MarketSignalResult, MarketSignalState, MarketSignalZones } from '@/src/lib/analytics/market-signal/types';
 import type { SubscriptionCapability } from '@/src/lib/subscription/capabilities';
 import { BANGKOK_TIME_ZONE, formatBangkokDateTime, formatThaiDateOnly, THAI_LOCALE } from '@/src/lib/presentation/datetime';
 import { MARKET_SIGNAL_STATUS, STATUS_PRESENTATION } from '@/src/lib/presentation/status';
@@ -12,32 +12,19 @@ import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { MARKET_SIGNAL_HISTORY, MARKET_SIGNAL_MEASURED } from '@/src/config/signal';
+import { describeVerdict, marketStateLabel, strongTrendWithoutDirection } from '@/src/lib/analytics/market-signal/verdict';
+import { presentSignal } from './present-signal';
 import { reasonContextFor, reasonHeadline, reasonText, type ReasonBaseContext } from './reason-copy';
 
-const DISCLAIMER = 'Market Signal เป็นการสรุปข้อมูลทางเทคนิค ไม่รับประกันทิศทางราคา และไม่ใช่คำแนะนำซื้อขาย';
+/** The card's one warning, on every render path. */
+const DISCLAIMER = 'สรุปจากข้อมูลย้อนหลัง ไม่ใช่การคาดการณ์หรือคำแนะนำซื้อขาย';
+const CARD_TITLE = 'สัญญาณทางเทคนิค · รายวัน';
 
-/*
- * The sentence P4a made unavoidable.
- *
- * The disclaimer under it has always said the card does not guarantee a
- * direction. That is a legal sentence, and readers have been trained by every
- * other product they use to read it as one. This is the different thing: a
- * statement of what the harness actually found when it followed 3,628
- * directional labels — that they were right about as often as the market was up
- * anyway. It goes ABOVE the disclaimer because it is the more useful of the two
- * and because a reader who stops after one line should stop after this one.
- *
- * It says "ยังไม่พบ" and not "ไม่มี". No edge was FOUND, over one corpus and one
- * period; that is a smaller claim than "there is no edge", and it is the one the
- * evidence supports. The provenance line under it is what lets a reader tell the
- * difference — a period and a corpus size, so the claim has edges.
- *
- * Every figure here is interpolated from `MARKET_SIGNAL_MEASURED`, never typed
- * in, and `src/config/signal-measured.test.ts` fails the build if that block
- * stops matching the newest run in `__calibration__/`. So the day a harness pass
- * finds something, this copy cannot stay as it is.
+/**
+ * What following the engine's own labels actually found. It is a measurement, so
+ * it stands with the calculation details rather than among the warnings.
  */
-const NOT_A_FORECAST = 'การ์ดนี้อธิบายสิ่งที่ราคาทำไปแล้ว ไม่ได้พยากรณ์สิ่งที่ราคาจะทำ — ผลทดสอบย้อนหลังยังไม่พบว่าทิศทางที่ระบุแม่นกว่าอัตราพื้นฐานของตลาด';
+const MEASURED_FINDING = 'ผลทดสอบย้อนหลังยังไม่พบว่าทิศทางที่ระบุแม่นกว่าอัตราพื้นฐานของตลาด';
 const MEASURED_PROVENANCE = `วัดจาก ${MARKET_SIGNAL_MEASURED.corpusInstruments} สินทรัพย์ · ${MARKET_SIGNAL_MEASURED.period.thai}`;
 /** §6.6's four figures, so the SIDEWAYS disclosure reads them and never types them. */
 const SIDEWAYS_MEASURED = MARKET_SIGNAL_MEASURED.sidewaysPersistence;
@@ -55,18 +42,6 @@ const SIDEWAYS_MEASURED = MARKET_SIGNAL_MEASURED.sidewaysPersistence;
  * is a reader looking for a control that is not there.
  */
 const ADVANCED_TOGGLE = 'ดูรายละเอียดการคำนวณ';
-
-/**
- * The footer's finding, in one line, for the layer that has room for one.
- *
- * NOT a shortening of the disclaimer — the disclaimer is a legal sentence and
- * this is the useful one: what the card is describing (what price has already
- * done) against what a reader assumes it is describing (what price will do).
- * `NOT_A_FORECAST` says the same thing with its evidence attached, and it is
- * still printed in full, with its provenance and the disclaimer, at the bottom
- * of the advanced layer and on all three of the card's other render paths.
- */
-const SHORT_NOTE = 'สถานะนี้อธิบายแนวโน้มจากข้อมูลที่ผ่านมา ไม่ใช่การคาดการณ์ว่าราคาจะไปทางไหน';
 
 /**
  * The score's name, and the reading that made it need one.
@@ -167,86 +142,29 @@ const WHY_NO_DIRECTION_WAS_NAMED: readonly string[] = [
  * the redundant third telling, not the fact.
  */
 const REASON_SIDE_MARK = {
-  up: { glyph: '▲', tone: 'text-emerald-300' },
-  down: { glyph: '▼', tone: 'text-rose-300' },
-  none: { glyph: '•', tone: 'text-slate-500' },
+  up: { glyph: '▲', tone: 'text-[var(--positive)]' },
+  down: { glyph: '▼', tone: 'text-[var(--negative)]' },
+  none: { glyph: '•', tone: 'text-[var(--text-muted)]' },
 } as const;
 
-/**
- * The card's footer, in one component so that no render path can ship without it.
- *
- * There are four ways this card can render — locked, failed to load, not enough
- * data, and the real thing — and the honest lines belong on all four. A locked
- * preview is where somebody decides whether to pay for this, which makes it the
- * single most important place for the sentence to appear, not the one place it
- * would be convenient to leave out.
- *
- * Nothing here truncates, clamps or hides below a breakpoint. That is a
- * deliberate constraint rather than an accident of styling: a disclosure that
- * collapses on the screen most readers use is a disclosure that was not made.
- * `MarketSignalSection.test.tsx` asserts the classes stay that way.
- */
-function SignalFooter({ tone }: { tone: string }) {
+/** One line, in one component, so no render path can ship without it. */
+function SignalFooter() {
   return (
-    <div className={`mt-3 space-y-1 ${tone}`} data-testid="signal-footer">
-      <p className="text-xs leading-5">{NOT_A_FORECAST}</p>
-      <p className="text-[11px] leading-5 opacity-80">{MEASURED_PROVENANCE}</p>
-      <p className="text-xs leading-5">{DISCLAIMER}</p>
-    </div>
+    <p className="mt-4 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-footer">{DISCLAIMER}</p>
   );
 }
 
 /**
- * The seven states, and the Thai that is now printed ON the same line as each.
- *
- * `thai` used to be a headline in its own paragraph under the state name, and
- * on a framed SIDEWAYS card it was not drawn at all — `headlineFor` returned
- * null there because "ตอนนี้ราคายังอยู่ในกรอบ" was the zone bar's first sentence
- * repeated a thumb higher. The cost of that fix was the card most readers see:
- * an English identifier standing alone with no Thai beside it anywhere above
- * the picture.
- *
- * So it is a GLOSS now, set beside `result.state` rather than under it, and it
- * is drawn on every card. A beginner meeting `STRONG_BEARISH` reads "ขาลง
- * ชัดเจน" in the same glance instead of translating, which is the one job this
- * line has ever had.
- *
- * THREE RULES IT IS HELD TO, all of them asserted in
- * `MarketSignalSection.test.tsx`:
- *
- *  - SQUEEZE and OVEREXTENDED may not say "ขาขึ้น" or "ขาลง". Neither state
- *    carries a direction — SQUEEZE is a narrowing range and OVEREXTENDED is a
- *    distance from the mean, and both occur on the way up and on the way down.
- *    Giving either one a direction word would be the label inventing the fact
- *    the engine specifically declined to name.
- *  - None of the seven may say what to do. These describe; `NOT_A_FORECAST`
- *    two rows below says the card does not advise, and a gloss reading "น่าซื้อ"
- *    would contradict it in the same column.
- *  - SIDEWAYS says "ตอนนี้". §6.6 followed 10,525 sideways calls: at twenty
- *    bars the LABEL was still sideways 72.6% of the time while price was still
- *    inside the frame it named 25.7% of the time. A gloss with no moment in it
- *    reads as how this instrument IS, which is the reading that measurement
- *    rules out.
- *
- * They are four to nine words each — labels, not prose — so the 15-35 word band
- * the sentences are held to does not apply. `description` is the prose, and it
- * lives in the dialog.
- *
- * WHY HERE AND NOT ON THE ZONE BAR. The bar answers "where is price standing
- * relative to the rectangle"; this answers "which way do the five categories of
- * evidence lean". §5's conflict veto makes the two come apart on real cards — a
- * close through the upper trigger under a SIDEWAYS label is a shipping
- * reading — so a state name written on a bar field would put the card in
- * contradiction with itself on exactly those days. See `ZONE_SEGMENT_COPY`.
+ * The prose for each state, drawn in the dialog. The label on the card is
+ * `marketStateLabel` and its reason is `describeVerdict`, which every surface
+ * that names a state shares. None of this may say what to do.
  */
 export const MARKET_SIGNAL_PRESENTATION = {
   STRONG_BULLISH: {
-    thai: 'ขาขึ้นชัดเจน',
     description: 'ราคากำลังขึ้นอย่างแข็งแรง • ทั้งตัวราคาและแรงส่งของราคาไปทางเดียวกัน และมีแรงซื้อหนุนอยู่',
     icon: TrendingUp,
   },
   BULLISH: {
-    thai: 'กำลังเป็นขาขึ้น',
     description: 'แนวโน้มโดยรวมกำลังขึ้น • แต่ยังไม่มีอะไรยืนยันหนักแน่น ควรดูต่ออีกสักพัก',
     icon: TrendingUp,
   },
@@ -271,32 +189,26 @@ export const MARKET_SIGNAL_PRESENTATION = {
    * wording for the cards that do have one, where it can read `zones`.
    */
   SIDEWAYS: {
-    thai: 'ตอนนี้ยังไม่มีทิศทางชัดเจน',
     description: 'ตอนนี้ราคายังไม่ไปทางขึ้นหรือทางลง ไม่ได้ขึ้นต่อเนื่องและไม่ได้ลงต่อเนื่อง',
     icon: Minus,
   },
   SQUEEZE: {
-    thai: 'ราคาแกว่งแคบลงเรื่อย ๆ',
     description: 'ช่วงที่ราคาแกว่งในแต่ละวันแคบลงกว่าปกติ • ยังบอกไม่ได้ว่าจะออกทางไหน',
     icon: Zap,
   },
   OVEREXTENDED: {
-    thai: 'ราคาวิ่งไปไกลจากค่าเฉลี่ยมาก',
     description: 'ราคาอยู่ห่างจากค่าเฉลี่ยของตัวเองมากกว่าปกติ • ยังไม่ได้แปลว่าจะกลับ แต่ระยะห่างนี้ผิดจากที่เคยเป็น',
     icon: TriangleAlert,
   },
   BEARISH: {
-    thai: 'กำลังเป็นขาลง',
     description: 'แนวโน้มโดยรวมกำลังลง • แรงขายยังมีมากกว่าแรงซื้อ',
     icon: TrendingDown,
   },
   STRONG_BEARISH: {
-    thai: 'ขาลงชัดเจน',
     description: 'ราคากำลังลงอย่างแข็งแรง • ทั้งตัวราคา แรงส่งของราคา และแรงขายไปทางเดียวกัน',
     icon: TrendingDown,
   },
 } as const satisfies Record<MarketSignalState, {
-  thai: string;
   description: string;
   icon: typeof Activity;
 }>;
@@ -351,9 +263,9 @@ export const MARKET_SIGNAL_PRESENTATION = {
 const FLAG_COPY: Record<string, string> = {
   conflicting_evidence: 'หลักฐานขัดแย้งกัน',
   low_volume_confirmation: 'ปริมาณซื้อขายน้อย',
-  pending_breakout: 'ปิดเหนือกรอบ รอครบเกณฑ์',
-  pending_breakdown: 'ปิดใต้กรอบ รอครบเกณฑ์',
-  stale_or_partial_data: 'ข้อมูลไม่สดหรือไม่ครบ',
+  pending_breakout: 'ปิดเหนือกรอบใหญ่ รอครบเกณฑ์',
+  pending_breakdown: 'ปิดใต้กรอบใหญ่ รอครบเกณฑ์',
+  stale_or_partial_data: 'อัปเดตราคารอบล่าสุดไม่สำเร็จ',
   earnings_imminent: 'ใกล้ประกาศงบมาก',
   earnings_soon: 'ใกล้ประกาศงบ',
   /*
@@ -410,7 +322,14 @@ const orderedFlags = (flags: readonly string[]) => [...flags].sort((left, right)
   return (leftIndex === -1 ? FLAG_ORDER.length : leftIndex) - (rightIndex === -1 ? FLAG_ORDER.length : rightIndex);
 });
 
-const flagLabel = (flag: string) => FLAG_COPY[flag] ?? flag.replaceAll('_', ' ');
+/** Names what is missing, when the engine was told exactly what that is. */
+const flagLabel = (flag: string, dataGap: MarketSignalDataGap | undefined) => (
+  flag === 'stale_or_partial_data' && dataGap
+    ? `ยังไม่มีราคาปิดวันที่ ${formatThaiDateOnly(dataGap.expectedDate)}${dataGap.sessions > 1 ? ` (ขาด ${dataGap.sessions} วันทำการ)` : ''}`
+    : FLAG_COPY[flag] ?? flag.replaceAll('_', ' ')
+);
+
+const OBV_COPY = { rising: 'เพิ่มขึ้น', flat: 'ทรงตัว', falling: 'ลดลง' } as const;
 
 const BAND_COPY = {
   neutral: 'คะแนนรวมยังต่ำกว่าเกณฑ์ที่จะเรียกว่ามีทิศทาง',
@@ -420,16 +339,16 @@ const BAND_COPY = {
 } as const;
 
 const CONFLICT_COPY = {
-  ema_vs_momentum: 'EMA/Trend กับ Momentum ชี้คนละทาง',
-  structure_vs_momentum: 'Price Structure กับ Momentum ชี้คนละทาง',
+  ema_vs_momentum: 'เส้นค่าเฉลี่ยราคากับแรงส่ง ชี้คนละทาง',
+  structure_vs_momentum: 'จุดสูงต่ำของราคากับแรงส่ง ชี้คนละทาง',
 } as const;
 
 const BREAKDOWN_COPY = {
-  emaTrend: { label: 'EMA / Trend', helper: 'ดูว่าราคาและเส้นค่าเฉลี่ยกำลังเรียงตัวขึ้นหรือลง' },
-  momentum: { label: 'Momentum', helper: 'ดูว่าแรงของการเคลื่อนไหวยังเพิ่มขึ้นหรือเริ่มอ่อนลง' },
-  trendStrength: { label: 'Trend Strength', helper: 'ดูว่าแนวโน้มปัจจุบันแข็งแรงแค่ไหน' },
-  volume: { label: 'Volume', helper: 'ดูว่าปริมาณการซื้อขายสนับสนุนการเคลื่อนไหวหรือไม่' },
-  priceStructure: { label: 'Price Structure', helper: 'ดูว่าจุดสูงและจุดต่ำของราคาขยับไปทางไหน และผ่านแนวสำคัญไปแล้วหรือยัง' },
+  emaTrend: { label: 'เส้นค่าเฉลี่ยราคา (EMA)', helper: 'ดูว่าราคาและเส้นค่าเฉลี่ยกำลังเรียงตัวขึ้นหรือลง' },
+  momentum: { label: 'แรงส่ง (RSI, MACD)', helper: 'ดูว่าแรงของการเคลื่อนไหวยังเพิ่มขึ้นหรือเริ่มอ่อนลง' },
+  trendStrength: { label: 'ความแรงของแนวโน้ม (ADX)', helper: 'ดูว่าแนวโน้มปัจจุบันแข็งแรงแค่ไหน' },
+  volume: { label: 'ปริมาณซื้อขาย', helper: 'ดูว่าปริมาณการซื้อขายสนับสนุนการเคลื่อนไหวหรือไม่' },
+  priceStructure: { label: 'จุดสูงต่ำของราคา', helper: 'ดูว่าจุดสูงและจุดต่ำของราคาขยับไปทางไหน และผ่านแนวสำคัญไปแล้วหรือยัง' },
 } as const;
 
 /**
@@ -446,39 +365,49 @@ export function MarketSignalSection({
   result,
   capability = 'technical.outlook',
   livePrice = null,
+  currency = null,
+  priceScale = 1,
+  daysToEarnings = null,
 }: {
   result: MarketSignalResult | null;
   capability?: SubscriptionCapability;
   /** The page's accepted marking price, for the second marker on the zone bar. */
   livePrice?: number | null;
+  /** The currency the prices are being shown in, after `priceScale`. */
+  currency?: string | null;
+  /** Multiplies every price on the card: the exchange rate when THB is chosen. */
+  priceScale?: number;
+  /** The page's own day count, so a page left open agrees with itself. */
+  daysToEarnings?: number | null;
 }) {
   const { can } = useEntitlement();
   const entitled = can(capability);
   return (
     <MarketSignalContent
       key={`${result?.symbol ?? 'none'}:${capability}:${entitled ? 'full' : 'locked'}`}
-      result={result}
+      result={result === null ? null : presentSignal(result, priceScale, daysToEarnings)}
       entitled={entitled}
       capability={capability}
-      livePrice={livePrice}
+      livePrice={livePrice === null ? null : livePrice * priceScale}
+      currency={currency}
     />
   );
 }
 
-function MarketSignalContent({ result, entitled, capability, livePrice }: {
+function MarketSignalContent({ result, entitled, capability, livePrice, currency }: {
   result: MarketSignalResult | null;
   entitled: boolean;
   capability: SubscriptionCapability;
   livePrice: number | null;
+  currency: string | null;
 }) {
   const [open, setOpen] = useState(false);
   if (!entitled) {
     return (
-      <section aria-label="Technical Outlook" className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5" data-testid="technical-outlook-locked">
-        <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Technical Signal · 1D</p>
-        <div className="mt-2 flex items-center gap-2 text-[var(--text-secondary)]">
+      <section aria-label={CARD_TITLE} className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5" data-testid="technical-outlook-locked">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Info aria-hidden="true" size={18} />
-          <h2 className="font-bold">Technical Outlook · Market Signal</h2>
+          <h2 className="font-bold">{CARD_TITLE}</h2>
         </div>
         {/*
           The locked preview is the one surface where the old promise and the new
@@ -486,39 +415,37 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           footer saying the card does not forecast, so selling "ความมั่นใจ" here
           would contradict the sentence directly underneath it.
         */}
-        <p className="mt-3 text-sm leading-6 text-slate-400" data-testid="technical-outlook-locked-summary">สรุปแนวโน้ม คะแนนทิศทาง และตัวชี้วัดทางเทคนิคจริง พร้อมเหตุผลว่าทำไมถึงสรุปแบบนั้น</p>
+        <p className="mt-3 text-sm leading-6 text-[var(--text-muted)]" data-testid="technical-outlook-locked-summary">สรุปแนวโน้ม คะแนนทิศทาง และตัวชี้วัดทางเทคนิคจริง พร้อมเหตุผลว่าทำไมถึงสรุปแบบนั้น</p>
         <div className="mt-3">
           {/* The notice derives its own wording and its own required plan from
               the capability, so a commodity page asks for Pro and a stock page
               asks for Elite without either naming a tier here. */}
           <LockedNotice capability={capability} source="financials.technical-outlook" />
         </div>
-        <SignalFooter tone="text-slate-500" />
+        <SignalFooter />
       </section>
     );
   }
 
   if (!result) {
     return (
-      <section aria-label="Technical Outlook" className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5">
-        <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Technical Signal · 1D</p>
-        <div className="mt-2 flex items-center gap-2 text-[var(--text-secondary)]">
+      <section aria-label={CARD_TITLE} className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Info aria-hidden="true" size={18} />
-          <h2 className="font-bold">Technical Outlook · Market Signal</h2>
+          <h2 className="font-bold">{CARD_TITLE}</h2>
         </div>
-        <p className="mt-3 text-sm text-slate-400">ยังโหลดข้อมูล Technical Outlook ไม่สำเร็จ จึงไม่แสดงผลลัพธ์ที่เดาขึ้นเอง</p>
-        <SignalFooter tone="text-slate-500" />
+        <p className="mt-3 text-sm text-[var(--text-muted)]">โหลดสัญญาณทางเทคนิคไม่สำเร็จ จึงไม่แสดงผลที่เดาขึ้นเอง</p>
+        <SignalFooter />
       </section>
     );
   }
 
   if (result.status === 'insufficient-data') {
     return (
-      <section aria-label="Technical Outlook" className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5">
-        <p className="text-xs uppercase tracking-wide text-[var(--text-muted)]">Technical Signal · 1D</p>
-        <div className="mt-2 flex items-center gap-2 text-[var(--text-secondary)]">
+      <section aria-label={CARD_TITLE} className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5">
+        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
           <Info aria-hidden="true" size={18} />
-          <h2 className="font-bold">Technical Outlook · Market Signal</h2>
+          <h2 className="font-bold">{CARD_TITLE}</h2>
         </div>
         {/*
           The plain sentence first, the engine's own words underneath.
@@ -532,18 +459,19 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           the engine's sentence is kept below it, labelled as detail, for
           whoever the exact count is useful to.
         */}
-        <p className="mt-3 text-sm leading-6 text-slate-400" data-testid="signal-insufficient-summary">
+        <p className="mt-3 text-sm leading-6 text-[var(--text-muted)]" data-testid="signal-insufficient-summary">
           ยังมีข้อมูลราคาไม่พอจะสรุปอะไรได้ ระบบจึงไม่แสดงผลที่เดาขึ้นเอง
         </p>
-        <p className="mt-2 text-xs leading-5 text-slate-500" data-testid="signal-insufficient-detail">รายละเอียด: {result.reason}</p>
-        {result.warnings.map((warning) => <p key={warning} className="mt-2 text-xs text-amber-300">{warning}</p>)}
-        <SignalFooter tone="text-slate-500" />
+        <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-insufficient-detail">รายละเอียด: {result.reason}</p>
+        {result.warnings.map((warning) => <p key={warning} className="mt-2 text-xs text-[var(--caution)]">{warning}</p>)}
+        <SignalFooter />
       </section>
     );
   }
 
   const presentation = MARKET_SIGNAL_PRESENTATION[result.state];
-  const Icon = presentation.icon;
+  const verdict = describeVerdict(result);
+  const adxNote = strongTrendWithoutDirection(result);
   const status = MARKET_SIGNAL_STATUS[result.state];
   const statusTone = STATUS_PRESENTATION[status];
   const cautions = result.reasons.filter((reason) => readsAsCaution(reason, result.metrics, result.bias));
@@ -636,7 +564,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
 
   return (
     <section
-      aria-label="Technical Outlook"
+      aria-label={CARD_TITLE}
       data-state={result.state}
       data-status={status}
       className="rounded-[var(--radius-panel)] border p-5"
@@ -647,79 +575,13 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-wide text-slate-400">Technical Signal · 1D</p>
-          <div className="mt-2 flex items-center gap-2">
-            <Icon aria-hidden="true" size={22} />
-            <h2 className="font-bold text-white">Technical Outlook · Market Signal</h2>
-          </div>
-          {/*
-            THE STATE, WITHOUT THE WORD "BIAS" BESIDE IT.
-
-            The line used to read `SIDEWAYS • Neutral Bias`. "Bias" is which way
-            something LEANS, i.e. a sentence about where price is going, printed
-            two rows above a footer saying this card does not say where price is
-            going. On SIDEWAYS it was also the same fact twice: the state IS the
-            neutral one, so the second half of the line restated the first.
-
-            It is not in the dialog's title either, as of this change: see the
-            block on `ResponsiveDialog` below. What the reader gets instead is
-            the arithmetic the word was a name for — the signed score, and §1's
-            sentence saying which way it leans — rather than a label that reads
-            as a forecast wherever it is printed.
-          */}
-          {/*
-            THE STATE, AND WHAT IT SAYS IN THAI, ON ONE LINE.
-
-            The English identifier is what the payload carries, what the history
-            strip is keyed on and what every doc in `docs/market-signal` calls
-            this reading, so it stays and it stays first. Beside it is
-            `presentation.thai` — see the block on `MARKET_SIGNAL_PRESENTATION`
-            for the three rules that wording is held to, and for why a reader
-            who cannot translate `STRONG_BEARISH` should not have to scroll to
-            find out which way it points.
-
-            `flex-wrap` with a baseline alignment, not a nowrap row: at 320px
-            "OVEREXTENDED · ราคาวิ่งไปไกลจากค่าเฉลี่ยมาก" does not fit on one
-            line, and the half that would be clipped is the half a beginner
-            needs. It wraps to a second line instead.
-          */}
-          {/*
-            The Thai half is now a StatusLabel rather than a dimmed span.
-            Same words, same position, same wrap behaviour — what it gains is
-            the mark, which is the part that survives a reader skimming the page
-            at arm's length, and a colour that means the same thing here as it
-            does on the watchlist and in the planner.
-          */}
-          <p className="mt-2 flex flex-wrap items-baseline gap-x-2 break-words font-mono text-lg font-bold text-[var(--text)] sm:text-xl">
-            <span>{result.state}</span>
-            <span aria-hidden="true" className="font-sans text-sm font-normal text-[var(--text-muted)]">·</span>
-            <StatusLabel
-              level={status}
-              label={presentation.thai}
-              className="font-sans text-sm"
-              data-testid="signal-state-headline"
-            />
+          <h2 className="text-sm font-semibold text-[var(--text-secondary)]">{CARD_TITLE}</h2>
+          {/* The same conclusion the summary card at the top of the page prints. */}
+          <p className="mt-1 text-xl" data-testid="signal-state-headline">
+            <StatusLabel level={verdict.level} label={verdict.label} />
           </p>
-          {/*
-            THE SECOND PARAGRAPH THAT USED TO SIT HERE IS GONE, AND SO IS THE
-            THIRD.
-
-            `beginnerDescription` said "ตอนนี้ราคายังอยู่ในกรอบ ยังไม่มีราคาปิดพ้น
-            ขอบบนหรือขอบล่าง…" directly under a headline reading "ตอนนี้ราคายังอยู่
-            ในกรอบ" and directly above a picture whose own caption says the same
-            thing a third time. Three tellings of one fact in one column is not
-            emphasis, it is a reader checking whether they missed a difference.
-
-            The description went into §1 of the dialog first. The headline went
-            next — but by being MOVED rather than deleted: it is the gloss on the
-            line above, where it is beside the state name instead of below it and
-            is drawn on every card rather than on the ones with no frame. What
-            that costs is the `headlineFor` special case, which existed to stop a
-            framed SIDEWAYS card saying the bar's own sentence twice. The gloss
-            cannot: "ตอนนี้ยังไม่มีทิศทางชัดเจน" is about the evidence and the bar
-            is about the rectangle, which is the same split `ZONE_SEGMENT_COPY`
-            is named for.
-          */}
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--text)]" data-testid="signal-verdict-reason">{verdict.reason}</p>
+          {adxNote ? <p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-adx-note">{adxNote}</p> : null}
         </div>
         <button
           type="button"
@@ -727,7 +589,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           aria-expanded={open}
           onClick={() => setOpen(true)}
           data-testid="signal-advanced-toggle"
-          className="flex min-h-11 items-center gap-2 rounded-xl border border-current/30 px-3 text-sm font-semibold hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4FF00]"
+          className="flex min-h-11 items-center gap-2 rounded-xl border border-[var(--hairline)] px-3 text-sm font-semibold hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
         >
           <Info aria-hidden="true" size={17} />
           {ADVANCED_TOGGLE}
@@ -744,7 +606,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
         tomorrow is long here rather than missing.
       */}
       {beginnerReasons.length ? (
-        <ul className="mt-3 max-w-2xl space-y-1.5 text-sm leading-6 text-slate-300" data-testid="signal-beginner-reasons">
+        <ul className="mt-3 max-w-2xl space-y-1.5 text-sm leading-6 text-[var(--text-secondary)]" data-testid="signal-beginner-reasons">
           {beginnerReasons.map((reason) => {
             /* The same answer the two dialog headings are chosen with, drawn as
                a mark because this list has no headings. See `REASON_SIDE_MARK`
@@ -762,7 +624,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
             );
           })}
           {hiddenReasons > 0 ? (
-            <li className="text-xs leading-5 text-slate-400">
+            <li className="text-xs leading-5 text-[var(--text-muted)]">
               และอีก {hiddenReasons} ข้อ ใน “{ADVANCED_TOGGLE}”
             </li>
           ) : null}
@@ -786,60 +648,36 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
         is the same `AGREEMENT_COPY` entry as ever, and it is the sentence a
         glance actually needs — whether the evidence agrees with itself.
       */}
-      <div className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-200" data-testid="signal-agreement-word">
+      <div className="mt-3 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-[var(--text-secondary)]" data-testid="signal-agreement-word">
         {AGREEMENT_COPY[result.evidenceAgreementLabel]}
         <InfoHint term="signalConfidence" align="start" />
       </div>
-      <div className="mt-2 flex flex-wrap gap-2" aria-label="Signal flags" data-testid="signal-flags">
+      <div className="mt-2 flex flex-wrap gap-2" aria-label="ข้อสังเกตของสัญญาณ" data-testid="signal-flags">
         {(chipsOrdered ? orderedFlags(result.flags).slice(0, MAX_FLAG_CHIPS) : result.flags).map((flag) => (
-          <span key={flag} className="rounded-full border border-current/20 px-2 py-1 text-[11px] font-semibold">
-            {chipsOrdered ? flagLabel(flag) : flag.replaceAll('_', ' ')}
+          <span key={flag} className="rounded-full bg-[var(--flat-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)]">
+            {flagLabel(flag, result.dataGap)}
           </span>
         ))}
         {chipsOrdered && result.flags.length > MAX_FLAG_CHIPS ? (
-          <span className="rounded-full border border-current/20 px-2 py-1 text-[11px] font-semibold text-slate-400">
-            +{result.flags.length - MAX_FLAG_CHIPS} ใน “{ADVANCED_TOGGLE}”
+          <span className="rounded-full bg-[var(--flat-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-muted)]">
+            +{result.flags.length - MAX_FLAG_CHIPS} ในรายละเอียด
           </span>
         ) : null}
       </div>
+      {result.metrics.relativeVolume20 !== null ? (
+        <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-volume-source">
+          ปริมาณซื้อขายเป็นยอดรวมทั้งวันจากแท่งราคารายวัน เทียบกับค่าเฉลี่ย 20 วันของข้อมูลชุดเดียวกัน
+        </p>
+      ) : null}
       {result.zones ? (
         <ZoneBar
           zones={result.zones}
           livePrice={livePrice}
+          currency={currency}
           actionable={result.actionable ?? null}
         />
       ) : null}
-      {/*
-        The one line of the footer that belongs on a ten-second read.
-
-        The full footer is three lines — the not-a-forecast finding, what it was
-        measured over, and the legal disclaimer — and all three are still shown,
-        at the bottom of the advanced layer, unchanged. This is the sentence
-        they have in common, said once, in the register of the layer it is on.
-      */}
-      <p className="mt-3 text-xs leading-5 text-slate-400" data-testid="signal-short-note">{SHORT_NOTE}</p>
-      {/*
-        AND THE LEGAL LINE, BACK ON THE CARD IT WAS TAKEN OFF.
-
-        `git log -S` puts "no render path can ship without it" in 02c3070, whose
-        message decides one thing about placement: the not-a-forecast FINDING
-        goes "above the disclaimer, on every one of the four render paths
-        including the locked preview". That is a decision about the finding,
-        forced by the P4a run. It is not a decision about this sentence.
-
-        This sentence predates it — 51f4f5f, a general production patch — and
-        the same "ไม่ใช่คำแนะนำซื้อขาย" clause is written inline on six other
-        surfaces (the options card, three places in the simulator, the decision
-        panel, the planner). The instrument that actually carries the claim is
-        `INVESTMENT_DISCLAIMER` in `src/lib/legal/documents.ts`, which is
-        versioned and effective-dated; what sits on a card is the house habit of
-        repeating it where the numbers are. So: convention, not compliance, and
-        the convention is that the surface a reader acts from says it.
-
-        Only this line comes back. The finding and its provenance stay at the
-        bottom of the advanced layer, where the evidence they quote is.
-      */}
-      <p className="mt-1 text-xs leading-5 text-slate-400" data-testid="signal-card-disclaimer">{DISCLAIMER}</p>
+      <SignalFooter />
 
       <ResponsiveDialog
         isOpen={open}
@@ -860,9 +698,9 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           ("แต่คะแนนรวมเอนไปทาง…"), and summed row by row in §3. The title now
           asks the one question the reader tapped to have answered.
         */
-        title={`ทำไมเป็น ${result.state}?`}
+        title={`ทำไมเป็น “${verdict.label}”`}
       >
-        <div className="space-y-6 text-sm text-slate-300">
+        <div className="space-y-6 text-sm text-[var(--text-secondary)]">
           {/*
             THE TWO NUMBERS, ON THE LAYER THAT CAN AFFORD THEM.
 
@@ -879,25 +717,25 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           */}
           <section data-testid="signal-numbers">
             <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-              <h3 className="font-semibold text-white">{SCORE_LABEL}</h3>
+              <h3 className="font-semibold text-[var(--text)]">{SCORE_LABEL}</h3>
               <span className="inline-flex min-h-11 items-center gap-2">
-                <strong className="font-mono text-lg text-white">{signed(result.score)}</strong>
+                <strong className="font-mono text-lg text-[var(--text)]">{signed(result.score)}</strong>
                 <InfoHint term="directionalScore" align="end" />
               </span>
             </div>
-            <p className="mt-1 text-xs leading-5 text-slate-400">{SCORE_SCALE}</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{SCORE_SCALE}</p>
             <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-              <h3 className="font-semibold text-white">ความสอดคล้องของหลักฐาน</h3>
+              <h3 className="font-semibold text-[var(--text)]">ความสอดคล้องของหลักฐาน</h3>
               <span className="inline-flex min-h-11 items-center gap-2">
-                <strong className="font-mono text-white">{AGREEMENT_COPY[result.evidenceAgreementLabel]} · {result.evidenceAgreement}/100</strong>
+                <strong className="font-mono text-[var(--text)]">{AGREEMENT_COPY[result.evidenceAgreementLabel]} · {result.evidenceAgreement}/100</strong>
                 <InfoHint term="signalConfidence" align="end" />
               </span>
             </div>
-            <p className="mt-1 text-xs leading-5 text-slate-400">{AGREEMENT_NOT_A_CHANCE}</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{AGREEMENT_NOT_A_CHANCE}</p>
           </section>
 
           <section>
-            <h3 className="font-semibold text-white">1. สถานะนี้แปลว่าอะไร</h3>
+            <h3 className="font-semibold text-[var(--text)]">1. สถานะนี้แปลว่าอะไร</h3>
             <p className="mt-2 leading-6" data-testid="signal-state-description">{beginnerDescription}</p>
             {/* The base rate, which used to be drawn twice — once under the
                 state line and once here. It reads a measurement the beginner
@@ -905,7 +743,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
                 the working is, next to the reasons rather than instead of
                 them. */}
             {sidewaysBaseRate ? (
-              <div className="mt-2 space-y-1 leading-6 text-slate-400" data-testid="signal-sideways-base-rate-dialog">
+              <div className="mt-2 space-y-1 leading-6 text-[var(--text-muted)]" data-testid="signal-sideways-base-rate-dialog">
                 {sidewaysBaseRate.map((sentence) => <p key={sentence}>{sentence}</p>)}
               </div>
             ) : null}
@@ -917,7 +755,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
 
           {result.gate ? (
             <section data-testid="signal-gate-explainer">
-              <h3 className="font-semibold text-white">ทำไมถึงไม่สรุปแรงกว่านี้</h3>
+              <h3 className="font-semibold text-[var(--text)]">ทำไมถึงไม่สรุปแรงกว่านี้</h3>
               <p className="mt-2 leading-6">{BAND_COPY[result.gate.band]} (คะแนนรวม {signed(result.score)})</p>
               {/*
                 WHAT THIS BLOCK NO LONGER SAYS, BECAUSE §5 ALREADY SAID IT.
@@ -954,8 +792,8 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
                 <p className="mt-2 leading-6">อีก {result.gate.daysToEarnings} วันจะประกาศงบ ซึ่งเป็นเหตุการณ์ที่กราฟยังมองไม่เห็น จึงลดความมั่นใจลง</p>
               ) : null}
               {result.flags.length > MAX_FLAG_CHIPS ? (
-                <p className="mt-2 text-xs leading-5 text-slate-400">
-                  สัญญาณอื่นที่พบ: {orderedFlags(result.flags).slice(MAX_FLAG_CHIPS).map(flagLabel).join(' · ')}
+                <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+                  สัญญาณอื่นที่พบ: {orderedFlags(result.flags).slice(MAX_FLAG_CHIPS).map((flag) => flagLabel(flag, result.dataGap)).join(' · ')}
                 </p>
               ) : null}
               {/*
@@ -975,8 +813,8 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
                 produced, in the same box, and the heading says which kind each
                 block is.
               */}
-              <h4 className="mt-4 text-xs font-semibold text-white">ค่าที่ใช้คูณจริง (หลังยกด้วยค่าขั้นต่ำ)</h4>
-              <p className="mt-1 text-xs leading-5 text-slate-400">
+              <h4 className="mt-4 text-xs font-semibold text-[var(--text)]">ค่าที่ใช้คูณจริง (หลังยกด้วยค่าขั้นต่ำ)</h4>
+              <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
                 ตัวเลขชุดนี้ไม่ใช่ค่าที่วัดได้ตรง ๆ — แต่ละตัวถูกยกขึ้นด้วยค่าขั้นต่ำ กันไม่ให้ตัวเดียวกดผลลัพธ์เหลือศูนย์
                 ค่าที่วัดได้จริงกำกับไว้ใต้แต่ละช่อง และอยู่ครบทุกตัวในหัวข้อ 2
               </p>
@@ -1016,8 +854,8 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           ) : null}
 
           <section>
-            <h3 className="font-semibold text-white">2. ระบบดูจากอะไร</h3>
-            <p className="mt-2 leading-6">ใช้ finalized 1D candles และหลักฐานจาก EMA, Momentum, ADX/DMI, Volume และ Price Structure</p>
+            <h3 className="font-semibold text-[var(--text)]">2. ระบบดูจากอะไร</h3>
+            <p className="mt-2 leading-6">ใช้แท่งราคารายวันที่ปิดแล้ว ดูจากเส้นค่าเฉลี่ยราคา แรงส่ง ความแรงของแนวโน้ม ปริมาณซื้อขาย และจุดสูงต่ำของราคา</p>
             {/*
               WHICH NUMBER THE HEADLINE IS, said before anything else in this
               block.
@@ -1033,13 +871,13 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
               with itself. The row is now named for what it measures and this
               sentence says what the headline number is made of.
             */}
-            <p className="mt-2 leading-6 text-slate-400">
+            <p className="mt-2 leading-6 text-[var(--text-muted)]">
               ตัวเลข {result.evidenceAgreement}/100 ที่หัวหน้าต่างนี้ คือผลของทุกค่าด้านล่างนี้รวมกัน ไม่ใช่แถวใดแถวหนึ่งเพียงแถวเดียว
               ตัวเลขทั้งสองชุดจึงไม่เท่ากัน และไม่ได้ขัดกัน
               · จากการวัดย้อนหลังพบว่าตัวเลขนี้ไม่ได้บอกโอกาสที่ราคาจะไปทางที่ระบุ
               ค่าสูงกับค่าต่ำให้ผลใกล้เคียงกัน จึงห้ามอ่านเป็นเปอร์เซ็นต์ความน่าจะเป็น
             </p>
-            <h4 className="mt-3 text-xs font-semibold text-white">ค่าที่วัดได้จากข้อมูลจริง</h4>
+            <h4 className="mt-3 text-xs font-semibold text-[var(--text)]">ค่าที่วัดได้จากข้อมูลจริง</h4>
             <dl className="mt-2 grid grid-cols-2 gap-2 text-xs" data-testid="signal-confidence-measured">
               <ConfidenceDetail label="ความครบของข้อมูล" value={result.confidenceBreakdown.completeness} />
               <ConfidenceDetail label="สัดส่วนหลักฐานที่ไปทางเดียวกัน" value={result.confidenceBreakdown.agreement} />
@@ -1051,23 +889,23 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           </section>
 
           <section>
-            <h3 className="font-semibold text-white">3. คะแนนมาจากอะไร</h3>
+            <h3 className="font-semibold text-[var(--text)]">3. คะแนนมาจากอะไร</h3>
             <div className="mt-3 space-y-2">
               {(Object.entries(result.scoreBreakdown) as Array<[keyof typeof BREAKDOWN_COPY, (typeof result.scoreBreakdown)[keyof typeof result.scoreBreakdown]]>).map(([id, item]) => {
                 const copy = BREAKDOWN_COPY[id];
                 return (
-                  <div key={id} className="rounded-xl border border-slate-800 p-3">
+                  <div key={id} className="border-t border-[var(--hairline)] py-3">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-white">{copy.label}</p>
-                        <p className="mt-1 text-xs leading-5 text-slate-500">{copy.helper}</p>
+                        <p className="font-semibold text-[var(--text)]">{copy.label}</p>
+                        <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{copy.helper}</p>
                       </div>
-                      <p className="shrink-0 font-mono text-white">{item.points === null ? '—' : signed(item.points)} / {item.maxPoints}</p>
+                      <p className="shrink-0 font-mono text-[var(--text)]">{item.points === null ? '—' : signed(item.points)} / {item.maxPoints}</p>
                     </div>
                   </div>
                 );
               })}
-              <div className="flex items-center justify-between border-t border-slate-700 px-3 pt-3 font-semibold text-white">
+              <div className="flex items-center justify-between border-t border-[var(--hairline)] px-3 pt-3 font-semibold text-[var(--text)]">
                 <span>รวม</span>
                 <span className="font-mono">{signed(result.score)} / 100</span>
               </div>
@@ -1083,22 +921,22 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
           ) : null}
 
           <section>
-            <h3 className="font-semibold text-white">Metrics จากข้อมูลจริง</h3>
-            <dl className="mt-2 divide-y divide-slate-800 rounded-xl border border-slate-800 px-3">
-              <Detail label="Close" value={number(result.metrics.close)} />
+            <h3 className="font-semibold text-[var(--text)]">ค่าที่วัดได้ทั้งหมด</h3>
+            <dl className="mt-2 divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
+              <Detail label="ราคาปิด" value={number(result.metrics.close)} />
               <Detail label="EMA20 / EMA50 / EMA200" value={joined(result.metrics.ema20, result.metrics.ema50, result.metrics.ema200)} />
-              <Detail label="EMA20 / 50 / 200 slopes" value={percentJoined(result.metrics.ema20SlopePct, result.metrics.ema50SlopePct, result.metrics.ema200SlopePct)} />
+              <Detail label="ความชัน EMA20 / 50 / 200" value={percentJoined(result.metrics.ema20SlopePct, result.metrics.ema50SlopePct, result.metrics.ema200SlopePct)} />
               <Detail label="RSI14" value={number(result.metrics.rsi14)} />
-              <Detail label="MACD / Signal / Histogram" value={joined(result.metrics.macd, result.metrics.macdSignal, result.metrics.macdHistogram)} />
+              <Detail label="MACD / เส้นสัญญาณ / แท่ง" value={joined(result.metrics.macd, result.metrics.macdSignal, result.metrics.macdHistogram)} />
               <Detail label="ADX / +DI / -DI" value={joined(result.metrics.adx14, result.metrics.plusDi14, result.metrics.minusDi14)} />
-              <Detail label="Relative Volume 20" value={result.metrics.relativeVolume20 === null ? '—' : `${number(result.metrics.relativeVolume20)}×`} />
-              <Detail label="Bollinger U / M / L" value={joined(result.metrics.bollingerUpper, result.metrics.bollingerMiddle, result.metrics.bollingerLower)} />
-              <Detail label="Keltner U / M / L" value={joined(result.metrics.keltnerUpper, result.metrics.keltnerMiddle, result.metrics.keltnerLower)} />
-              <Detail label="Squeeze status" value={result.metrics.squeezeOn === null ? '—' : result.metrics.squeezeOn ? 'ON' : 'OFF'} />
+              <Detail label="ปริมาณเทียบค่าเฉลี่ย 20 วัน" value={result.metrics.relativeVolume20 === null ? '—' : `${number(result.metrics.relativeVolume20)}×`} />
+              <Detail label="Bollinger บน / กลาง / ล่าง" value={joined(result.metrics.bollingerUpper, result.metrics.bollingerMiddle, result.metrics.bollingerLower)} />
+              <Detail label="Keltner บน / กลาง / ล่าง" value={joined(result.metrics.keltnerUpper, result.metrics.keltnerMiddle, result.metrics.keltnerLower)} />
+              <Detail label="ราคาแกว่งแคบกว่าปกติ" value={result.metrics.squeezeOn === null ? '—' : result.metrics.squeezeOn ? 'ใช่' : 'ไม่ใช่'} />
               <Detail label="ATR14" value={number(result.metrics.atr14)} />
-              <Detail label="Close ↔ EMA20 deviation" value={percent(result.metrics.ema20DeviationPct)} />
-              <Detail label="ATR-normalized distance" value={result.metrics.atrNormalizedDistance === null ? '—' : `${number(result.metrics.atrNormalizedDistance)} ATR`} />
-              <Detail label="OBV Trend" value={result.metrics.obvTrend ?? '—'} />
+              <Detail label="ราคาปิดห่างจาก EMA20" value={percent(result.metrics.ema20DeviationPct)} />
+              <Detail label="ห่างจาก EMA20 เป็นกี่ ATR" value={result.metrics.atrNormalizedDistance === null ? '—' : `${number(result.metrics.atrNormalizedDistance)} ATR`} />
+              <Detail label="ปริมาณสะสม (OBV)" value={result.metrics.obvTrend === null ? '—' : OBV_COPY[result.metrics.obvTrend]} />
               {/*
                 NOT the frame. These are the levels nearest the current price,
                 which is a different derivation from the swing anchors the zone
@@ -1110,26 +948,27 @@ function MarketSignalContent({ result, entitled, capability, livePrice }: {
                 levels; until now it did not.
               */}
               <Detail
-                label="แนวรับ / แนวต้านที่ใกล้ราคาที่สุด"
+                label="แนวรับ / แนวต้านระยะใกล้"
                 value={joined(result.metrics.nearestSupport, result.metrics.nearestResistance)}
               />
-              <Detail label="Divergence" value={result.metrics.divergence ?? '—'} />
+              <Detail label="แรงส่งขัดกับราคา (Divergence)" value={result.metrics.divergence === null ? 'ไม่พบ' : result.metrics.divergence === 'bullish' ? 'ฝั่งขึ้น' : 'ฝั่งลง'} />
             </dl>
           </section>
 
-          <div className="rounded-xl border border-slate-800 p-3 text-xs leading-5 text-slate-400">
+          <div className="text-xs leading-5 text-[var(--text-muted)]">
             {/* The two headline figures used to be repeated here, in a second
                 vocabulary ("Score:") and with the caveat attached only to one
                 of them. They are the first thing in this dialog now, with the
                 axis and the caveat both — so this block is back to what it is
                 for: which candles, when, and which run. */}
-            <p>Timeframe: {result.timeframe} · Finalized candles: {result.dataPoints.finalized}</p>
-            <p>Updated: {formatBangkokDateTime(result.calculatedAt)}</p>
+            <p>ใช้แท่งราคารายวันที่ปิดแล้ว {result.dataPoints.finalized} แท่ง</p>
+            <p>คำนวณเมื่อ {formatBangkokDateTime(result.calculatedAt)}</p>
             {/* The run every measured figure on this card came from, so a
                 reader who wants to check one has a name to ask about. */}
-            <p>Calibration run: {MARKET_SIGNAL_MEASURED.runId}</p>
+            <p>{MEASURED_FINDING} · {MEASURED_PROVENANCE}</p>
+            <p>รอบทดสอบ: {MARKET_SIGNAL_MEASURED.runId}</p>
           </div>
-          <SignalFooter tone="text-slate-500" />
+          <SignalFooter />
         </div>
       </ResponsiveDialog>
     </section>
@@ -1198,6 +1037,8 @@ function readsAsCaution(reason: MarketSignalReason, metrics: MarketSignalMetrics
  * cannot disagree about which side a row is on.
  */
 function reasonSide(reason: MarketSignalReason, metrics: MarketSignalMetrics): keyof typeof REASON_SIDE_MARK {
+  // ADX measures strength; only +DI and −DI say which way.
+  if (reason.id === 'adx-dmi' && (metrics.plusDi14 === null || metrics.minusDi14 === null || metrics.plusDi14 === metrics.minusDi14)) return 'none';
   const polarity = effectivePolarity(reason, metrics);
   if (polarity === 'positive') return 'up';
   if (polarity === 'negative') return 'down';
@@ -1421,13 +1262,13 @@ function descriptionFor(
  * critically.
  */
 const HISTORY_CELL_TONE: Record<MarketSignalState, string> = {
-  STRONG_BULLISH: 'bg-emerald-400/80',
-  BULLISH: 'bg-green-500/60',
-  SIDEWAYS: 'bg-sky-400/40',
-  SQUEEZE: 'bg-amber-400/60',
-  OVEREXTENDED: 'bg-orange-400/60',
-  BEARISH: 'bg-red-500/60',
-  STRONG_BEARISH: 'bg-red-700/80',
+  STRONG_BULLISH: 'bg-[var(--positive)]',
+  BULLISH: 'bg-[color-mix(in_srgb,var(--positive)_55%,transparent)]',
+  SIDEWAYS: 'bg-[color-mix(in_srgb,var(--flat)_45%,transparent)]',
+  SQUEEZE: 'bg-[color-mix(in_srgb,var(--caution)_55%,transparent)]',
+  OVEREXTENDED: 'bg-[color-mix(in_srgb,var(--caution)_80%,transparent)]',
+  BEARISH: 'bg-[color-mix(in_srgb,var(--negative)_55%,transparent)]',
+  STRONG_BEARISH: 'bg-[var(--negative)]',
 };
 
 /**
@@ -1519,7 +1360,7 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
   if (entries.length < MARKET_SIGNAL_HISTORY.minStripDays) {
     return (
       <div className="mt-3" data-testid="signal-history">
-        <p className="text-[11px] leading-5 text-slate-400" data-testid="signal-history-collecting">
+        <p className="text-[11px] leading-5 text-[var(--text-muted)]" data-testid="signal-history-collecting">
           กำลังเก็บข้อมูล ยังไม่พอวาดแถบป้ายย้อนหลัง (บันทึกได้ {entries.length} จาก {MARKET_SIGNAL_HISTORY.minStripDays} วันที่ต้องมีก่อน)
         </p>
       </div>
@@ -1540,7 +1381,7 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
 
   return (
     <div className="mt-3" data-testid="signal-history">
-      <span className="text-[11px] text-slate-400">ป้ายย้อนหลัง</span>
+      <span className="text-[11px] text-[var(--text-muted)]">ป้ายย้อนหลัง</span>
       {/*
         WHAT THE PICTURE IS, ABOVE THE PICTURE.
 
@@ -1562,7 +1403,7 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
         date, and every cell carries its own date on hover and to a screen
         reader. The two that stay have no second telling anywhere on the card.
       */}
-      <p className="mt-1 text-[11px] leading-5 text-slate-400" data-testid="signal-history-legend">
+      <p className="mt-1 text-[11px] leading-5 text-[var(--text-muted)]" data-testid="signal-history-legend">
         แต่ละช่องคือหนึ่งวันที่มีคนเปิดการ์ดนี้ สีคือป้ายของวันนั้น ·
         ช่องว่างคือวันที่ไม่มีใครเปิด จึงไม่มีแถว ไม่ใช่วันที่ตลาดปิด
       </p>
@@ -1571,14 +1412,14 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
           The empty slots. One flat tone, no ramp and no fade: a blank is the
           absence of a row, and every absence is the same absence.
 
-          `bg-slate-700/60` because it is a tone the compat layer already
+          `bg-[var(--flat-soft)]` because it is a tone the compat layer already
           re-points for the light surface — `src/themes/compat-tokens.test.ts`
           fails the build on a hardcoded palette class with no mapping, and an
           unmapped one would draw a dark trough on a light card.
         */}
         <div aria-hidden="true" className="absolute inset-0 grid gap-[2px]" style={columns}>
           {Array.from({ length: slots }, (_, slot) => (
-            <span key={slot} className="rounded-[1px] bg-slate-700/60" />
+            <span key={slot} className="rounded-[1px] bg-[var(--flat-soft)]" />
           ))}
         </div>
         <div
@@ -1598,8 +1439,8 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
               key={entry.asOf}
               role="listitem"
               style={{ gridColumnStart: firstColumn + index }}
-              title={`${formatThaiDateOnly(entry.asOf)} · ${entry.state}`}
-              aria-label={`${formatThaiDateOnly(entry.asOf)} · ${entry.state}`}
+              title={`${formatThaiDateOnly(entry.asOf)} · ${marketStateLabel(entry.state)}`}
+              aria-label={`${formatThaiDateOnly(entry.asOf)} · ${marketStateLabel(entry.state)}`}
               className={`h-4 rounded-[1px] ${HISTORY_CELL_TONE[entry.state]}`}
             />
           ))}
@@ -1611,11 +1452,11 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
         over three weeks draw the identical picture; only this line separates
         them.
       */}
-      <p className="mt-1 text-[10px] leading-4 text-slate-500" data-testid="signal-history-span">
+      <p className="mt-1 text-[10px] leading-4 text-[var(--text-muted)]" data-testid="signal-history-span">
         {formatHistorySpanDay(entries[0].asOf)} ─ {formatHistorySpanDay(latest.asOf)}
       </p>
 
-      <p className="mt-2 text-[11px] leading-5 text-slate-400">
+      <p className="mt-2 text-[11px] leading-5 text-[var(--text-muted)]">
         {/*
           The label's own age, said as a duration and never as a score. The
           measurement behind the wording: a SIDEWAYS label is still SIDEWAYS
@@ -1626,12 +1467,12 @@ function HistoryStrip({ history }: { history: MarketSignalHistory }) {
           endorsement.
         */}
         {currentRawLabelDays === null
-          ? `${latest.state} ยังไม่มีวันที่บันทึกพอจะบอกได้ว่ายืนมานานแค่ไหน`
-          : `ป้าย ${latest.state} นี้ยืนมา ${currentRawLabelDays} วัน`}
+          ? `${marketStateLabel(latest.state)} ยังไม่มีวันที่บันทึกพอจะบอกได้ว่ายืนมานานแค่ไหน`
+          : `ป้าย “${marketStateLabel(latest.state)}” นี้ยืนมา ${currentRawLabelDays} วัน`}
         {' · '}
         บันทึกได้ {entries.length} วัน จาก {windowDays} วันที่ผ่านมา
       </p>
-      <p className="text-[11px] leading-5 text-slate-500">
+      <p className="text-[11px] leading-5 text-[var(--text-muted)]">
         ป้ายที่ยืนนานไม่ได้แปลว่าแม่นกว่า — วัดย้อนหลังแล้วไม่พบว่าอายุของป้ายสัมพันธ์กับความแม่น
         {recentFlip ? ' · ป้ายเพิ่งเปลี่ยนภายในไม่กี่วัน จึงยังไม่นิ่ง' : ''}
       </p>
@@ -2014,10 +1855,9 @@ const ZONE_SCALE = {
     caption: {
       price: 'px-1.5 py-0.5 text-[10px] font-semibold',
       level: 'font-mono text-[10px]',
-      name: 'px-1 text-[10px] font-semibold tracking-wide',
     },
-    padding: { price: 12, name: 8 },
-    estimate: { price: 1, level: 1, name: 1 },
+    padding: { price: 12 },
+    estimate: { price: 1, level: 1 },
     prose: { headline: 'text-sm', note: 'text-[11px] leading-5' },
     row: {
       prices: 'h-7',
@@ -2039,10 +1879,9 @@ const ZONE_SCALE = {
     caption: {
       price: 'px-2 py-1 text-[14px] leading-5 font-semibold',
       level: 'font-mono text-[13px] leading-5',
-      name: 'px-1.5 text-[15px] leading-5 font-semibold tracking-wide',
     },
-    padding: { price: 16, name: 12 },
-    estimate: { price: 14 / 12, level: 13 / 12, name: 15 / 12 },
+    padding: { price: 16 },
+    estimate: { price: 14 / 12, level: 13 / 12 },
     prose: { headline: 'text-base', note: 'text-[13px] leading-6' },
     row: {
       prices: 'h-9',
@@ -2265,68 +2104,6 @@ export function spreadLabels<T extends FloatingLabel>(a: T, b: T, track: number)
   return labelsCollide(grown[0], grown[1], track) ? null : grown;
 }
 
-/**
- * The clear air a field's name has to keep from the name of the field beside it.
- *
- * Two names that touch read as one word, and on this bar they are three
- * different claims about three different price ranges. 12px is a little under
- * one glyph at the compact size and a little over half of one at the wide size,
- * which is the smallest gap that still reads as a gap.
- */
-const NAME_MIN_GAP_PX = 12;
-
-/**
- * Where a field writes its own name, given where the price marker is standing.
- *
- * THE OUTER TWO are written against the cut they are about, not in the middle
- * of their own field. "ขาลง" is the name of everything BELOW the lower trigger,
- * and the trigger is that field's right-hand edge; "ขาขึ้น" is everything above
- * the upper one, whose edge is on its left. Centring put each name as far from
- * the line that defines it as the field allowed — on a wide bar that was 200px
- * of empty red before the word explaining the red.
- *
- * THE MIDDLE ONE IS ALWAYS CENTRED, and this is the fix for the bug that read
- * as "กรอบเดิม ชิดซ้ายจนเบียด ขาลง". The rule this replaced moved any name off
- * its preferred end when the marker was anywhere in that HALF of the field, so
- * a close sitting at 65% of a 600px middle field — nowhere near the 80px name
- * in the centre of it — shoved "กรอบเดิม" hard against the lower cut, where
- * "ขาลง" was already sitting with its own right edge on that same cut. The two
- * names ended up touching, which is the one arrangement that costs a reader
- * both of them.
- *
- * The middle field is the only one bounded by a name on BOTH sides, so any
- * alignment other than centred puts it flush against one of them: there is no
- * marker-avoiding position for it that is not worse than the marker. A 6px
- * translucent mark crossing one glyph of a centred name is legible; two names
- * with no gap are not. When the field is too tight to give the centred name
- * `NAME_MIN_GAP_PX` on both sides it is not drawn at all — see `fitsItsName`.
- *
- * The marker still wins the tie on the outer two, where moving away from the
- * cut also moves away from the middle name. It is asked as the question it
- * actually is — does the mark land ON the glyphs — against the measured track
- * and the measured name, rather than the half-of-the-field guess that produced
- * the bug. Unmeasured (`track` 0, i.e. the server and the first client render)
- * nothing moves, so both halves of hydration draw the same card.
- */
-function nameAlignment(
-  segment: { id: string; left: number; width: number },
-  marker: { at: number; width: number },
-  { track, nameWidth }: { track: number; nameWidth: number },
-): string {
-  if (segment.id === 'sideways') return 'justify-center';
-  const preferred = segment.id === 'downtrend' ? 'justify-end' : 'justify-start';
-  if (!(track > 0) || !(nameWidth > 0) || segment.width <= 0) return preferred;
-  const fieldPx = (segment.width / 100) * track;
-  if (fieldPx < nameWidth) return preferred;
-  const fieldLeft = (segment.left / 100) * track;
-  const nameLeft = preferred === 'justify-end'
-    ? fieldLeft + fieldPx - nameWidth
-    : fieldLeft;
-  const markLeft = (marker.at / 100) * track - marker.width / 2;
-  const clears = markLeft + marker.width <= nameLeft || markLeft >= nameLeft + nameWidth;
-  return clears ? preferred : (preferred === 'justify-end' ? 'justify-start' : 'justify-end');
-}
-
 const priceText = (value: number) => value.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
 /**
@@ -2458,9 +2235,10 @@ function useZoneMetrics(probeKey: string): [ZoneMetrics | null, React.RefObject<
  * and it is the price every percentage on this card is measured from; the live
  * one is labelled "ราคาตอนนี้" and is never the base of a percentage.
  */
-function ZoneBar({ zones, livePrice, actionable }: {
+function ZoneBar({ zones, livePrice, currency, actionable }: {
   zones: MarketSignalZones;
   livePrice: number | null;
+  currency: string | null;
   actionable: MarketSignalActionable | null;
 }) {
   const { upperTrigger, lowerTrigger, referenceClose, zone } = zones;
@@ -2644,11 +2422,6 @@ function ZoneBar({ zones, livePrice, actionable }: {
       { key: 'edge-upper', text: upperText, style: 'level' as const },
       { key: 'edges', text: edgesText, style: 'level' as const },
     ] : []),
-    ...(Object.keys(ZONE_SEGMENT_COPY) as Array<keyof typeof ZONE_SEGMENT_COPY>).map((id) => ({
-      key: `zone-${id}`,
-      text: ZONE_SEGMENT_COPY[id],
-      style: 'name' as const,
-    })),
   ];
   const [metrics, trackRef] = useZoneMetrics(probes.map((probe) => probe.text).join('|'));
   const track = metrics?.track ?? 0;
@@ -2763,60 +2536,29 @@ function ZoneBar({ zones, livePrice, actionable }: {
     )];
   })();
 
-  /*
-   * Whether a field is wide enough to carry its own name.
-   *
-   * The rule used to be "at least 12% of the track", which is a percentage
-   * standing in for a width: 12% of a 220px phone track is 26px and "ขาลง" is
-   * 38px, so the word was drawn a pixel into the field beside it and named the
-   * wrong thing. Measured, the question is the one actually being asked — is
-   * this field wider than this word — and the 12% rule survives only as the
-   * answer for the first paint, where nothing has been measured yet.
-   *
-   * A field that cannot carry its name is drawn without one. Nothing is lost:
-   * the fields are still coloured in the same order, and the zone the price is
-   * standing in is named in words above the bar.
-   *
-   * THE MIDDLE FIELD ASKS FOR MORE, and this is the other half of the
-   * "กรอบเดิม" fix. It is the only field with a name on both sides of it, and
-   * its name is always centred (see `nameAlignment`), so the room left over
-   * either side is exactly `(field - name) / 2` — the gap to "ขาลง" on the left
-   * and to "ขาขึ้น" on the right. Requiring `NAME_MIN_GAP_PX` of it on each
-   * side is the same rule `qa:signal-zone-bar` now enforces on the drawn boxes,
-   * asked here before the name is drawn rather than reported afterwards.
-   */
-  const nameWidth = (id: keyof typeof ZONE_SEGMENT_COPY) => measured(`zone-${id}`)
-    ?? estimateLabelWidth(ZONE_SEGMENT_COPY[id], { padding: size.padding.name, scale: size.estimate.name });
-  const nameClearance = (id: keyof typeof ZONE_SEGMENT_COPY) => (
-    id === 'sideways' ? NAME_MIN_GAP_PX * 2 : 2
-  );
-  const fitsItsName = (id: keyof typeof ZONE_SEGMENT_COPY, width: number) => (
-    track === 0 ? width >= 12 : (width / 100) * track >= nameWidth(id) + nameClearance(id)
-  );
-
   const segments = [
     {
       id: 'downtrend' as const,
       left: 0,
       width: lowerAt,
-      tone: 'bg-red-500/15 text-red-200/80',
-      activeTone: 'bg-red-500/35 text-red-100',
+      tone: 'bg-[color-mix(in_srgb,var(--negative)_18%,transparent)]',
+      activeTone: 'bg-[color-mix(in_srgb,var(--negative)_45%,transparent)]',
       round: 'rounded-l-lg',
     },
     {
       id: 'sideways' as const,
       left: lowerAt,
       width: Math.max(0, upperAt - lowerAt),
-      tone: 'bg-slate-500/20 text-slate-300',
-      activeTone: 'bg-slate-400/35 text-white',
+      tone: 'bg-[color-mix(in_srgb,var(--flat)_18%,transparent)]',
+      activeTone: 'bg-[color-mix(in_srgb,var(--flat)_42%,transparent)]',
       round: '',
     },
     {
       id: 'uptrend' as const,
       left: upperAt,
       width: Math.max(0, 100 - upperAt),
-      tone: 'bg-emerald-500/15 text-emerald-200/80',
-      activeTone: 'bg-emerald-500/35 text-emerald-100',
+      tone: 'bg-[color-mix(in_srgb,var(--positive)_18%,transparent)]',
+      activeTone: 'bg-[color-mix(in_srgb,var(--positive)_45%,transparent)]',
       round: 'rounded-r-lg',
     },
   ];
@@ -2840,28 +2582,32 @@ function ZoneBar({ zones, livePrice, actionable }: {
       `ZONE_SCALE` grows the type, the bar and the marks with it.
     */
     <div
-      className="mt-4 w-full rounded-xl border border-current/20 p-3"
+      className="mt-5 w-full border-t border-[var(--hairline)] pt-4"
       data-testid="signal-zone-bar"
       /* So the harness can tell "the live mark is missing" from "the live mark
          was deliberately drawn into the close one". The first is a bug. */
       data-markers-collapsed={markersMerged ? 'true' : 'false'}
     >
-      <p className={`${size.prose.headline} font-semibold`} data-zone-row="headline">
+      <h3 className="text-sm font-semibold text-[var(--text)]" data-zone-row="title">กรอบใหญ่{currency ? ` (${currency})` : ''}</h3>
+      <p className="mb-2 text-xs leading-5 text-[var(--text-muted)]" data-zone-row="about">
+        ใช้ตัดสินว่าราคาเปลี่ยนแนวโน้มหรือยัง · แนวรับและแนวต้านระยะใกล้ดูได้ที่การ์ดสรุป
+      </p>
+      <p className={size.prose.headline} data-zone-row="headline">
         {pendingSide === null ? ZONE_COPY[zone] : PENDING_ZONE_COPY[pendingSide]}
         {/* The freshness clause is about a settled zone being young. On a close
             that has already gone through an edge the zone's age is not the
             unsettled thing about it, and "ยังไม่มีฝั่งไหนคุมได้" beside "ราคาปิด
             เลยขอบบนแล้ว" is the contradiction again in smaller type. */}
         {freshlyFormed && pendingSide === null
-          ? <span className="font-normal text-slate-300">{FRESH_ZONE_COPY[zone]}</span>
+          ? <span className="font-normal text-[var(--text-secondary)]">{FRESH_ZONE_COPY[zone]}</span>
           : null}
         {/* What KIND of rectangle it is, when it is not the usual kind. Both
             clauses are mutually exclusive with each other by construction: a
             frame that could not be drawn has no mode worth reporting. */}
         {!hasFrame
-          ? <span className="font-normal text-slate-300" data-zone-note="no-frame">{ZONE_FRAME_NOTE_COPY.noFrame}</span>
+          ? <span className="font-normal text-[var(--text-secondary)]" data-zone-note="no-frame">{ZONE_FRAME_NOTE_COPY.noFrame}</span>
           : zones.mode === 'atr_band'
-            ? <span className="font-normal text-slate-300" data-zone-note="atr-band">{ZONE_FRAME_NOTE_COPY.atrBand}</span>
+            ? <span className="font-normal text-[var(--text-secondary)]" data-zone-note="atr-band">{ZONE_FRAME_NOTE_COPY.atrBand}</span>
             : null}
       </p>
       {/*
@@ -2883,7 +2629,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
         because it is not one.
       */}
       {zones.proximity === 'near_trigger' ? (
-        <p className={`mt-1 ${size.prose.note} text-slate-400`} data-zone-row="proximity">
+        <p className={`mt-1 ${size.prose.note} text-[var(--text-muted)]`} data-zone-row="proximity">
           {/* "ราคา" alone, in a block whose other rows say "ราคาตอนนี้", left
               the reader to guess which of the two marks this distance was off.
               Every figure here is measured from the close, and now says so. */}
@@ -2893,7 +2639,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
           {' · อีกไม่กี่วันทำการก็เปลี่ยนได้'}
         </p>
       ) : zones.proximity === 'deep_range' ? (
-        <p className={`mt-1 ${size.prose.note} text-slate-400`} data-zone-row="proximity">
+        <p className={`mt-1 ${size.prose.note} text-[var(--text-muted)]`} data-zone-row="proximity">
           {'ราคาปิดยังอยู่กลางกรอบ ห่างขอบที่ใกล้ที่สุด '}{percentText(nearestDistance, referenceClose)}
         </p>
       ) : null}
@@ -2933,14 +2679,14 @@ function ZoneBar({ zones, livePrice, actionable }: {
               key={`leader-${price.key}-${mark.key}`}
               data-leader={mark.key}
               data-leader-for={price.key}
-              className={`absolute ${size.row.priceMark} h-px bg-white/40`}
+              className={`absolute ${size.row.priceMark} h-px bg-[var(--border-strong)]`}
               style={zoneLeaderStyle(mark.at, price)}
             />
           )))}
           {captions.flatMap((price) => price.marks.map((mark) => (
             <div
               key={`stem-${price.key}-${mark.key}`}
-              className={`absolute ${size.row.priceMark} ${size.row.priceStem} w-px -translate-x-1/2 bg-white/40`}
+              className={`absolute ${size.row.priceMark} ${size.row.priceStem} w-px -translate-x-1/2 bg-[var(--border-strong)]`}
               style={{ left: `${mark.at}%` }}
             />
           )))}
@@ -2950,7 +2696,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
               data-label={price.key}
               data-label-width={price.width}
               className={`absolute top-0 whitespace-nowrap ${size.caption.price} ${
-                price.key === 'live' ? 'text-slate-300' : 'rounded-md bg-white/15 text-white'
+                price.key === 'live' ? 'text-[var(--text-secondary)]' : 'rounded-md bg-[var(--flat-soft)] text-[var(--text)]'
               }`}
               style={zoneLabelStyle(price)}
             >
@@ -2965,30 +2711,22 @@ function ZoneBar({ zones, livePrice, actionable }: {
               key={segment.id}
               data-zone={segment.id}
               data-active={zone === segment.id ? 'true' : 'false'}
-              className={`absolute inset-y-0 flex items-center ${
-                nameAlignment(segment, { at: closeAt, width: size.closeMarkPx }, { track, nameWidth: nameWidth(segment.id) })
-              } ${segment.round} ${zone === segment.id ? segment.activeTone : segment.tone}`}
+              className={`absolute inset-y-0 ${segment.round} ${zone === segment.id ? segment.activeTone : segment.tone}`}
               style={{ left: `${segment.left}%`, width: `${segment.width}%` }}
-            >
-              {fitsItsName(segment.id, segment.width) ? (
-                <span data-label={`zone-${segment.id}`} className={size.caption.name}>
-                  {ZONE_SEGMENT_COPY[segment.id]}
-                </span>
-              ) : null}
-            </div>
+            />
           ))}
           {edges.flatMap((edge) => edge.marks.map((mark) => (
             <div
               key={`cut-${mark.key}`}
               data-cut={mark.key}
-              className="absolute inset-y-0 w-px bg-white/40"
+              className="absolute inset-y-0 w-px bg-[var(--border-strong)]"
               style={{ left: `${mark.at}%` }}
             />
           )))}
           {/*
             The live price, drawn thinner and fainter than the close because it
             is the softer fact: the label moves on closes, not on this. Faint is
-            not the same as absent, though — `bg-white/45` is re-pointed to a
+            not the same as absent, though — `bg-[var(--text-secondary)]` is re-pointed to a
             translucent INK for the light appearance, the same mapping the close
             marker needs, because a literal white here is the surface colour and
             the mark disappears into the field it is standing on.
@@ -3001,7 +2739,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
                  `liveMarkPx` is a hand-copy of the `w-1` / `w-1.5` in the class
                  beside it, and a hand-copy is a number that drifts silently. */
               data-mark-px={size.liveMarkPx}
-              className={`absolute ${size.marker.live} -translate-x-1/2 rounded-full bg-white/45`}
+              className={`absolute ${size.marker.live} -translate-x-1/2 rounded-full bg-[var(--text-secondary)]`}
               style={{ left: `${liveAt}%` }}
             />
           ) : null}
@@ -3014,7 +2752,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
           <div
             data-marker="close"
             data-mark-px={size.closeMarkPx}
-            className={`absolute ${size.marker.close} -translate-x-1/2 rounded-full bg-white/90`}
+            className={`absolute ${size.marker.close} -translate-x-1/2 rounded-full bg-[var(--text)]`}
             style={{ left: `${closeAt}%` }}
           />
         </div>
@@ -3031,7 +2769,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
           {edges.flatMap((edge) => edge.marks.map((mark) => (
             <div
               key={`stem-${edge.key}-${mark.key}`}
-              className={`absolute top-0 ${size.row.edgeStem} w-px -translate-x-1/2 bg-white/40`}
+              className={`absolute top-0 ${size.row.edgeStem} w-px -translate-x-1/2 bg-[var(--border-strong)]`}
               style={{ left: `${mark.at}%` }}
             />
           )))}
@@ -3040,7 +2778,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
               key={`leader-${edge.key}-${mark.key}`}
               data-leader={mark.key}
               data-leader-for={edge.key}
-              className={`absolute ${size.row.edgeLeader} h-px bg-white/40`}
+              className={`absolute ${size.row.edgeLeader} h-px bg-[var(--border-strong)]`}
               style={zoneLeaderStyle(mark.at, edge)}
             />
           )))}
@@ -3049,10 +2787,23 @@ function ZoneBar({ zones, livePrice, actionable }: {
               key={edge.key}
               data-label={edge.key}
               data-label-width={edge.width}
-              className={`absolute ${size.row.edgeLabel} whitespace-nowrap ${size.caption.level} text-slate-400`}
+              className={`absolute ${size.row.edgeLabel} whitespace-nowrap ${size.caption.level} text-[var(--text-muted)]`}
               style={zoneLabelStyle(edge)}
             >
               {edge.text}
+            </span>
+          ))}
+        </div>
+        {/* Names sit under the bar, where no price marker can land on them. */}
+        <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1 text-[11px] sm:text-xs" data-track="names" data-zone-row="names">
+          {segments.map((segment) => (
+            <span
+              key={segment.id}
+              data-label={`zone-${segment.id}`}
+              className={`inline-flex items-center gap-1 ${zone === segment.id ? 'font-semibold text-[var(--text)]' : 'text-[var(--text-muted)]'}`}
+            >
+              <span className={`h-2 w-2 rounded-[3px] ${zone === segment.id ? segment.activeTone : segment.tone}`} />
+              {ZONE_SEGMENT_COPY[segment.id]}
             </span>
           ))}
         </div>
@@ -3103,7 +2854,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
           data-testid="signal-live-price"
           data-zone-row="live"
           data-diverges={liveDiverges ? 'true' : 'false'}
-          className={`mt-2 ${size.prose.note} ${liveDiverges ? 'font-semibold text-amber-200' : 'text-slate-400'}`}
+          className={`mt-2 ${size.prose.note} ${liveDiverges ? 'font-semibold text-[var(--caution)]' : 'text-[var(--text-muted)]'}`}
         >
           ราคาตอนนี้ {priceText(livePrice as number)}
           {!hasFrame || liveSide === null
@@ -3145,7 +2896,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
           for is the confirmation rule. See `changeCopy` for the directional
           zones' half of this. */}
       {changeCopy === null ? null : (
-        <p className={`mt-2 ${size.prose.note} text-slate-400`} data-testid="signal-zone-change" data-zone-row="change">
+        <p className={`mt-2 ${size.prose.note} text-[var(--text-muted)]`} data-testid="signal-zone-change" data-zone-row="change">
           {changeCopy}
         </p>
       )}
@@ -3166,7 +2917,7 @@ function ZoneBar({ zones, livePrice, actionable }: {
         own calendar rather than as the ISO string the payload carries, because
         this line is read by a person and not by a machine.
       */}
-      <p className={`mt-2 ${size.prose.note} text-slate-500`} data-zone-row="source">
+      <p className={`mt-2 ${size.prose.note} text-[var(--text-muted)]`} data-zone-row="source">
         ทุกตัวเลขในกล่องนี้วัดจากราคาปิดล่าสุด {priceText(referenceClose)} ({formatThaiDateOnly(zones.referenceDate)}) · นับเฉพาะราคาปิดของวัน ราคาที่แตะระหว่างวันไม่นับ
       </p>
     </div>
@@ -3230,12 +2981,12 @@ function ActionableRows({ zones, actionable, size }: {
     : relativeCopy(Math.abs(target - close), close, target > close ? 'above' : 'below');
 
   return (
-    <dl className={`mt-3 space-y-2 border-t border-current/15 pt-2 ${size.prose.note} text-slate-300`} data-testid="signal-actionable" data-zone-row="actionable">
+    <dl className={`mt-3 space-y-2 border-t border-[var(--hairline)] pt-2 ${size.prose.note} text-[var(--text-secondary)]`} data-testid="signal-actionable" data-zone-row="actionable">
       {invalidation === null ? null : (
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <dt className="text-slate-400">{ends}</dt>
-          <dd className="font-mono text-white">{priceText(invalidation)}</dd>
-          <dd className="text-slate-500">
+          <dt className="text-[var(--text-muted)]">{ends}</dt>
+          <dd className="font-mono text-[var(--text)]">{priceText(invalidation)}</dd>
+          <dd className="text-[var(--text-muted)]">
             {invalidationRelative ? `${invalidationRelative} · ` : ''}
             {/* This row IS the "what would change this?" answer on a directional
                 zone — see `changeCopy`, which fills in only where this row is
@@ -3252,9 +3003,9 @@ function ActionableRows({ zones, actionable, size }: {
               "ระยะที่กรอบเดิมวัดได้", which named the arithmetic and not the idea.
               And said in the direction this card is actually pointing — see
               `targetLabel`. */}
-          <dt className="text-slate-400">{targetLabel}</dt>
-          <dd className="font-mono text-white">{priceText(target)}</dd>
-          <dd className="text-slate-500">
+          <dt className="text-[var(--text-muted)]">{targetLabel}</dt>
+          <dd className="font-mono text-[var(--text)]">{priceText(target)}</dd>
+          <dd className="text-[var(--text-muted)]">
             {targetRelative ? `${targetRelative} · ` : ''}
             {/*
               Said on the row itself, not in a footnote, and in a sentence a
@@ -3298,7 +3049,7 @@ function ReasonList({ title, reasons, empty, context, metrics }: {
 }) {
   return (
     <section>
-      <h3 className="font-semibold text-white">{title}</h3>
+      <h3 className="font-semibold text-[var(--text)]">{title}</h3>
       {reasons.length ? (
         <ul className="mt-2 space-y-2">
           {reasons.map((reason) => {
@@ -3311,13 +3062,13 @@ function ReasonList({ title, reasons, empty, context, metrics }: {
                   {/* Under the row, not beside it: the note qualifies the whole
                       sentence and a reader who stops at the dash has already
                       taken the fact. */}
-                  {note ? <span className="mt-1 block text-xs leading-5 text-slate-500" data-testid="signal-reason-note">{note}</span> : null}
+                  {note ? <span className="mt-1 block text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-reason-note">{note}</span> : null}
                 </span>
               </li>
             );
           })}
         </ul>
-      ) : <p className="mt-2 text-slate-500">{empty}</p>}
+      ) : <p className="mt-2 text-[var(--text-muted)]">{empty}</p>}
     </section>
   );
 }
@@ -3325,8 +3076,8 @@ function ReasonList({ title, reasons, empty, context, metrics }: {
 function TextList({ title, items, empty }: { title: string; items: string[]; empty: string }) {
   return (
     <section>
-      <h3 className="font-semibold text-white">{title}</h3>
-      {items.length ? <ul className="mt-2 space-y-2">{items.map((item) => <li key={item} className="flex gap-2"><span aria-hidden="true">•</span><span>{item}</span></li>)}</ul> : <p className="mt-2 text-slate-500">{empty}</p>}
+      <h3 className="font-semibold text-[var(--text)]">{title}</h3>
+      {items.length ? <ul className="mt-2 space-y-2">{items.map((item) => <li key={item} className="flex gap-2"><span aria-hidden="true">•</span><span>{item}</span></li>)}</ul> : <p className="mt-2 text-[var(--text-muted)]">{empty}</p>}
     </section>
   );
 }
@@ -3344,10 +3095,10 @@ function TextList({ title, items, empty }: { title: string; items: string[]; emp
  */
 function ConfidenceDetail({ label, value, note }: { label: string; value: number; note?: string }) {
   return (
-    <div className="rounded-lg border border-slate-800 p-2">
-      <dt className="text-slate-500">{label}</dt>
-      <dd className="mt-1 font-mono text-white">{value}%</dd>
-      {note ? <dd className="mt-0.5 text-[11px] leading-4 text-slate-500">{note}</dd> : null}
+    <div className="py-1">
+      <dt className="text-[var(--text-muted)]">{label}</dt>
+      <dd className="mt-1 font-mono text-[var(--text)]">{value}%</dd>
+      {note ? <dd className="mt-0.5 text-[11px] leading-4 text-[var(--text-muted)]">{note}</dd> : null}
     </div>
   );
 }
@@ -3374,8 +3125,8 @@ function ZoneDetails({ zones, actionable, atr }: {
 }) {
   return (
     <section data-testid="signal-zone-details">
-      <h3 className="font-semibold text-white">กรอบราคา — ตัวเลขดิบ</h3>
-      <p className="mt-2 text-xs leading-5 text-slate-400">
+      <h3 className="font-semibold text-[var(--text)]">กรอบใหญ่: ตัวเลขดิบ</h3>
+      <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
         ตัวเลขชุดนี้เคยอยู่บนหน้าการ์ด ย้ายมาที่นี่เพราะอ่านยากสำหรับคนเพิ่งเริ่ม ไม่ได้ถูกตัดออกจากผลลัพธ์
       </p>
       {/*
@@ -3395,12 +3146,12 @@ function ZoneDetails({ zones, actionable, atr }: {
         clause is taken from `ZONE_MODE_COPY`, which is the same sentence the
         row two below this one already prints.
       */}
-      <p className="mt-2 text-xs leading-5 text-slate-400" data-testid="signal-frame-vs-levels">
+      <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-frame-vs-levels">
         ขอบกรอบสองเส้นนี้คือเส้นที่ใช้ตัดสินว่าราคาออกจากกรอบหรือยัง — {ZONE_MODE_COPY[zones.mode]}
-        {' · ส่วน “แนวรับ / แนวต้านที่ใกล้ราคาที่สุด” ในหัวข้อ Metrics เลือกจากระยะถึงราคาปัจจุบัน'}
+        {' · ส่วน “แนวรับ / แนวต้านระยะใกล้” ในหัวข้อค่าที่วัดได้ทั้งหมด เลือกจากระยะถึงราคาปัจจุบัน'}
         {' จึงเป็นคนละตัวกัน และตามปกติไม่เท่ากัน'}
       </p>
-      <dl className="mt-2 divide-y divide-slate-800 rounded-xl border border-slate-800 px-3">
+      <dl className="mt-2 divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
         {/* The two numbers the picture is cut with, spelled out where the
             comparison with the metrics list can actually be made. */}
         {/* Entry cut and exit anchor, one above the other, because they are a
@@ -3446,7 +3197,7 @@ function ZoneDetails({ zones, actionable, atr }: {
               the biggest ones at +0.5 / +0.5 / -0.8pp of edge.
             */}
             <Detail
-              label="ระยะเป้าต่อระยะเสี่ยง (R:R)"
+              label="ความเสี่ยงต่อผลตอบแทน (ระยะเป้า ÷ ระยะเสี่ยง)"
               value={actionable.riskReward === null ? '—' : number(actionable.riskReward)}
             />
           </>
@@ -3468,7 +3219,7 @@ function ZoneDetails({ zones, actionable, atr }: {
         because the reader who spots a 1.01 discrepancy between a drawn cut and
         a printed level is exactly the reader who opens this dialog.
       */}
-      <p className="mt-2 text-xs leading-5 text-slate-400" data-testid="signal-hysteresis-note">
+      <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-hysteresis-note">
         เส้นที่ใช้ตัดสินว่าออกจากกรอบ กับเส้นที่ใช้ตัดสินว่ากลับเข้ากรอบ เป็นคนละราคาโดยตั้งใจ กันไม่ให้สถานะสลับไปมาทุกวัน
         ขอบที่วาดบนแถบคือเส้นเข้า ส่วนแถว “ถ้าปิด...” บนการ์ดใช้เส้นออก
       </p>
@@ -3482,7 +3233,7 @@ function ZoneDetails({ zones, actionable, atr }: {
         the two distances they were divided from.
       */}
       {actionable === null || actionable.riskReward === null ? null : (
-        <p className="mt-2 text-xs leading-5 text-slate-400" data-testid="signal-risk-reward-note">
+        <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-risk-reward-note">
           {actionable.riskReward < 1
             ? 'ระยะที่จะรู้ว่ารอบนี้จบ ยาวกว่าระยะไปถึงเป้า'
             : 'ระยะไปถึงเป้า ยาวกว่าระยะที่จะรู้ว่ารอบนี้จบ'}
@@ -3496,7 +3247,7 @@ function ZoneDetails({ zones, actionable, atr }: {
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
-  return <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-2"><dt className="text-slate-500">{label}</dt><dd className="min-w-0 break-words text-right font-mono text-white [overflow-wrap:anywhere]">{value}</dd></div>;
+  return <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-2"><dt className="text-[var(--text-muted)]">{label}</dt><dd className="min-w-0 break-words text-right font-mono text-[var(--text)] [overflow-wrap:anywhere]">{value}</dd></div>;
 }
 
 function number(value: number | null): string {

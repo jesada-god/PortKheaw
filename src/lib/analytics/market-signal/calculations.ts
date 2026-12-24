@@ -1,3 +1,4 @@
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { heldLabel, rawRunLength } from '@/src/lib/analytics/persistence-hold';
 import { calculateSupportResistance, confirmedSwingPivots } from '@/src/lib/analytics/support-resistance/calculations';
 import { atrWilder, calculateTechnicalAnalysis } from '@/src/lib/analytics/technical/calculations';
@@ -457,8 +458,15 @@ const earningsFactorFor = (proximity: MarketSignalEarningsProximity) => proximit
 /** Map [0,1] onto [floor,1]: a bad term hurts a lot without zeroing the product. */
 const withFloor = (value: number, floor: number) => floor + (1 - floor) * clamp(value, 0, 1);
 
-/** Freshness states in which the provider did not actually give us today's data. */
-const DEGRADED_FRESHNESS = new Set(['stale', 'cached', 'unknown', 'unavailable']);
+/**
+ * Freshness states in which the provider did not actually give us today's data.
+ *
+ * `cached` is not one of them. The candle service answers `cached` for every hit
+ * INSIDE its own fresh window, so counting it warned — and cut the confidence
+ * by the degraded factor — for everyone but the first reader of a complete
+ * series. A series that is really short is reported through `dataGap`.
+ */
+const DEGRADED_FRESHNESS = new Set(['stale', 'unknown', 'unavailable']);
 export const isDegradedFreshness = (status: string) => DEGRADED_FRESHNESS.has(status);
 
 /**
@@ -496,7 +504,7 @@ export function calculateGatedConfidence(input: {
    * none, and reporting nothing at all when the provider served a week-old
    * cache. Here it is the share of component weight whose indicators actually
    * computed, discounted when the provider's own freshness says the bars are
-   * stale, cached or of unknown age.
+   * stale or of unknown age.
    */
   const completeness = (availableWeight / 100)
     * (dataDegraded ? MARKET_SIGNAL_GATE.confidence.degradedDataFactor : 1);
@@ -1467,7 +1475,7 @@ export function calculateMarketSignal(
   const band = gateOn ? bandFromScore(score) : null;
   const conflicts = gateOn ? detectComponentConflicts(scoreBreakdown) : [];
   const earningsProximity = gateOn ? earningsProximityFrom(context.earnings?.daysToNextReport) : 'unknown';
-  const dataDegraded = gateOn && isDegradedFreshness(context.freshness.status);
+  const dataDegraded = gateOn && (isDegradedFreshness(context.freshness.status) || Boolean(context.dataGap));
   const gatedBiasValue = gateOn ? gatedBias(score, band as MarketSignalBand, conflicts) : bias;
 
   /*
@@ -1714,7 +1722,11 @@ export function calculateMarketSignal(
   if (weakVolume) warnings.push('Volume confirmation ยังอ่อนหรือไม่มีข้อมูล');
   if (hasConflict) warnings.push('หลักฐานบางหมวดขัดแย้งกัน');
   if (divergence === null) warnings.push('ยังไม่ยืนยัน RSI/MACD divergence จาก historical pivots');
-  if (gateOn && dataDegraded) warnings.push(`ข้อมูลจากผู้ให้บริการอยู่ในสถานะ ${context.freshness.status} จึงลดความมั่นใจลง`);
+  if (gateOn && dataDegraded) {
+    warnings.push(context.dataGap
+      ? `ยังไม่มีราคาปิดของวันที่ ${formatThaiDateOnly(context.dataGap.expectedDate)} จึงลดน้ำหนักหลักฐานลง`
+      : 'อัปเดตราคารอบล่าสุดไม่สำเร็จ จึงลดน้ำหนักหลักฐานลง');
+  }
   if (volumeCapped) warnings.push(`Relative Volume ${round(relativeVolume20 ?? 0, 2)}× ต่ำกว่าค่าเฉลี่ย จึงจำกัดคะแนน Volume`);
 
   /*
@@ -1832,6 +1844,7 @@ export function calculateMarketSignal(
     // the flag off — `JSON.stringify` keeps an explicit `undefined` out too, but
     // deep-equality assertions and the golden gate both see the difference.
     persistence,
+    ...(context.dataGap ? { dataGap: context.dataGap } : {}),
     ...(gate ? { gate } : {}),
     ...(zones ? { zones } : {}),
     ...(actionable ? { actionable } : {}),

@@ -1,5 +1,6 @@
 import 'server-only';
 import { serverEnv } from '@/src/config/env/server';
+import { secFetch } from '@/src/lib/financials/sec-client';
 import type { FinancialPeriod } from './types';
 import { AlphaVantageFundamentalsProvider } from './providers/alpha-vantage';
 import { FinancialModelingPrepFundamentalsProvider } from './providers/financial-modeling-prep';
@@ -76,7 +77,7 @@ export function getFundamentalsProvider(): FundamentalsProvider | null {
   if (!instance || instanceKey !== configurationKey) {
     instanceKey = configurationKey;
     const filingProvider = secUserAgent
-      ? new SecCompanyFactsFundamentalsProvider(secUserAgent)
+      ? new SecCompanyFactsFundamentalsProvider(secUserAgent, secFetch)
       : null;
     const primary = primaryKey
       ? new AlphaVantageFundamentalsProvider(primaryKey)

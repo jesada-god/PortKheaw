@@ -9,8 +9,8 @@ import { StockPlanFigures, useStockPlanSummary } from '@/src/components/stock/St
 /**
  * วางแผนเข้า–ออกหุ้นตัวนี้ — the one road from a stock to a plan about it.
  *
- * It closes the Financials tab, after the analyst targets and the key
- * statistics, and nowhere else. Standing on its own between the price header and
+ * It sits in the Analysis tab, after the analyst targets and the technical
+ * signal, and nowhere else. Standing on its own between the price header and
  * the tab bar it read as another piece of navigation and as the loudest thing on
  * a page that exists to show a stock; here it is the next step from what the
  * reader has just finished reading — other people's expectations of this
@@ -32,8 +32,8 @@ import { StockPlanFigures, useStockPlanSummary } from '@/src/components/stock/St
  * Two gates, and neither is invented here:
  *
  *   * `plannerAcceptsAsset` — the planner's own scope, keyed on the instrument
- *     resolver's `assetType`. An index reaches this tab (Financials is hidden
- *     only for crypto), and offering to plan one would be offering a workspace
+ *     resolver's `assetType`. An index reaches this tab (Analysis is hidden
+ *     only for crypto and commodities), and offering to plan one would be offering a workspace
  *     that refuses it on arrival. Nothing classifies by symbol letters here.
  *   * the entitlement matrix — a locked reader gets the same upgrade prompt every
  *     other locked surface opens, naming the plan the matrix returns, rather than

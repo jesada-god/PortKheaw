@@ -24,7 +24,6 @@ import {
   advancedChartTypesEnabled,
   analystConsensusEnabled,
   extendedIndicatorsEnabled,
-  keyStatisticsEnabled,
   supportResistanceEnabled,
   technicalIndicatorsEnabled,
 } from '@/src/config/features';
@@ -144,7 +143,6 @@ export default async function StockDetailPage({
       advancedChartTypesEnabled={advancedChartTypesEnabled()}
       extendedIndicatorsEnabled={extendedIndicatorsEnabled()}
       supportResistanceEnabled={supportResistanceEnabled()}
-      keyStatisticsEnabled={keyStatisticsEnabled()}
       analystConsensusEnabled={analystConsensusEnabled()}
       marketSignal={signalResult.status === 'fulfilled' ? hideDataSources(signalResult.value) : null}
       marketItem={marketItemResult.status === 'fulfilled' ? hideDataSources(marketItemResult.value) : null}
