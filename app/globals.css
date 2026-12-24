@@ -740,7 +740,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   height: var(--dock-height);
   padding-inline: 8px;
   border-radius: calc(var(--dock-height) / 2);
-  /* Solid: content scrolling underneath must never show through the menu. */
+  /* Solid here; the glass below replaces it only where it can be drawn. */
   background: var(--surface-elevated);
   box-shadow: var(--dock-shadow);
   /* The bar owns every one-finger movement, so a drag that wanders is not taken
@@ -750,6 +750,30 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+/*
+ * Frosted glass. The tint stays at 86% so an unselected icon keeps 3:1 over
+ * whatever scrolls underneath, black or white, in every theme.
+ */
+@supports (backdrop-filter: blur(1px)) {
+  .dock {
+    background: color-mix(in srgb, var(--surface-elevated) 86%, transparent);
+    backdrop-filter: blur(20px) saturate(1.8);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent),
+      inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
+      var(--dock-shadow);
+  }
+}
+
+/* An override rather than a `not` gate around the glass: Safari does not know this
+   query, and a negated unknown query is false. */
+@media (prefers-reduced-transparency: reduce) {
+  .dock {
+    background: var(--surface-elevated);
+    backdrop-filter: none;
+  }
 }
 
 /* One slot wide, so a translateX percentage is a slot number. */
@@ -771,6 +795,7 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
   margin-inline: auto;
   border-radius: 24px;
   background: color-mix(in srgb, var(--accent) 17%, transparent);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 18%, transparent);
 }
 
 .dock__list {

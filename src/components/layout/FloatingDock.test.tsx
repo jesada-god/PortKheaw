@@ -400,7 +400,10 @@ describe('the shell it replaces', () => {
     const styles = read('app/globals.css');
     expect(styles).toContain('--dock-clearance:');
     expect(styles).toContain('--dock-inset: max(12px, env(safe-area-inset-bottom));');
-    // Solid, so content scrolling under it never shows through, and no glow.
+    // Solid by default: the glass is an enhancement, gated on support and on the
+    // reader not having asked for less transparency.
+    expect(styles).toMatch(/@supports \(backdrop-filter: blur\(1px\)\) \{\s*\.dock \{/);
+    expect(styles).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{\s*\.dock \{\s*background: var\(--surface-elevated\);\s*backdrop-filter: none;/);
     const dock = styles.slice(styles.indexOf('.dock {'));
     const body = dock.slice(0, dock.indexOf('}'));
     expect(body).toContain('background: var(--surface-elevated);');
