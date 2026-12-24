@@ -1,13 +1,16 @@
 import 'server-only';
 
 import { unstable_cache } from 'next/cache';
-import { marketEventsResultDirectionEnabled } from '@/src/config/features';
 import { MARKET_EVENTS } from './calendar';
+import { CONSENSUS_ENTRIES, CONSENSUS_FORMAT, findConsensusEntry, type ConsensusEntry } from './consensus';
 import {
   findReleaseRow,
+  formatReleaseValue,
   RELEASE_SERIES,
   toReleaseFigure,
   utcDayOf,
+  type ReleaseFormat,
+  type ReleaseNumbers,
   type ReleaseRow,
 } from './release-figures';
 import { fetchReleaseRows } from './release-figures-provider';
@@ -61,6 +64,40 @@ export function durableMaxAgeSeconds(now: number, events: readonly MarketEvent[]
   return Math.max(1, Math.floor(limit / 1_000));
 }
 
+/**
+ * biquote's number wins over a typed one, and biquote's forecast is never read.
+ *
+ * Consensus is dropped if biquote changes the scale of a series: 165 against
+ * 65,000 would be a confident and wrong verdict.
+ */
+export function releaseNumbers(
+  event: MarketEvent,
+  row: ReleaseRow | null,
+  entry: ConsensusEntry | null,
+): ReleaseNumbers | null {
+  if (!row && !entry) return null;
+  const { unit, digits } = CONSENSUS_FORMAT[event.kind];
+  const typed: ReleaseFormat = unit === 'K'
+    ? { unit: 'none', multiplier: 'thousands', digits }
+    : { unit: 'percent', multiplier: 'none', digits };
+  const sameScale = !row
+    || (row.multiplier === typed.multiplier && (row.unit === 'percent') === (typed.unit === 'percent'));
+  const consensus = sameScale ? entry?.consensus : undefined;
+  const actual = sameScale && (row?.actual ?? null) === null ? entry?.actual : undefined;
+  return {
+    unit: row?.unit ?? typed.unit,
+    multiplier: row?.multiplier ?? typed.multiplier,
+    digits: row?.digits ?? typed.digits,
+    actual: row?.actual ?? actual?.value ?? null,
+    actualSource: actual?.source ?? null,
+    forecast: consensus?.value ?? null,
+    forecastSource: consensus?.source ?? null,
+    previous: row?.previous ?? null,
+    revisedPrevious: row?.revisedPrevious ?? null,
+    hasBiquote: row !== null,
+  };
+}
+
 type FetchRows = (utcDay: string) => Promise<ReleaseRow[]>;
 type ReadDurable = (
   utcDay: string,
@@ -69,18 +106,18 @@ type ReadDurable = (
 ) => Promise<DaySnapshot>;
 
 const readNextDataCache: ReadDurable = (utcDay, maxAgeSeconds, refresh) =>
-  unstable_cache(refresh, ['market-event-release-figures-v2', utcDay], { revalidate: maxAgeSeconds })();
+  unstable_cache(refresh, ['market-event-release-figures-v3', utcDay], { revalidate: maxAgeSeconds })();
 
 export function createReleaseFigureLoader({
   fetchRows = fetchReleaseRows,
   readDurable = readNextDataCache,
   clock = Date.now,
-  resultDirection = marketEventsResultDirectionEnabled,
+  consensus = CONSENSUS_ENTRIES,
 }: {
   fetchRows?: FetchRows;
   readDurable?: ReadDurable;
   clock?: () => number;
-  resultDirection?: () => boolean;
+  consensus?: readonly ConsensusEntry[];
 } = {}) {
   // Keyed by days that exist in the shipped calendar, so all three are bounded by it.
   const held = new Map<string, DaySnapshot>();
@@ -88,15 +125,25 @@ export function createReleaseFigureLoader({
   const inflight = new Map<string, Promise<DaySnapshot | null>>();
   const reported = new Set<string>();
 
-  /** The schedule wins, but one of the two dates is wrong and somebody should look. Said once. */
-  function reportDateMismatches(events: readonly MarketEvent[], rows: readonly ReleaseRow[]) {
+  /** The schedule's date and biquote's number win, but one side is wrong and somebody should look. Said once. */
+  function reportMismatches(events: readonly MarketEvent[], rows: readonly ReleaseRow[]) {
     for (const event of events) {
       const scheduledDay = utcDayOf(event.at);
-      const biquoteDay = findReleaseRow(event, rows)?.utcDay ?? scheduledDay;
-      if (biquoteDay === scheduledDay || reported.has(event.id)) continue;
-      reported.add(event.id);
-      console.warn('[market-events] release date differs from biquote', {
-        eventId: event.id, scheduledDay, biquoteDay,
+      const row = findReleaseRow(event, rows);
+      if (!row) continue;
+      if (row.utcDay !== scheduledDay && !reported.has(`date ${event.id}`)) {
+        reported.add(`date ${event.id}`);
+        console.warn('[market-events] release date differs from biquote', {
+          eventId: event.id, scheduledDay, biquoteDay: row.utcDay,
+        });
+      }
+      const typed = findConsensusEntry(event, consensus)?.actual;
+      if (!typed || row.actual === null || reported.has(`actual ${event.id}`)) continue;
+      const [typedActual, biquoteActual] = [typed.value, row.actual].map((value) => formatReleaseValue(value, row));
+      if (typedActual === biquoteActual) continue;
+      reported.add(`actual ${event.id}`);
+      console.warn('[market-events] typed actual differs from biquote', {
+        eventId: event.id, typedActual, biquoteActual,
       });
     }
   }
@@ -120,7 +167,7 @@ export function createReleaseFigureLoader({
     }
     if (best) {
       held.set(utcDay, best);
-      reportDateMismatches(events, best.rows);
+      reportMismatches(events, best.rows);
     }
     return best;
   }
@@ -151,13 +198,13 @@ export function createReleaseFigureLoader({
     // Neighbouring days overlap, so each release reads only its own day's answer.
     const byDay = new Map(days.map((day, index) => [day, snapshots[index]]));
     const now = new Date(clock());
-    const directionAfterRelease = resultDirection();
     return Object.fromEntries(events.flatMap((event) => {
       const snapshot = byDay.get(utcDayOf(event.at)) ?? null;
       const row = snapshot && findReleaseRow(event, snapshot.rows);
-      const view = toReleaseFigure(event, row, now);
+      const numbers = releaseNumbers(event, row, findConsensusEntry(event, consensus));
+      const view = toReleaseFigure(event, numbers, now);
       if (!view) return [];
-      const outlook = buildReleaseOutlook(event, row, now, snapshot !== null, directionAfterRelease);
+      const outlook = buildReleaseOutlook(event, numbers, now, snapshot !== null);
       return [[event.id, { ...view, outlook }]];
     }));
   };

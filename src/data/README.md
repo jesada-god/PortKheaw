@@ -81,3 +81,13 @@ the week the schema changed underneath it.
 
 After editing, `npx vitest run src/lib/market-overview/events.test.ts` checks the
 shipped file parses, is sorted, and carries a `Z` instant on every row.
+
+---
+
+## `market-event-consensus.json` — what the market expected
+
+Consensus typed in from the news, each value with its link, plus published
+numbers the main feed is missing. Run `npm run consensus:missing` to see what is
+still to be entered. Fields, units and an example are in
+[`docs/market-events-figures.md`](../../docs/market-events-figures.md), and
+`npm test -- consensus` checks the file.

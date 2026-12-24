@@ -8,7 +8,7 @@ import {
   utcDayOf,
   type ForecastCase,
   type ReleaseFigureView,
-  type ReleaseRow,
+  type ReleaseNumbers,
 } from './release-figures';
 import type { MarketEvent, MarketEventKind } from './types';
 
@@ -219,8 +219,8 @@ export interface ReleaseOutlook {
   /** The three possibilities. Empty once the number is out. */
   cases: OutlookCaseView[];
   /**
-   * What the result may mean. Null until there is an actual AND a forecast to
-   * hold it to, and always null while the direction flag is off.
+   * What the result may mean. Null until there is an actual AND a market
+   * consensus to hold it to.
    */
   summary: OutlookSummary | null;
   revisionTh: string | null;
@@ -253,18 +253,14 @@ export function phrasingIndex(event: MarketEvent): number {
 
 export function buildReleaseOutlook(
   event: MarketEvent,
-  row: ReleaseRow | null,
+  row: ReleaseNumbers | null,
   now: string | Date,
   /** False when biquote could not be read, so a missing number proves nothing. */
   sourceAnswered: boolean,
-  /** `marketEventsResultDirectionEnabled`. Off: the numbers and the gap, no direction. */
-  directionAfterRelease = false,
 ): ReleaseOutlook | null {
   const copy = OUTLOOK_COPY[event.kind];
   if (!copy) return null;
-  if (row && row.actual !== null) {
-    return afterRelease(event, row, row.actual, copy, directionAfterRelease);
-  }
+  if (row && row.actual !== null) return afterRelease(event, row, row.actual, copy);
 
   const sinceRelease = new Date(now).valueOf() - Date.parse(event.at);
   if (sinceRelease >= WAIT_MS) {
@@ -292,10 +288,9 @@ const EMPTY: ReleaseOutlook = {
 
 function afterRelease(
   event: MarketEvent,
-  row: ReleaseRow,
+  row: ReleaseNumbers,
   actualValue: number,
   copy: KindCopy,
-  directionAfterRelease: boolean,
 ): ReleaseOutlook {
   const revisionTh = revisionOf(row);
   const result = compareWithForecast(event.kind, row);
@@ -307,11 +302,6 @@ function afterRelease(
   const gap = formatReleaseGap(actualValue, row.forecast, row);
   const exact = result.labelTh === 'ตามคาด';
   const above = displayValue(actualValue, row) > displayValue(row.forecast, row);
-  const resultTh = `${result.labelTh}${exact ? '' : ` ${gap}`}`;
-  if (!directionAfterRelease) {
-    return { ...EMPTY, headingTh: resultTh, introTh: comparisonTh(event, row, actualValue, forecast), revisionTh };
-  }
-
   const phrasing = phrasingIndex(event);
   const { stocks, gold } = copy[result.id];
   const values: Record<string, string> = {
@@ -324,7 +314,7 @@ function afterRelease(
   };
   return {
     ...EMPTY,
-    headingTh: `${resultTh}: ${leansTh({ stocks, gold })}`,
+    headingTh: `${result.labelTh}${exact ? '' : ` ${gap}`}: ${leansTh({ stocks, gold })}`,
     summary: {
       resultTh: result.labelTh,
       stocks,
@@ -346,32 +336,8 @@ function leansTh({ stocks, gold }: Leans): string {
     : `หุ้น${say(stocks)} ทอง${say(gold)}`;
 }
 
-const RESULT_NAME: Record<MarketEventKind, string> = {
-  CPI: 'เงินเฟ้อผู้บริโภค',
-  PPI: 'เงินเฟ้อฝั่งผู้ผลิต',
-  PCE: 'Core PCE ',
-  GDP: 'GDP ',
-  NFP: 'ยอดจ้างงาน',
-  JOBLESS_CLAIMS: 'ยอดขอรับสวัสดิการว่างงาน',
-  FOMC: 'ดอกเบี้ย',
-};
-
-/** The number against its forecast and against last time. Arithmetic, no meaning. */
-function comparisonTh(event: MarketEvent, row: ReleaseRow, actualValue: number, forecast: string): string {
-  const actual = formatReleaseValue(actualValue, row);
-  const against = (otherValue: number, other: string) => {
-    if (actual === other) return 'เท่ากับ';
-    return displayValue(actualValue, row) > displayValue(otherValue, row) ? 'สูงกว่า' : 'ต่ำกว่า';
-  };
-  const said = `${RESULT_NAME[event.kind]}ออกมา ${actual} ${against(row.forecast!, forecast)}คาดการณ์ ${forecast}`;
-  const previousValue = row.revisedPrevious ?? row.previous;
-  if (previousValue === null) return said;
-  const previous = formatReleaseValue(previousValue, row);
-  return `${said} และ${against(previousValue, previous)}ครั้งก่อนที่ ${previous}`;
-}
-
 /** States the change from last time and stops there: no forecast, no direction. */
-function withoutForecastTh(row: ReleaseRow, actualValue: number): string {
+function withoutForecastTh(row: ReleaseNumbers, actualValue: number): string {
   const actual = formatReleaseValue(actualValue, row);
   // A rate can match its forecast and still come with a surprising statement.
   const why = row.forecast === null
@@ -386,14 +352,14 @@ function withoutForecastTh(row: ReleaseRow, actualValue: number): string {
   return `ออกมา ${actual} ${change} แต่${why}`;
 }
 
-function revisionOf(row: ReleaseRow): string | null {
+function revisionOf(row: ReleaseNumbers): string | null {
   if (row.previous === null || row.revisedPrevious === null) return null;
   const from = formatReleaseValue(row.previous, row);
   const to = formatReleaseValue(row.revisedPrevious, row);
   return from === to ? null : `ครั้งก่อนถูกปรับจาก ${from} เป็น ${to}`;
 }
 
-function caseTitles(kind: MarketEventKind, row: ReleaseRow | null): Record<ForecastCase, string> {
+function caseTitles(kind: MarketEventKind, row: ReleaseNumbers | null): Record<ForecastCase, string> {
   if (kind === 'FOMC') {
     return {
       high: 'เข้มงวดกว่าที่ตลาดคิด', near: 'ใกล้เคียงที่ตลาดคิด', low: 'ผ่อนคลายกว่าที่ตลาดคิด',
@@ -417,7 +383,7 @@ function caseTitles(kind: MarketEventKind, row: ReleaseRow | null): Record<Forec
   };
 }
 
-function openingTh(row: ReleaseRow, forecastValue: number, phrasing: number): string | null {
+function openingTh(row: ReleaseNumbers, forecastValue: number, phrasing: number): string | null {
   const previousValue = row.revisedPrevious ?? row.previous;
   if (previousValue === null) return null;
   const forecast = formatReleaseValue(forecastValue, row);

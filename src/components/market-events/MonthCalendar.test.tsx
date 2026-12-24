@@ -734,8 +734,9 @@ describe('the published figures in the day panel', () => {
 
 describe('actual, forecast and previous in the day panel', () => {
   const RELEASE: ReleaseView = {
-    metricLabel: 'CPI YoY', actualLabel: '3.7%', actualPending: false, forecastLabel: '3.5%',
-    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true, outlook: null,
+    metricLabel: 'CPI YoY', actualLabel: '3.7%', actualPending: false, actualSource: null,
+    forecastLabel: '3.5%', forecastSource: 'Reuters',
+    previousLabel: '3.4%', previousRevised: true, comparisonTh: 'สูงกว่าคาด', hasSource: true, hasBiquote: true, outlook: null,
   };
   const slot = (name: string) => at(`[data-testid="market-events-panel-release-cpi-dec${name}"]`);
 
@@ -743,12 +744,21 @@ describe('actual, forecast and previous in the day panel', () => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': RELEASE });
     expect(slot('')?.textContent).toContain('CPI YoY');
     expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาด');
-    expect(slot('-forecast')?.textContent).toBe('คาดการณ์ (biquote)3.5%');
+    expect(slot('-forecast')?.textContent).toBe('ตลาดคาด3.5%Reuters');
     expect(slot('-previous')?.textContent).toBe('ครั้งก่อน3.4%ปรับแล้ว');
     expect(at('[data-testid="market-events-release-credit"]')?.textContent).toBe('ข้อมูลตัวเลขจาก biquote');
     // The day's other release was given no figures and draws no slots.
     expect(at('[data-testid="market-events-panel-release-fomc-dec"]')).toBeNull();
     expect(cell('2026-12-10')?.textContent).not.toContain('3.7');
+  });
+
+  it('names the news an actual came from, and credits biquote only for its own numbers', () => {
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, {
+      'cpi-dec': { ...RELEASE, actualSource: 'dpa', forecastLabel: '—', forecastSource: null, hasBiquote: false },
+    });
+    expect(slot('-actual')?.textContent).toBe('ตัวเลขจริง3.7%สูงกว่าคาดdpa');
+    expect(slot('-forecast')?.textContent).toBe('ตลาดคาด—');
+    expect(at('[data-testid="market-events-release-credit"]')).toBeNull();
   });
 
   it('gives the comparison no good-or-bad colour', () => {
@@ -800,7 +810,7 @@ describe('actual, forecast and previous in the day panel', () => {
     render('2026-12-10T04:00:00.000Z', { figureRows: FIGURES }, EVENTS, { 'cpi-dec': RELEASE });
     expect(bls()).toBeNull();
     render('2026-12-10T04:00:00.000Z', { figureRows: FIGURES }, EVENTS, {
-      'cpi-dec': { ...RELEASE, hasSource: false },
+      'cpi-dec': { ...RELEASE, hasSource: false, hasBiquote: false },
     });
     expect(bls()).not.toBeNull();
     expect(slot('')).toBeNull();

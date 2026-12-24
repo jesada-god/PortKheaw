@@ -8,8 +8,7 @@ import type { MarketEventKind } from './types';
  * see `docs/market-events-figures.md`. Nothing here may say that stocks or gold
  * HAVE moved. The app has not looked at a price.
  *
- * The forecast is biquote's, so it is never called what the market expected. The
- * rule about rates in `release-outlook.ts` applies here too.
+ * The rule about rates in `release-outlook.ts` applies here too.
  *
  * Placeholders: {a} actual, {f} forecast, {d} the gap between them, and {near},
  * a clause placing an actual that is equal to or just off the forecast.

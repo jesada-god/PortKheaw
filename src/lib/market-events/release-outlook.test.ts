@@ -6,7 +6,8 @@ import {
   NEVER_SAY,
 } from '@/src/lib/presentation/banned-copy';
 import { MARKET_EVENTS } from './calendar';
-import { RELEASE_SERIES, toReleaseFigure, utcDayOf, type ReleaseRow } from './release-figures';
+import type { ConsensusEntry } from './consensus';
+import { RELEASE_SERIES, toReleaseFigure, utcDayOf, type ReleaseNumbers, type ReleaseRow } from './release-figures';
 import { createReleaseFigureLoader } from './release-figures-service';
 import {
   buildReleaseOutlook,
@@ -38,7 +39,7 @@ const EVENT: Record<MarketEventKind, MarketEvent> = {
 const AFTER = '2026-12-31T00:00:00.000Z';
 const KINDS = Object.keys(EVENT) as MarketEventKind[];
 
-function rowFor(kind: MarketEventKind, over: Partial<ReleaseRow> = {}): ReleaseRow {
+function rowFor(kind: MarketEventKind, over: Partial<ReleaseNumbers> = {}): ReleaseRow & ReleaseNumbers {
   const thousands = kind === 'NFP' || kind === 'JOBLESS_CLAIMS';
   return {
     eventId: RELEASE_SERIES[kind]!.eventId,
@@ -48,15 +49,16 @@ function rowFor(kind: MarketEventKind, over: Partial<ReleaseRow> = {}): ReleaseR
     multiplier: thousands ? 'thousands' : 'none',
     digits: thousands ? 0 : 1,
     actual: null, forecast: null, previous: null, revisedPrevious: null,
+    actualSource: null, forecastSource: null, hasBiquote: true,
     ...over,
   };
 }
 const shifted = (kind: MarketEventKind, hours: number) =>
   new Date(Date.parse(EVENT[kind].at) + hours * 3_600_000);
-const before = (kind: MarketEventKind, over?: Partial<ReleaseRow>) =>
+const before = (kind: MarketEventKind, over?: Partial<ReleaseNumbers>) =>
   buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, -1), true);
-const after = (kind: MarketEventKind, over?: Partial<ReleaseRow>, hours = 1) =>
-  buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, hours), true, true);
+const after = (kind: MarketEventKind, over?: Partial<ReleaseNumbers>, hours = 1) =>
+  buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, hours), true);
 
 describe('the direction of every kind', () => {
   const NEAR = ['อาจขยับน้อย', 'อาจขยับน้อย'];
@@ -214,13 +216,13 @@ it('says nothing on any banned list, in any state of any release', () => {
   const distinct = new Map(MARKET_EVENTS.map((event) => [`${event.kind} ${phrasingIndex(event)}`, event]));
   expect(distinct.size).toBeGreaterThan(KINDS.length * 2);
   const everyState = [-1, 1, 48].flatMap((hours) => [null, 3].flatMap((forecast) =>
-    [null, 1, 3, 3.1, 90].flatMap((actual) => [null, 2, 4].flatMap((previous) =>
-      [true, false].map((direction) => ({ hours, direction, figures: { forecast, actual, previous } }))))));
+    [null, 1, 3, 3.1, 90].flatMap((actual) => [null, 2, 4].map((previous) =>
+      ({ hours, figures: { forecast, actual, previous } })))));
   for (const event of distinct.values()) {
-    for (const { hours, direction, figures } of everyState) {
+    for (const { hours, figures } of everyState) {
       const row = rowFor(event.kind, figures);
       const now = new Date(Date.parse(event.at) + hours * 3_600_000);
-      const outlook = buildReleaseOutlook(event, row, now, true, direction)!;
+      const outlook = buildReleaseOutlook(event, row, now, true)!;
       said.push(outlook.headingTh, outlook.statusTh ?? '', outlook.introTh ?? '', outlook.revisionTh ?? '',
         outlook.summary?.bodyTh ?? '', outlook.summary?.watchTh ?? '',
         ...outlook.cases.map((item) => item.titleTh),
@@ -236,7 +238,7 @@ it('says nothing on any banned list, in any state of any release', () => {
   said.push(...sameTimeViews(MARKET_EVENTS, releasesOf(['PCE', 'GDP'])).map((view) => view.noteTh ?? ''));
   const text = [...new Set(said)].join('\n');
   for (const phrase of banned) expect(text, `must not say "${phrase}"`).not.toContain(phrase);
-  // The forecast is biquote's own. Calling it the market's would be untrue.
+  // The approved wording says "คาดการณ์"; only the slot's label says "ตลาดคาด".
   expect(text).not.toMatch(/ตลาด(คาด|มอง|รอ|ประเมิน)|มองกันไว้/);
   // The number is Core PCE, so "PCE" alone names something else.
   expect(text).toContain('Core PCE');
@@ -384,7 +386,7 @@ describe('after the release', () => {
     for (const event of MARKET_EVENTS) {
       for (const actual of [100, 150, 180, 184, 187, 230]) {
         const row = rowFor(event.kind, { actual, forecast: 184 });
-        expect(JSON.stringify(buildReleaseOutlook(event, row, AFTER, true, true))).not.toMatch(/[^,:[]\{\w|undefined|NaN/);
+        expect(JSON.stringify(buildReleaseOutlook(event, row, AFTER, true))).not.toMatch(/[^,:[]\{\w|undefined|NaN/);
       }
     }
   });
@@ -419,7 +421,7 @@ describe('after the release', () => {
   });
 
   it('draws no direction without a forecast, and none from a rate alone', () => {
-    const intro = (kind: MarketEventKind, over: Partial<ReleaseRow>) => {
+    const intro = (kind: MarketEventKind, over: Partial<ReleaseNumbers>) => {
       const outlook = after(kind, over)!;
       expect(outlook).toMatchObject({ summary: null, cases: [] });
       expect(JSON.stringify(outlook)).not.toMatch(/หุ้น|ทอง/);
@@ -447,58 +449,37 @@ describe('after the release', () => {
   });
 });
 
-describe('with the direction flag off, which is the default', () => {
-  const off = (kind: MarketEventKind, over: Partial<ReleaseRow>, hours = 1) =>
-    buildReleaseOutlook(EVENT[kind], rowFor(kind, over), shifted(kind, hours), true)!;
-
-  it.each([
-    ['PCE', { actual: 3.4, forecast: 3.2, previous: 3.3 }, 'สูงกว่าคาด 0.2 จุดเปอร์เซ็นต์',
-      'Core PCE ออกมา 3.4% สูงกว่าคาดการณ์ 3.2% และสูงกว่าครั้งก่อนที่ 3.3%'],
-    ['GDP', { actual: 4.3, forecast: 4.3, previous: 4.3 }, 'ตามคาด',
-      'GDP ออกมา 4.3% เท่ากับคาดการณ์ 4.3% และเท่ากับครั้งก่อนที่ 4.3%'],
-    ['JOBLESS_CLAIMS', { actual: 180, forecast: 184, previous: 181, revisedPrevious: 179 }, 'ต่ำกว่าคาดเล็กน้อย 4K',
-      'ยอดขอรับสวัสดิการว่างงานออกมา 180K ต่ำกว่าคาดการณ์ 184K และสูงกว่าครั้งก่อนที่ 179K'],
-    ['PPI', { actual: 0, forecast: 0.4 }, 'ต่ำกว่าคาด 0.4 จุดเปอร์เซ็นต์',
-      'เงินเฟ้อฝั่งผู้ผลิตออกมา 0.0% ต่ำกว่าคาดการณ์ 0.4%'],
-  ] as const)('%s states the comparison and stops', (kind, over, heading, intro) => {
-    const outlook = off(kind, over);
-    expect(outlook).toMatchObject({ headingTh: heading, introTh: intro, summary: null, cases: [] });
-    expect(JSON.stringify(outlook)).not.toMatch(/หุ้น|ทอง|มัก|อาจ|มีโอกาส/);
+describe('without a market consensus', () => {
+  it.each(KINDS)('%s: no number in the three cases before, no direction after', (kind) => {
+    const early = before(kind, { previous: 3 })!;
+    expect(early.cases).toHaveLength(3);
+    expect(JSON.stringify(early.cases)).not.toMatch(/\d/);
+    const late = after(kind, { actual: 3.4, previous: 3.3 })!;
+    expect(late).toMatchObject({ headingTh: 'หลังตัวเลขออก', summary: null, cases: [] });
+    expect(late.introTh).toMatch(/เพิ่มจากครั้งก่อน.*ไม่มีตัวเลขคาดการณ์ให้เทียบ/);
+    expect(JSON.stringify(late)).not.toMatch(/หุ้น|ทอง|มีโอกาส/);
   });
+});
 
-  it('keeps the revision, and the three cases before the number', () => {
-    expect(off('NFP', { actual: -6, forecast: 37, previous: 165, revisedPrevious: 144 }).revisionTh)
-      .toBe('ครั้งก่อนถูกปรับจาก 165K เป็น 144K');
-    expect(off('PCE', { forecast: 3.2 }, -1).cases).toHaveLength(3);
-    expect(off('PCE', { forecast: 3.2 }, 1)).toMatchObject({ statusTh: 'รอตัวเลขอัปเดต' });
-    expect(off('PCE', { forecast: 3.2 }, 1).cases).toHaveLength(3);
+/* The page's own data: these are what a reader sees for 23 December. */
+it('reads 23 December from biquote and the consensus file together', async () => {
+  const served = [
+    rowFor('PCE', { actual: 3.4, previous: 3.3 }),
+    rowFor('GDP', { actual: 4.3, previous: 4.3 }),
+    { ...rowFor('JOBLESS_CLAIMS', { previous: 181 }), utcDay: '2026-12-24', period: '2026-12-19' },
+  ];
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const load = createReleaseFigureLoader({
+    fetchRows: async () => served, readDurable: (_day, _age, refresh) => refresh(), clock: () => Date.parse(AFTER),
   });
-
-  it('draws no combined picture either', () => {
-    const releases = Object.fromEntries((['PCE', 'GDP'] as const).map((kind) => {
-      const over = { actual: 3.4, forecast: 3.2 };
-      return [EVENT[kind].id, { ...toReleaseFigure(EVENT[kind], rowFor(kind, over), AFTER)!, outlook: off(kind, over) }];
-    }));
-    expect(sameTimeViews(MARKET_EVENTS, releases)).toEqual([]);
-  });
-
-  it('is what the page gets unless the flag says otherwise', async () => {
-    const loadWith = async (flag: string | undefined) => {
-      vi.stubEnv('MARKET_EVENTS_RESULT_DIRECTION', flag);
-      const load = createReleaseFigureLoader({
-        fetchRows: async () => [rowFor('PCE', { actual: 3.4, forecast: 3.2 })],
-        readDurable: (_day, _age, refresh) => refresh(),
-        clock: () => Date.parse(AFTER),
-      });
-      const view = (await load([EVENT.PCE.id]))[EVENT.PCE.id];
-      vi.unstubAllEnvs();
-      expect(view.comparisonTh).toBe('สูงกว่าคาด');
-      return view.outlook!.summary;
-    };
-    expect(await loadWith(undefined)).toBeNull();
-    expect(await loadWith('false')).toBeNull();
-    expect(await loadWith('true')).toMatchObject({ stocks: 'มีโอกาสลง', gold: 'มีโอกาสลง' });
-  });
+  const releases = await load([EVENT.PCE.id, EVENT.GDP.id, EVENT.JOBLESS_CLAIMS.id]);
+  warn.mockRestore();
+  expect([EVENT.PCE, EVENT.GDP, EVENT.JOBLESS_CLAIMS].map(({ id }) => releases[id].outlook!.headingTh)).toEqual([
+    'สูงกว่าคาด 0.1 จุดเปอร์เซ็นต์: หุ้นและทองมีโอกาสลง',
+    'ตามคาด: หุ้นและทองอาจขยับน้อย',
+    'ต่ำกว่าคาด 9K: ทองมีโอกาสลง หุ้นยังไปได้สองทาง',
+  ]);
+  expect(sameTimeViews(MARKET_EVENTS, releases)[0].overall).toMatchObject({ stocks: 'ไปได้สองทาง', gold: 'มีโอกาสลง' });
 });
 
 describe('the phrasing', () => {
@@ -516,7 +497,7 @@ describe('the phrasing', () => {
   });
 });
 
-function releasesOf(kinds: MarketEventKind[], over: Partial<ReleaseRow> = { forecast: 3 }) {
+function releasesOf(kinds: MarketEventKind[], over: Partial<ReleaseNumbers> = { forecast: 3 }) {
   return Object.fromEntries(kinds.map((kind) => {
     const view = toReleaseFigure(EVENT[kind], rowFor(kind, over), shifted(kind, -1))!;
     return [EVENT[kind].id, { ...view, outlook: before(kind, over) } satisfies ReleaseView];
@@ -524,7 +505,7 @@ function releasesOf(kinds: MarketEventKind[], over: Partial<ReleaseRow> = { fore
 }
 
 function pair(pce: number | null, gdp: number | null, forecast: number | null = 4.3): Record<string, ReleaseView> {
-  const view = (kind: 'PCE' | 'GDP', over: Partial<ReleaseRow>) => {
+  const view = (kind: 'PCE' | 'GDP', over: Partial<ReleaseNumbers>) => {
     const row = rowFor(kind, over);
     return { ...toReleaseFigure(EVENT[kind], row, AFTER)!, outlook: after(kind, over) };
   };
@@ -585,15 +566,20 @@ describe('releases at the same instant', () => {
   });
 });
 
+const consensusOf = (value: number): ConsensusEntry => ({
+  kind: 'JOBLESS_CLAIMS', releaseDate: '2026-12-23', period: 'week ending Dec 19, 2026',
+  consensus: { value, unit: 'K', source: 'Reuters', url: 'https://example.com/a', publishedOn: '2026-12-23' },
+});
+
 it('turns from the three cases into one summary when the number arrives', async () => {
   const release = Date.parse(EVENT.JOBLESS_CLAIMS.at);
   let now = release - 60_000;
   let actual: number | null = null;
   const load = createReleaseFigureLoader({
-    fetchRows: async () => [rowFor('JOBLESS_CLAIMS', { actual, forecast: 184, previous: 181 })],
+    fetchRows: async () => [rowFor('JOBLESS_CLAIMS', { actual, previous: 181 })],
     readDurable: (_day, _age, refresh) => refresh(),
     clock: () => now,
-    resultDirection: () => true,
+    consensus: [consensusOf(184)],
   });
   const outlook = async () => (await load([EVENT.JOBLESS_CLAIMS.id]))[EVENT.JOBLESS_CLAIMS.id].outlook!;
   expect(await outlook()).toMatchObject({ statusTh: null, summary: null });

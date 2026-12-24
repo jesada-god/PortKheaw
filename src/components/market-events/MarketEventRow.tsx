@@ -161,9 +161,10 @@ export function MarketEventRow({
 }
 
 /**
- * ตัวเลขจริง | คาดการณ์ (biquote) | ครั้งก่อน.
+ * ตัวเลขจริง | ตลาดคาด | ครั้งก่อน.
  *
- * The forecast is named after its source because it is not market consensus.
+ * Consensus is named after the publisher it was read from. So is an actual that
+ * biquote never carried.
  *
  * It takes the full width of the row rather than the title's column: on a 375px
  * phone that column is about 200px, too narrow for three numbers side by side.
@@ -178,7 +179,7 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
       data-testid={testId}
     >
       <p className="text-[11px] leading-4 text-[var(--text-muted)]">{release.metricLabel}</p>
-      <dl className="mt-1 grid grid-cols-[1fr_auto_1fr] gap-3">
+      <dl className="mt-1 grid grid-cols-3 gap-2">
         <div className="min-w-0" data-testid={`${testId}-actual`}>
           <dt className="text-[11px] leading-4 text-[var(--text-secondary)]">ตัวเลขจริง</dt>
           <dd
@@ -193,10 +194,12 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
               {release.comparisonTh}
             </dd>
           )}
+          {release.actualSource && <SourceName name={release.actualSource} />}
         </div>
         <div className="min-w-0" data-testid={`${testId}-forecast`}>
-          <dt className="whitespace-nowrap text-[11px] leading-4 text-[var(--text-muted)]">คาดการณ์ (biquote)</dt>
+          <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ตลาดคาด</dt>
           <dd className="text-sm leading-6 tabular-nums text-[var(--text-secondary)]">{release.forecastLabel}</dd>
+          {release.forecastSource && <SourceName name={release.forecastSource} />}
         </div>
         <div className="min-w-0" data-testid={`${testId}-previous`}>
           <dt className="text-[11px] leading-4 text-[var(--text-muted)]">ครั้งก่อน</dt>
@@ -209,6 +212,10 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
       {release.outlook && <OutlookBlock outlook={release.outlook} testId={`${testId}-outlook`} />}
     </div>
   );
+}
+
+function SourceName({ name }: { name: string }) {
+  return <dd className="break-words text-[11px] leading-4 text-[var(--text-muted)]">{name}</dd>;
 }
 
 /**

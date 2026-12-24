@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "_README": [
+    "แก้ไฟล์นี้ด้วยมือได้เลย วิธีกรอกและตัวอย่างอยู่ใน docs/market-events-figures.md หัวข้อ 'วิธีกรอก consensus'",
+    "ดูว่าต้องกรอกอะไร: npm run consensus:missing",
+    "ทุกค่าต้องเปิดลิงก์ตรวจแล้ว และเป็นคาดการณ์ก่อนประกาศ ห้ามเดา ถ้าไม่แน่ใจให้เว้นไว้"
+  ],
+  "entries": [
+    {
+      "kind": "CPI",
+      "releaseDate": "2026-10-14",
+      "period": "September 2026",
+      "consensus": {
+        "value": 3.6,
+        "unit": "%",
+        "source": "CNBC",
+        "url": "https://www.cnbc.com/2026/10/13/september-consumer-price-index-inflation.html",
+        "publishedOn": "2026-10-13"
+      }
+    },
+    {
+      "kind": "PPI",
+      "releaseDate": "2026-10-15",
+      "period": "September 2026",
+      "consensus": {
+        "value": 0.6,
+        "unit": "%",
+        "source": "TheStreet",
+        "url": "https://pro.thestreet.com/market-commentary/producer-prices-jump-the-most-since-2022-on-record-energy-surge",
+        "publishedOn": "2026-10-15"
+      }
+    },
+    {
+      "kind": "JOBLESS_CLAIMS",
+      "releaseDate": "2026-10-22",
+      "period": "week ending Oct 17, 2026",
+      "consensus": {
+        "value": 200,
+        "unit": "K",
+        "source": "Reuters",
+        "url": "https://www.investing.com/news/economy-news/us-weekly-jobless-claims-near-57year-lows-4966076",
+        "publishedOn": "2026-10-22"
+      }
+    },
+    {
+      "kind": "PCE",
+      "releaseDate": "2026-10-29",
+      "period": "September 2026",
+      "consensus": {
+        "value": 3.1,
+        "unit": "%",
+        "source": "TheStreet",
+        "url": "https://pro.thestreet.com/market-commentary/inflation-remains-elevated-as-real-spending-stalls",
+        "publishedOn": "2026-10-29"
+      }
+    },
+    {
+      "kind": "GDP",
+      "releaseDate": "2026-10-29",
+      "period": "Q3 2026 advance",
+      "consensus": {
+        "value": 3.2,
+        "unit": "%",
+        "source": "investingLive",
+        "url": "https://investinglive.com/news/us-gdp-advance-for-the-3rd-quarter-3-4-vs-3-2-estimate/",
+        "publishedOn": "2026-10-29"
+      }
+    },
+    {
+      "kind": "NFP",
+      "releaseDate": "2026-11-06",
+      "period": "October 2026",
+      "consensus": {
+        "value": 65,
+        "unit": "K",
+        "source": "Reuters",
+        "url": "https://finance.yahoo.com/economy/articles/us-job-growth-expected-pick-050441664.html",
+        "publishedOn": "2026-11-06"
+      }
+    },
+    {
+      "kind": "PPI",
+      "releaseDate": "2026-11-13",
+      "period": "October 2026",
+      "consensus": {
+        "value": 0.4,
+        "unit": "%",
+        "source": "TheStreet",
+        "url": "https://pro.thestreet.com/market-commentary/headline-producer-prices-cool-but-core-hits-highest-annual-rate-since-2022",
+        "publishedOn": "2026-11-13"
+      }
+    },
+    {
+      "kind": "PCE",
+      "releaseDate": "2026-11-25",
+      "period": "October 2026",
+      "consensus": {
+        "value": 3.2,
+        "unit": "%",
+        "source": "investingLive",
+        "url": "https://investinglive.com/news/us-october-pce-core-inflation-m-m-vs-0-3-expected/",
+        "publishedOn": "2026-11-25"
+      }
+    },
+    {
+      "kind": "GDP",
+      "releaseDate": "2026-11-25",
+      "period": "Q3 2026 second",
+      "consensus": {
+        "value": 3.5,
+        "unit": "%",
+        "source": "Reuters",
+        "url": "https://finance.yahoo.com/economy/policy/articles/us-inflation-rises-further-october-134751595.html",
+        "publishedOn": "2026-11-25"
+      }
+    },
+    {
+      "kind": "NFP",
+      "releaseDate": "2026-12-04",
+      "period": "November 2026",
+      "consensus": {
+        "value": 90,
+        "unit": "K",
+        "source": "Reuters",
+        "url": "https://nglobenews.com/en/article/us-november-jobs-report-payrolls-fall-6000-2026-12-04",
+        "publishedOn": "2026-12-04"
+      }
+    },
+    {
+      "kind": "PPI",
+      "releaseDate": "2026-12-15",
+      "period": "November 2026",
+      "consensus": {
+        "value": -0.2,
+        "unit": "%",
+        "source": "investingLive",
+        "url": "https://investinglive.com/news/us-november-ppi-vs-5-9-expected/",
+        "publishedOn": "2026-12-15"
+      }
+    },
+    {
+      "kind": "PCE",
+      "releaseDate": "2026-12-23",
+      "period": "November 2026",
+      "consensus": {
+        "value": 3.3,
+        "unit": "%",
+        "source": "InvestmentNews",
+        "url": "https://www.investmentnews.com/equities/latest-pce-data-show-inflation-still-elevated-as-2026-draws-to-a-close/269592",
+        "publishedOn": "2026-12-23"
+      }
+    },
+    {
+      "kind": "GDP",
+      "releaseDate": "2026-12-23",
+      "period": "Q3 2026 third",
+      "consensus": {
+        "value": 4.3,
+        "unit": "%",
+        "source": "InvestmentNews",
+        "url": "https://www.investmentnews.com/equities/latest-pce-data-show-inflation-still-elevated-as-2026-draws-to-a-close/269592",
+        "publishedOn": "2026-12-23"
+      }
+    },
+    {
+      "kind": "JOBLESS_CLAIMS",
+      "releaseDate": "2026-12-23",
+      "period": "week ending Dec 19, 2026",
+      "consensus": {
+        "value": 190,
+        "unit": "K",
+        "source": "dpa",
+        "url": "https://finance.yahoo.com/economy/articles/us-weekly-jobless-claims-unexpectedly-151835892.html",
+        "publishedOn": "2026-12-23"
+      },
+      "actual": {
+        "value": 181,
+        "unit": "K",
+        "source": "dpa",
+        "url": "https://finance.yahoo.com/economy/articles/us-weekly-jobless-claims-unexpectedly-151835892.html",
+        "publishedOn": "2026-12-23"
+      }
+    }
+  ]
+}
