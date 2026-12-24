@@ -300,6 +300,22 @@ describe('Company Profile database snapshot', () => {
     expect(restored.cachedAt).toBe('2026-07-20T00:00:00.000Z');
   });
 
+  it('names the exchange properly even from a row stored under the provider spelling', async () => {
+    const store = sharedSnapshotStore();
+    const spelled = async (symbol: string) => {
+      const answer = result(symbol, 'alpha-vantage');
+      return { ...answer, data: { ...answer.data, exchange: 'NYSEArca' } };
+    };
+    const primary = provider('alpha-vantage', spelled);
+    const read = () => new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, store.repository)
+      .getCompanyProfile('SPY');
+    await read();
+    expect(store.rows.get('SPY')?.profile.exchange).toBe('NYSEArca');
+    const restored = await read();
+    expect(primary.getCompanyProfile).toHaveBeenCalledTimes(1);
+    expect(restored.data.exchange).toBe('NYSE Arca');
+  });
+
   it('serves a stale row immediately and refreshes it behind the reader', async () => {
     const store = sharedSnapshotStore();
     const primary = provider('alpha-vantage', async (symbol) => result(symbol, 'alpha-vantage'));
