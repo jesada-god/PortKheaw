@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
+import { GLOSSARY } from '@/src/lib/analytics/glossary';
 import { InfoHint } from '@/src/components/ui/InfoHint';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
@@ -193,13 +194,13 @@ export function OptionsLevelsPanel({
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <h3 className="flex items-center gap-1 text-sm font-semibold text-slate-100">
           Options
-          <InfoHint term="optionsSection" />
           <DetailPopover
             triggerLabel="ดูรายละเอียดข้อมูลออปชัน"
             title="รายละเอียดข้อมูลออปชัน"
             testId="options-provenance-trigger"
             align="start"
           >
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-400">{GLOSSARY.optionsSection.what}</p>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]" data-testid="options-provenance-detail">
               <dt className="text-slate-500">สถานะข้อมูล</dt><dd className="text-right text-slate-200">{provenance.dataStatus}</dd>
               <dt className="text-slate-500">ข้อมูล ณ</dt><dd className="text-right text-slate-200">{provenance.asOf ? formatMarketDataAsOf(provenance.asOf) : '—'}</dd>

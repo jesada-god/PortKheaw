@@ -167,7 +167,7 @@ describe('OptionsLevelsPanel success', () => {
     expect(detail.textContent).toContain('IV / Greeksข้อมูลตลาด');
     expect(detail.textContent).not.toMatch(/alpaca|indicative/i);
 
-    for (const term of ['optionsSection', 'callWall', 'putWall', 'maxPain', 'openInterest', 'impliedVolatility', 'delta', 'gamma', 'theta', 'vega']) {
+    for (const term of ['callWall', 'putWall', 'maxPain', 'openInterest', 'impliedVolatility', 'delta', 'gamma', 'theta', 'vega']) {
       expect(host.querySelector(`[data-testid="info-hint-${term}"]`)).toBeTruthy();
     }
     await act(async () => root.unmount());
@@ -187,6 +187,9 @@ describe('OptionsLevelsPanel success', () => {
     expect(provenance.textContent).not.toMatch(/alpaca|แหล่งข้อมูล/i);
     expect(provenance.textContent).toContain('Delayed');
     expect(provenance.textContent).toContain('EOD');
+    // One icon beside the heading: the section's explanation lives in the same panel.
+    expect(host.querySelectorAll('h3 button[aria-haspopup], h3 [data-testid="info-hint-optionsSection"]').length).toBeLessThanOrEqual(1);
+    expect(host.querySelector('h3')?.textContent).toContain('สัญญาออปชันจริงของหุ้นที่ดูอยู่');
     await act(async () => root.unmount());
   });
 

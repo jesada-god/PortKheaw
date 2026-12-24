@@ -3,6 +3,7 @@ export {
   SUPPLY_DEMAND_METHODOLOGY,
   classifySupplyDemandZones,
   detectSupplyDemandZones,
+  isWeakZone,
   strengthLabelFor,
   zoneDistancePct,
   zoneRole,

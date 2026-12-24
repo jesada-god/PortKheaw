@@ -9,7 +9,7 @@
  */
 
 import type { BandSpec, LineSpec } from '@/src/lib/analytics/institutional-sr/overlay-spec';
-import type { SRZone, ZoneRole, ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { isWeakZone, type SRZone, type ZoneRole, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 import { formatPrice } from '@/src/utils/format';
 
 const ROLE_RGB: Record<ZoneRole, string> = {
@@ -22,12 +22,13 @@ const ACTIVE_LABEL_COLOR = '#d97706';
 const HIGHLIGHT_BOOST = 0.12;
 
 /**
- * Every zone is drawn at the same opacity. A walk-forward backtest (50 US
- * stocks, holdout tickers × 2022+, matched random-day null) found the 0–100
- * confluence score does not separate zones that hold from zones that fail, so
- * the chart must not imply that a darker box is a stronger one.
+ * Opacity never follows the 0–100 confluence score: a walk-forward backtest (50
+ * US stocks, holdout tickers × 2022+, matched random-day null) found it does not
+ * separate zones that hold from zones that fail. The one distinction drawn is a
+ * count, not a forecast: a zone that failed most of its own tests is paler.
  */
 export const ZONE_OPACITY = 0.14;
+export const WEAK_ZONE_OPACITY = 0.05;
 
 /** Short one-line label: `ต้าน 1 · 144.85–150.59`. The card carries the rest. */
 export function zoneChartLabel(zone: SRZone, options: { precision: number }): string {
@@ -41,6 +42,8 @@ export interface ZoneOverlayInput {
   highlightedId: string | null;
   precision: number;
   colors: { negative: string; positive: string };
+  /** Whether the reader may see test results at all; without it nothing is paler. */
+  showWeakness: boolean;
 }
 
 export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; labels: LineSpec[] } {
@@ -49,14 +52,16 @@ export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; 
   for (const zone of input.zones) {
     const highlighted = zone.id === input.highlightedId;
     const dimmed = input.highlightedId != null && !highlighted;
-    const opacity = highlighted ? ZONE_OPACITY + HIGHLIGHT_BOOST : dimmed ? ZONE_OPACITY * 0.6 : ZONE_OPACITY;
+    const weak = input.showWeakness && isWeakZone(zone);
+    const base = weak ? WEAK_ZONE_OPACITY : ZONE_OPACITY;
+    const opacity = highlighted ? ZONE_OPACITY + HIGHLIGHT_BOOST : dimmed ? base * 0.6 : base;
     const rgb = ROLE_RGB[zone.role];
     bands.push({
       id: `zone-${zone.id}`,
       low: zone.low,
       high: zone.high,
       fill: `rgba(${rgb}, ${Number(opacity.toFixed(3))})`,
-      border: `rgba(${rgb}, ${highlighted ? 0.95 : 0.7})`,
+      border: `rgba(${rgb}, ${highlighted ? 0.95 : weak ? 0.35 : 0.7})`,
       label: '',
       labelColor: '',
       // Only the edge facing price: the bottom of supply, the top of demand.
@@ -84,13 +89,13 @@ export function buildPlanOverlay(
   if (!plan || plan.status !== 'ready') return [];
   const price = (value: number) => formatPrice(value, { precision: options.precision });
   return [
-    { id: 'plan-entry', price: plan.entry, color: ACTIVE_LABEL_COLOR, label: `Entry ${price(plan.entry)}`, dashed: true, side: 'left' },
-    { id: 'plan-stop', price: plan.stop, color: options.colors.negative, label: `SL ${price(plan.stop)}`, dashed: true, side: 'left' },
+    { id: 'plan-entry', price: plan.entry, color: ACTIVE_LABEL_COLOR, label: `จุดเข้า ${price(plan.entry)}`, dashed: true, side: 'left' },
+    { id: 'plan-stop', price: plan.stop, color: options.colors.negative, label: `ตัดขาดทุน ${price(plan.stop)}`, dashed: true, side: 'left' },
     ...plan.targets.map((target, index): LineSpec => ({
       id: `plan-target-${index + 1}`,
       price: target.price,
       color: options.colors.positive,
-      label: `TP${index + 1} ${price(target.price)} · 1:${target.rr.toFixed(1)}`,
+      label: `เป้า ${index + 1} · ${price(target.price)}`,
       dashed: true,
       side: 'left',
     })),

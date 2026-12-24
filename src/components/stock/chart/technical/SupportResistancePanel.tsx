@@ -2,25 +2,12 @@
 
 import type { MouseEvent, ReactNode } from 'react';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
-import { InfoHint } from '@/src/components/ui/InfoHint';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import type { VisibleRangeVolumeProfile } from '@/src/lib/analytics/institutional-sr/visible-range-profile';
-import type { ConfluenceTag, SRZone, ZoneOrigin, ZoneRole, ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { isWeakZone, type ConfluenceTag, type SRZone, type ZoneOrigin, type ZoneRole, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { GLOSSARY } from '@/src/lib/analytics/glossary';
 import { thaiBarDay } from '@/src/lib/analytics/trading-day';
-import { ZoneTradePlanCard } from './ZoneTradePlanCard';
-
-/**
- * Shown wherever zone context is. The backtest behind it: 50 US stocks, five
- * sectors, walk-forward with no look-ahead, judged on holdout tickers from 2022
- * against a random day matched on side, width, distance and trend.
- *
- * Re-run on 2026-12-24 with the point-in-time touch statistics: 70.9% bounce
- * against 70.8% for the random day over 16,669 unseen touches, and −0.104 R per
- * trade after costs over 7,467 (95% CI −0.132 to −0.076). Nothing to soften.
- */
-export const ZONE_BACKTEST_DISCLAIMER =
-  'ผล backtest หุ้นสหรัฐ 50 ตัว (5 เซ็กเตอร์) แบบไม่รู้อนาคต: ราคาเด้งจากโซนบ่อยพอๆ กับวันสุ่มที่มีระยะและความกว้างเท่ากัน '
-  + 'และการเทรดตามโซนไม่ทำกำไรหลังหักต้นทุน · ใช้โซนเป็นแผนที่ราคา ไม่ใช่สัญญาณซื้อขาย';
+import { ZONE_BACKTEST_FINDING, ZoneTradePlanCard } from './ZoneTradePlanCard';
 
 /**
  * S/R Context for one zone: present only when the reader's plan includes it.
@@ -35,8 +22,9 @@ export interface SupplyDemandZoneContext {
   holdRatePct: number | null;
   lastTestedDate: string | null;
   confluences: ConfluenceTag[];
-  isFresh: boolean;
   mergedCount: number;
+  /** Failed most of its finished tests; drawn paler here and on the chart. */
+  isWeak: boolean;
 }
 
 export interface SupplyDemandRow {
@@ -74,8 +62,8 @@ export function toSupplyDemandRow(zone: SRZone, contextEntitled: boolean): Suppl
       holdRatePct: zone.holdRatePct,
       lastTestedDate: zone.lastTestedDate,
       confluences: zone.confluences,
-      isFresh: zone.isFresh,
       mergedCount: zone.mergedCount,
+      isWeak: isWeakZone(zone),
     } : null,
   };
 }
@@ -84,6 +72,8 @@ export interface SupportResistancePanelProps {
   /** Ordered top → bottom by price: supply (highest first), active, demand. */
   rows: readonly SupplyDemandRow[];
   acceptedPrice: number | null;
+  /** ATR(14) of the bars on the chart, in price. */
+  atr: number | null;
   /** Provenance of the accepted price, shown so the panel never implies real-time. */
   priceLabel: string | null;
   basisLabel: string;
@@ -132,32 +122,37 @@ function holdText(context: SupplyDemandZoneContext): string {
 export function zoneName(row: Pick<SupplyDemandRow, 'role' | 'rank'>): string {
   if (row.role === 'supply') return `โซนต้านที่ ${row.rank}`;
   if (row.role === 'demand') return `โซนรับที่ ${row.rank}`;
-  return 'ราคาอยู่ในโซน';
+  return 'ราคาอยู่ในโซนนี้';
 }
 
-function zoneKind(row: SupplyDemandRow): string {
-  if (row.role === 'active') return row.origin === 'demand' ? '(เดิมเป็นโซนรับ)' : '(เดิมเป็นโซนต้าน)';
-  if (row.isFlipped) return '(Flip Zone)';
-  return row.role === 'supply' ? '(Supply Zone)' : '(Demand Zone)';
+/** The side a flipped zone was born on. One plain phrase, said once per card. */
+function formerRole(row: SupplyDemandRow): string | null {
+  if (!row.isFlipped) return null;
+  return row.origin === 'demand' ? 'เคยเป็นแนวรับ' : 'เคยเป็นแนวต้าน';
 }
 
 /**
- * The banner above the list. Price inside a zone wins; otherwise the zone whose
- * facing edge is nearest. It names the zone by its *current* role, so it can
- * never call something above the price a support.
+ * The line above the list: only when price is inside a zone, or within one
+ * ATR(14) of the nearest edge. Further away "nearest" says nothing useful.
  */
-export function zoneAlertText(rows: readonly SupplyDemandRow[], currency: string): string | null {
+export function zoneAlertText(
+  rows: readonly SupplyDemandRow[],
+  currency: string,
+  price: number | null,
+  atr: number | null,
+): string | null {
   const active = rows.find((row) => row.role === 'active');
   if (active) {
-    return `ราคากำลังทดสอบ${active.origin === 'demand' ? 'โซนรับ' : 'โซนต้าน'} (${range(active, currency)})`;
+    return `ราคาอยู่ใน${active.origin === 'demand' ? 'โซนรับ' : 'โซนต้าน'} ${range(active, currency)}`;
   }
+  if (price == null || atr == null) return null;
+  const distance = (row: SupplyDemandRow) => (row.role === 'supply' ? row.low - price : price - row.high);
   const nearest = rows.reduce<SupplyDemandRow | null>(
-    (best, row) => (!best || Math.abs(row.distancePct) < Math.abs(best.distancePct) ? row : best),
+    (best, row) => (!best || distance(row) < distance(best) ? row : best),
     null,
   );
-  if (!nearest) return null;
-  const lead = Math.abs(nearest.distancePct) <= 2 ? `ราคาใกล้เข้า${zoneName(nearest)}` : `${zoneName(nearest)} ใกล้ที่สุด`;
-  return `${lead} (${range(nearest, currency)}) · ห่าง ${signedPercent(nearest.distancePct)}`;
+  if (!nearest || distance(nearest) > atr) return null;
+  return `ใกล้${zoneName(nearest)} ${range(nearest, currency)} · ห่าง ${signedPercent(nearest.distancePct)}`;
 }
 
 /** Hold/break vocabulary for the zone's *current* role. */
@@ -170,8 +165,7 @@ export function zoneStatisticsText(row: SupplyDemandRow): string {
   const context = row.context;
   if (!context) return '';
   const last = thaiDate(context.lastTestedDate);
-  const prefix = row.isFlipped ? (row.origin === 'demand' ? 'เคยเป็นแนวรับ · ' : 'เคยเป็นแนวต้าน · ') : '';
-  if (context.touches === 0) return `${prefix}ยังไม่ถูกทดสอบหลังเกิดโซน`;
+  if (context.touches === 0) return 'ยังไม่ถูกทดสอบหลังเกิดโซน';
   const { hold, failure } = verbs(row);
   const finished = context.touches - context.pendingCount;
   const parts = finished === 0 ? [] : [
@@ -179,7 +173,7 @@ export function zoneStatisticsText(row: SupplyDemandRow): string {
     `${hold} ${holdText(context)}`,
     `${failure} ${context.brokenCount}`,
   ];
-  return prefix + [
+  return [
     ...parts,
     ...(context.pendingCount > 0 ? ['กำลังทดสอบอยู่'] : []),
     ...(last ? [`ล่าสุด ${last}`] : []),
@@ -189,10 +183,10 @@ export function zoneStatisticsText(row: SupplyDemandRow): string {
 export function zoneTagLabels(row: SupplyDemandRow): string[] {
   const context = row.context;
   if (!context) return [];
-  const labels: Record<ConfluenceTag, string> = {
+  // FLIP has no tag: the card's title line already says what the zone used to be.
+  const labels: Partial<Record<ConfluenceTag, string>> = {
     OB: 'Order Block',
     FVG: 'FVG',
-    FLIP: row.origin === 'demand' ? 'Broken Support' : 'Broken Resistance',
     VPVR_HVN: 'VPVR HVN',
     POC: 'VPVR POC',
     CALL_WALL: 'ใกล้ Call Wall',
@@ -200,16 +194,15 @@ export function zoneTagLabels(row: SupplyDemandRow): string[] {
     MAX_PAIN: 'ใกล้ Max Pain',
   };
   return [
-    ...(context.isFresh ? ['Fresh'] : []),
-    ...context.confluences.map((tag) => labels[tag]),
+    ...context.confluences.flatMap((tag) => labels[tag] ?? []),
     ...(context.mergedCount > 1 ? [`ยุบรวม ${context.mergedCount} โซน`] : []),
   ];
 }
 
-const ROLE_TONE: Record<ZoneRole, { text: string; border: string; selected: string }> = {
-  supply: { text: 'text-rose-300', border: 'border-l-rose-400/70', selected: 'ring-rose-400/60' },
-  demand: { text: 'text-emerald-300', border: 'border-l-emerald-400/70', selected: 'ring-emerald-400/60' },
-  active: { text: 'text-amber-300', border: 'border-l-amber-400/80', selected: 'ring-amber-400/60' },
+const ROLE_TEXT: Record<ZoneRole, string> = {
+  supply: 'text-rose-300',
+  demand: 'text-emerald-300',
+  active: 'text-amber-300',
 };
 
 /** Keeps a click on a nested control (popover, upgrade button) from toggling the row. */
@@ -226,6 +219,7 @@ function Isolated({ children }: { children: ReactNode }) {
 export function SupportResistancePanel({
   rows,
   acceptedPrice,
+  atr,
   basisLabel,
   unavailableReason,
   methodology,
@@ -239,7 +233,7 @@ export function SupportResistancePanel({
 }: SupportResistancePanelProps) {
   const above = rows.filter((row) => row.role === 'supply' || row.role === 'active');
   const below = rows.filter((row) => row.role === 'demand');
-  const alert = zoneAlertText(rows, currency);
+  const alert = zoneAlertText(rows, currency, acceptedPrice, atr);
 
   return (
     <section
@@ -248,13 +242,12 @@ export function SupportResistancePanel({
       data-testid="support-resistance-panel"
     >
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="flex items-center gap-1 text-sm font-bold text-white">
-          🎯 โซนรับ–ต้าน (Supply / Demand)
-          <InfoHint term="support" align="start" />
-        </h3>
+        <h3 className="text-sm font-bold text-white">โซนรับ–ต้าน</h3>
         <span className="flex items-center gap-1 text-[11px] text-slate-500">
           อ้างอิง {basisLabel}
-          <DetailPopover triggerLabel="ดูที่มาของโซนรับ–ต้าน" title="ที่มาของโซนรับ–ต้าน" testId="sr-provenance-trigger">
+          <DetailPopover triggerLabel="ดูที่มาของโซนรับ–ต้าน" title="โซนรับ–ต้านคืออะไร" testId="sr-provenance-trigger">
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-400"><b className="text-slate-300">แนวรับ</b> {GLOSSARY.support.what}</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-slate-400"><b className="text-slate-300">แนวต้าน</b> {GLOSSARY.resistance.what}</p>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[11px]">
               <dt className="text-slate-500">อ้างอิงแท่ง</dt><dd className="text-right font-mono text-slate-200">{basisLabel}</dd>
             </dl>
@@ -275,13 +268,13 @@ export function SupportResistancePanel({
         <p
           role="status"
           data-testid="sr-nearest"
-          className="mb-1.5 rounded-md border border-amber-400/20 bg-amber-400/[.07] px-2 py-1 text-[11px] text-amber-200"
+          className="mb-2 text-xs text-slate-200"
         >
-          🔔 {alert}
+          {alert}
         </p>
       )}
 
-      <ol className="space-y-1">
+      <ol className="space-y-1.5">
         {above.map((row) => (
           <ZoneRow key={row.id} row={row} currency={currency} basisLabel={basisLabel} contextEntitled={contextEntitled} selected={row.id === highlightedId} onSelect={onSelectZone} />
         ))}
@@ -303,17 +296,19 @@ export function SupportResistancePanel({
         <ZoneTradePlanCard plan={plan} currency={currency} onChart={planOnChart} onToggleChart={onTogglePlanOnChart} />
       )}
 
-      {rows.length > 0 && (
-        <p
-          className="mt-1.5 rounded-md border border-slate-700/60 bg-slate-900/40 px-2 py-1 text-[10px] leading-relaxed text-slate-400"
-          data-testid="sr-backtest-disclaimer"
-        >
-          ⚠️ {ZONE_BACKTEST_DISCLAIMER}
+      {/* The plan carries the full caveat under its own heading. Without a plan
+          there is no stop or fee to warn about, but the finding still stands. */}
+      {rows.length > 0 && !(contextEntitled && plan) && (
+        <p className="mt-2 text-[11px] leading-relaxed text-slate-400" data-testid="sr-backtest-disclaimer">
+          {ZONE_BACKTEST_FINDING}
         </p>
       )}
-      <p className="mt-1.5 text-[10px] leading-relaxed text-slate-600">
-        แตะการ์ดเพื่อเน้นโซนบนกราฟ · ตัวเลขทั้งหมดวัดจากแท่งเทียนจริงในช่วงที่แสดงอยู่ ไม่ใช่การทำนายราคา และไม่มีการประเมินเวลาที่ราคาจะไปถึงโซน
-      </p>
+      {rows.length > 0 && (
+        <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+          แตะการ์ดเพื่อเน้นโซนบนกราฟ
+          {rows.some((row) => row.context?.isWeak) && ' · โซนสีจางคือโซนที่รับหรือต้านอยู่ไม่ถึงครึ่งของครั้งที่ชน'}
+        </p>
+      )}
     </section>
   );
 }
@@ -326,15 +321,18 @@ function ZoneRow({ row, currency, basisLabel, contextEntitled, selected, onSelec
   selected: boolean;
   onSelect?(id: string | null): void;
 }) {
-  const tone = ROLE_TONE[row.role];
   const testId = `sr-zone-${row.role}-${row.rank}`;
   const context = row.context;
   const tags = zoneTagLabels(row);
+  const former = formerRole(row);
+  const weak = context?.isWeak ?? false;
   return (
     <li
-      className={`relative cursor-pointer rounded-md border-l-2 bg-slate-950/35 px-2 py-1.5 ${tone.border} ${selected ? `ring-1 ${tone.selected}` : ''}`}
+      // Paler by surface and accent colour only: the text keeps its contrast.
+      className={`relative cursor-pointer rounded-md px-2.5 py-2 ${weak ? 'bg-slate-950/10' : 'bg-slate-950/50'} ${selected ? 'ring-1 ring-slate-400/70' : ''}`}
       data-testid={testId}
       data-selected={selected ? 'true' : 'false'}
+      data-weak={weak ? 'true' : 'false'}
       onClick={() => onSelect?.(selected ? null : row.id)}
     >
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_1.25rem] items-center gap-x-2">
@@ -342,14 +340,15 @@ function ZoneRow({ row, currency, basisLabel, contextEntitled, selected, onSelec
           type="button"
           aria-pressed={selected}
           aria-label={`เน้น${zoneName(row)}บนกราฟ`}
-          className={`min-w-0 text-xs leading-tight text-left ${tone.text}`}
+          className={`min-w-0 text-xs leading-tight text-left ${weak ? 'text-slate-300' : ROLE_TEXT[row.role]}`}
         >
-          <b>{zoneName(row)}</b> <span className="text-[10px] font-normal text-slate-400">{zoneKind(row)}</span>
+          <b className={weak ? 'font-medium' : ''}>{zoneName(row)}</b>
+          {former && <span className="block text-[11px] font-normal text-slate-400">{former}</span>}
         </button>
         <span className="whitespace-nowrap font-mono text-xs tabular-nums text-slate-100 sm:text-sm" data-testid={`${testId}-range`}>
           {range(row, currency)}
         </span>
-        <span className={`whitespace-nowrap text-right font-mono text-[11px] tabular-nums ${row.distancePct > 0 ? 'text-rose-300' : row.distancePct < 0 ? 'text-emerald-300' : 'text-amber-300'}`}>
+        <span className="whitespace-nowrap text-right font-mono text-[11px] tabular-nums text-slate-300">
           {row.role === 'active' ? 'ในโซน' : signedPercent(row.distancePct)}
         </span>
         {context ? (
@@ -388,7 +387,7 @@ function ZoneDetails({ row, currency, basisLabel }: { row: SupplyDemandRow; curr
     <DetailPopover
       triggerLabel={`ดูรายละเอียด ${name}`}
       dialogLabel={`รายละเอียด ${name}`}
-      title={<span className={ROLE_TONE[row.role].text}>{name} <span className="font-mono tabular-nums">{range(row, currency)}</span></span>}
+      title={<span className={ROLE_TEXT[row.role]}>{name} <span className="font-mono tabular-nums">{range(row, currency)}</span></span>}
     >
       <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-xs">
         <dt className="text-slate-500">ชนทั้งหมด</dt><dd className="text-right font-mono tabular-nums text-slate-200">{context.touches}</dd>
@@ -399,7 +398,7 @@ function ZoneDetails({ row, currency, basisLabel }: { row: SupplyDemandRow; curr
           <><dt className="text-slate-500">อัตรา{hold}</dt><dd className="text-right font-mono tabular-nums text-slate-200">{Math.round(context.holdRatePct)}%</dd></>
         )}
         <dt className="text-slate-500">อยู่ในโซนล่าสุด</dt><dd className="text-right text-slate-200">{thaiDate(context.lastTestedDate) ?? '—'}</dd>
-        <dt className="text-slate-500">Timeframe</dt><dd className="text-right font-mono text-slate-200">{basisLabel}</dd>
+        <dt className="text-slate-500">แท่งที่ใช้</dt><dd className="text-right font-mono text-slate-200">{basisLabel}</dd>
       </dl>
       <div className="mt-2 space-y-1 border-t border-slate-800 pt-2 text-[11px] leading-relaxed text-slate-400">
         <p><b className="text-slate-300">ชน</b> = ราคากลับเข้ามาในโซนหลังจากออกไปแล้ว</p>

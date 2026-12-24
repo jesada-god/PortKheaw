@@ -3,6 +3,20 @@
 import { useId, useState } from 'react';
 import { sizeZonePosition, type PositionSize, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 
+/**
+ * What the backtest behind the zones found: 50 US stocks, five sectors,
+ * walk-forward with no look-ahead, judged on holdout tickers from 2022 against a
+ * random day matched on side, width, distance and trend.
+ *
+ * Re-run on 2026-12-24 with the point-in-time touch statistics: 70.9% bounce
+ * against 70.8% for the random day over 16,669 unseen touches, and −0.104 R per
+ * trade after costs over 7,467 (95% CI −0.132 to −0.076). Nothing to soften.
+ */
+export const ZONE_BACKTEST_FINDING =
+  'ผลทดสอบย้อนหลังหุ้นสหรัฐ 50 ตัว: เข้าที่โซนได้ผลไม่ต่างจากสุ่มจังหวะ และไม่กำไรหลังหักต้นทุน จึงไม่ใช่สัญญาณซื้อขาย';
+export const ZONE_PLAN_LIMITS =
+  'ราคาอาจกระโดดข้าม stop ทำให้ขาดทุนเกินที่คำนวณ และตัวเลขด้านล่างยังไม่รวมค่าธรรมเนียม';
+
 const RISK_CHOICES = [0.5, 1, 2] as const;
 
 function money(value: number, currency: string): string {
@@ -41,9 +55,11 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
 
   if (plan.status !== 'ready') {
     return (
-      <div className="mt-2 rounded-md border border-slate-700/60 bg-slate-900/40 px-2.5 py-2 text-[11px] text-slate-400" data-testid="sr-plan-unavailable">
-        <b className="text-slate-300">แผนเทรดจากโซน:</b> {plan.reason}
-      </div>
+      <section aria-label="แผนเทรดจากโซน" className="mt-4 border-t border-slate-800 pt-3" data-testid="sr-plan-unavailable">
+        <h4 className="text-sm font-bold text-white">แผนเทรดจากโซน</h4>
+        <p className="mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="sr-backtest-disclaimer">{ZONE_BACKTEST_FINDING}</p>
+        <p className="mt-2 text-xs text-slate-300">{plan.reason}</p>
+      </section>
     );
   }
 
@@ -53,11 +69,11 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
   return (
     <section
       aria-label="แผนเทรดจากโซน"
-      className="mt-2 rounded-md border border-slate-700/60 bg-slate-950/40 p-2.5"
+      className="mt-4 border-t border-slate-800 pt-3"
       data-testid="sr-plan"
     >
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-xs font-bold text-white">📋 แผนเทรดจากโซน (ฝั่งซื้อ)</h4>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-sm font-bold text-white">แผนเทรดจากโซน (ฝั่งซื้อ)</h4>
         <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
           <input
             type="checkbox"
@@ -70,13 +86,17 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
         </label>
       </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-amber-300">จุดเข้า</dt>
+      <p className="mb-3 mt-1 text-[11px] leading-relaxed text-slate-400" data-testid="sr-backtest-disclaimer">
+        {ZONE_BACKTEST_FINDING} · {ZONE_PLAN_LIMITS}
+      </p>
+
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-xs">
+        <dt className="text-slate-400">จุดเข้า</dt>
         <dd className="text-right font-mono tabular-nums text-slate-100" data-testid="sr-plan-entry">
           {plan.entryMode === 'in-zone' ? 'ราคาอยู่ในโซนรับแล้ว · ' : 'ตั้งซื้อที่ขอบบนโซนรับ · '}
           {money(plan.entry, currency)}
         </dd>
-        <dt className="text-rose-300">ตัดขาดทุน</dt>
+        <dt className="text-slate-400">ตัดขาดทุน</dt>
         <dd className="text-right font-mono tabular-nums text-slate-100" data-testid="sr-plan-stop">
           {money(plan.stop, currency)} <span className="text-slate-500">({signed(-plan.riskPct)})</span>
         </dd>
@@ -86,15 +106,14 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
       </dl>
 
       <p
-        className={`mt-1.5 rounded px-2 py-1 text-[11px] ${plan.meetsMinRr ? 'border border-emerald-400/30 bg-emerald-400/10 text-emerald-200' : 'border border-amber-400/30 bg-amber-400/10 text-amber-200'}`}
+        className="mt-3 rounded-md border border-slate-700 bg-slate-900/40 px-2.5 py-1.5 text-xs leading-relaxed text-slate-200"
         data-testid="sr-plan-rr"
       >
-        {plan.meetsMinRr
-          ? `RR ถึงเป้าแรก 1:${plan.rr.toFixed(1)} ผ่านเกณฑ์ขั้นต่ำ 1:${plan.minRr}`
-          : `RR ถึงเป้าแรกแค่ 1:${plan.rr.toFixed(1)} ต่ำกว่า 1:${plan.minRr} — กำไรไม่คุ้มความเสี่ยง ควรรอหรือข้ามไม้นี้`}
+        ราคาต้องขึ้น {signed(first.movePct)} จากจุดเข้าจึงถึงเป้าแรก · RR 1:{plan.rr.toFixed(1)}{' '}
+        {plan.meetsMinRr ? `ผ่านเกณฑ์ขั้นต่ำ 1:${plan.minRr}` : `ต่ำกว่าเกณฑ์ 1:${plan.minRr} กำไรไม่คุ้มความเสี่ยง`}
       </p>
 
-      <div className="mt-2 border-t border-slate-800 pt-2" data-testid="sr-plan-size">
+      <div className="mt-3" data-testid="sr-plan-size">
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
           <label htmlFor={capitalId}>ทุน</label>
           <input
@@ -135,14 +154,9 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
         )}
       </div>
 
-      <p className="mt-2 border-t border-slate-800 pt-2 text-[11px] leading-relaxed text-slate-300" data-testid="sr-plan-holder">
+      <p className="mt-3 text-[11px] leading-relaxed text-slate-300" data-testid="sr-plan-holder">
         <b className="text-slate-200">ถ้าถืออยู่แล้ว:</b> ทยอยขายทำกำไรที่ {money(plan.holder.takeProfit, currency)} ({signed(plan.holder.takeProfitPct)})
         {' · '}ตัดขาดทุนถ้าปิดต่ำกว่า {money(plan.holder.cutBelow, currency)} ({signed(plan.holder.cutPct)})
-      </p>
-
-      <p className="mt-1.5 text-[10px] leading-relaxed text-slate-500">
-        แผนนี้ช่วยคุมความเสี่ยงและไม่เข้าไม้ที่ไม่คุ้ม แต่ไม่ได้เพิ่มโอกาสชนะ — backtest พบว่าเข้าที่โซนรับแล้วขายที่โซนต้านได้ผลไม่ต่างจากการสุ่มจังหวะ
-        · ยังไม่รวมค่าธรรมเนียม · ราคาเปิดกระโดดข้าม stop อาจทำให้ขาดทุนมากกว่าที่คำนวณ
       </p>
     </section>
   );
@@ -151,7 +165,7 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
 function FragmentRow({ index, price, move, rr }: { index: number; price: string; move: string; rr: number }) {
   return (
     <>
-      <dt className="text-emerald-300">เป้าขาย {index + 1}</dt>
+      <dt className="text-slate-400">เป้าขาย {index + 1}</dt>
       <dd className="text-right font-mono tabular-nums text-slate-100" data-testid={`sr-plan-target-${index + 1}`}>
         {price} <span className="text-slate-500">({move} · 1:{rr.toFixed(1)})</span>
       </dd>

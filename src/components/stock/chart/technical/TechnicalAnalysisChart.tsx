@@ -290,8 +290,8 @@ export function TechnicalAnalysisChart({
   // needs literal values, and the light tokens are much darker than the dark ones.
   const themeColors = useChartThemeColors();
   const zoneOverlay = useMemo(() => (preferences.supportResistance
-    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, colors: themeColors })
-    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, themeColors]);
+    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, colors: themeColors, showWeakness: contextEntitled })
+    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, themeColors, contextEntitled]);
 
   const planLines = useMemo(
     () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, colors: themeColors }) : []),
@@ -479,6 +479,7 @@ export function TechnicalAnalysisChart({
 
       <SupportResistancePanel
         rows={srRows}
+        atr={zoneResult.status === 'available' ? zoneResult.atr : null}
         acceptedPrice={acceptedPrice}
         priceLabel={priceProvenance ?? null}
         basisLabel={zoneBasisLabel(interval)}

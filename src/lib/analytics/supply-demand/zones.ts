@@ -451,6 +451,12 @@ function scoreZone(zone: DetectedZone, atr: number, confluence: ZoneConfluenceIn
   return { score: Math.round(Math.min(100, Math.max(0, total))), parts, tags };
 }
 
+/** Held fewer than half of its finished tests. An untested zone is not weak, only unknown. */
+export function isWeakZone(zone: { touches: number; pendingCount: number; heldCount: number }): boolean {
+  const finished = zone.touches - zone.pendingCount;
+  return finished > 0 && zone.heldCount * 2 < finished;
+}
+
 export function classifySupplyDemandZones(
   detection: SupplyDemandDetection,
   currentPrice: number | null | undefined,

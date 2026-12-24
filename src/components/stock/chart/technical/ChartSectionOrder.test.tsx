@@ -243,7 +243,7 @@ describe('Stock Detail → Chart section order', () => {
     await act(async () => { await Promise.resolve(); });
 
     const sr = host.querySelector('[data-testid="support-resistance-panel"]')!;
-    expect(sr.textContent).toContain('โซนรับ–ต้าน (Supply / Demand)');
+    expect(sr.textContent).toContain('โซนรับ–ต้าน');
     // The classic-pivot endpoint is not consulted by the chart.
     expect(calls.levels).toBe(0);
     const supply = [...sr.querySelectorAll('li[data-testid^="sr-zone-supply-"]')];
