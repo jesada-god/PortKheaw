@@ -111,16 +111,16 @@ function props(overrides: Partial<React.ComponentProps<typeof TechnicalAnalysisC
     prices,
     datasetKey: 'AAPL:1D:1y',
     currentPrice: 206.87,
-    priceProvenance: 'yahoo · delayed',
     priceAdjustment: resolvePriceAdjustment({ interval: '1D', requested: true, providerAdjusted: true, source: 'yahoo' }),
     currency: '$',
-    preferences: { ...DEFAULT_CHART_PREFERENCES, options: true },
+    preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab: 'options' as const },
     onSelectInterval: () => undefined,
     onSelectRange: () => undefined,
     onToggleFavoriteInterval: () => undefined,
     onToggleFavoriteRange: () => undefined,
     onChartType: () => undefined,
     onToggle: () => undefined,
+    onTabChange: () => undefined,
     ...overrides,
   };
 }
@@ -158,23 +158,32 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('Stock Detail → Chart section order', () => {
-  it('renders toolbar → chart → Options → โซนรับ–ต้าน in one DOM order for every viewport', async () => {
+  it('renders toolbar → bar values → chart → panel in one DOM order for every viewport', async () => {
     const { host, root } = mount();
     await act(async () => root.render(<TechnicalAnalysisChart {...props()} />));
     await act(async () => { await Promise.resolve(); });
 
-    expect(order(host, ['chart-toolbar', 'technical-chart-host', 'options-levels', 'support-resistance-panel']))
-      .toEqual(['chart-toolbar', 'technical-chart-host', 'options-levels', 'support-resistance-panel']);
-
-    const chartHost = host.querySelector('[data-testid="technical-chart-host"]')!;
-    const options = host.querySelector('[data-testid="options-levels"]')!;
-    const sr = host.querySelector('[data-testid="support-resistance-panel"]')!;
-    // Options follows the chart, S/R follows Options — never the other way round.
-    expect(chartHost.compareDocumentPosition(options) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(options.compareDocumentPosition(sr) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const ids = ['chart-toolbar', 'chart-readout', 'technical-chart-host', 'chart-panel'];
+    expect(order(host, ids)).toEqual(ids);
     // Nothing reorders visually per breakpoint, so mobile and desktop agree.
     const section = host.querySelector('[data-testid="technical-analysis-chart"]')!;
     expect(section.innerHTML).not.toMatch(/(?:sm|md|lg|xl):(?:order-|flex-col-reverse|flex-row-reverse)/);
+    await act(async () => root.unmount());
+  });
+
+  it('has three tabs, shows the body of one, and reports the one pressed', async () => {
+    const { host, root } = mount();
+    const onTabChange = vi.fn();
+    const bodies = ['support-resistance-panel', 'sr-plan', 'options-levels'];
+    for (const [index, panelTab] of (['zone', 'plan', 'options'] as const).entries()) {
+      await act(async () => root.render(<TechnicalAnalysisChart {...props({ onTabChange, preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab } })} />));
+      await act(async () => { await Promise.resolve(); });
+      expect(order(host, bodies)).toEqual([bodies[index]]);
+      expect([...host.querySelectorAll('[data-testid^="chart-tab-"]')].map((tab) => tab.textContent)).toEqual(['โซน', 'แผน', 'ออปชัน']);
+      expect(host.querySelector('[data-testid^="chart-tab-"][aria-pressed="true"]')?.getAttribute('data-testid')).toBe(`chart-tab-${panelTab}`);
+    }
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="chart-tab-plan"]')!.click());
+    expect(onTabChange).toHaveBeenCalledWith('plan');
     await act(async () => root.unmount());
   });
 
@@ -186,32 +195,31 @@ describe('Stock Detail → Chart section order', () => {
 
     expect(calls.expirations).toBe(1);
     expect(calls.chain).toBe(1);
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('โหลดข้อมูลสำเร็จ');
-    expect(host.querySelector('[data-testid="options-card-call-wall"]')?.textContent).toMatch(/\$\d+\.\d{2}/);
-    expect(host.querySelector('[data-testid="options-card-put-wall"]')?.textContent).toMatch(/\$\d+\.\d{2}/);
-    expect(host.querySelector('[data-testid="options-card-max-pain"]')?.textContent).toMatch(/\$\d+\.\d{2}/);
+    // Success needs no announcement: the figures are the announcement.
+    expect(host.querySelector('[data-testid="options-status"]')).toBeNull();
+    expect(host.querySelector('[data-testid="options-level-call-wall"]')?.textContent).toMatch(/\$\d+/);
+    expect(host.querySelector('[data-testid="options-level-put-wall"]')?.textContent).toMatch(/\$\d+/);
+    expect(host.querySelector('[data-testid="options-level-max-pain"]')?.textContent).toMatch(/\$\d+/);
 
     // A pure presentation re-render must not touch the network again.
     const before = { ...calls };
-    await act(async () => root.render(<StrictMode><TechnicalAnalysisChart {...props({ preferences: { ...DEFAULT_CHART_PREFERENCES, options: true, rsi: true } })} /></StrictMode>));
+    await act(async () => root.render(<StrictMode><TechnicalAnalysisChart {...props({ preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab: 'zone', rsi: true } })} /></StrictMode>));
     await act(async () => { await Promise.resolve(); });
     expect(calls.expirations).toBe(before.expirations);
     expect(calls.chain).toBe(before.chain);
     await act(async () => root.unmount());
   });
 
-  it('keeps the Options slot but issues zero provider requests while it is collapsed', async () => {
+  it('offers no options tab and requests nothing where nothing lists options', async () => {
     const { host, root } = mount();
-    await act(async () => root.render(
-      <TechnicalAnalysisChart {...props({ preferences: { ...DEFAULT_CHART_PREFERENCES, options: false } })} />,
-    ));
+    // Remembered from the last stock: the zones open instead of an empty tab.
+    await act(async () => root.render(<TechnicalAnalysisChart {...props({ optionsAvailable: false })} />));
     await act(async () => { await Promise.resolve(); });
 
-    expect(order(host, ['technical-chart-host', 'options-levels', 'support-resistance-panel']))
-      .toEqual(['technical-chart-host', 'options-levels', 'support-resistance-panel']);
+    expect(host.querySelector('[data-testid="chart-tab-options"]')).toBeNull();
+    expect(host.querySelector('[data-testid="support-resistance-panel"]')).not.toBeNull();
     expect(calls.expirations).toBe(0);
     expect(calls.chain).toBe(0);
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('ยังไม่ได้โหลดข้อมูล');
     await act(async () => root.unmount());
   });
 
@@ -219,7 +227,7 @@ describe('Stock Detail → Chart section order', () => {
     const { host, root } = mount('basic');
     await act(async () => root.render(
       <TechnicalAnalysisChart {...props({
-        preferences: { ...DEFAULT_CHART_PREFERENCES, options: true, vpvr: true },
+        preferences: { ...DEFAULT_CHART_PREFERENCES, vpvr: true },
       })} />,
     ));
     await act(async () => { await Promise.resolve(); });
@@ -228,22 +236,20 @@ describe('Stock Detail → Chart section order', () => {
     expect(calls.expirations).toBe(0);
     expect(calls.chain).toBe(0);
     expect(calls.levels).toBe(0);
-    expect(host.querySelector('[data-capability="chart.vpvr"]')).not.toBeNull();
     expect(host.querySelector('[data-capability="chart.sr.context"]')).not.toBeNull();
     const rows = host.querySelectorAll('[data-testid^="sr-zone-"][data-testid$="-range"]');
     expect(rows.length).toBeGreaterThan(0);
-    expect(host.querySelector('[data-testid$="-summary"]')).toBeNull();
+    expect(host.querySelector('[data-testid$="-history"]')).toBeNull();
     expect(host.textContent).not.toMatch(/POC|VAH|VAL|ชน \d+|รับอยู่|ต้านอยู่|หลุด|\/100/);
     await act(async () => root.unmount());
   });
 
   it('builds Supply/Demand zones from the displayed bars, sided by the accepted price, with no time estimate', async () => {
     const { host, root } = mount();
-    await act(async () => root.render(<TechnicalAnalysisChart {...props()} />));
+    await act(async () => root.render(<TechnicalAnalysisChart {...props({ preferences: DEFAULT_CHART_PREFERENCES })} />));
     await act(async () => { await Promise.resolve(); });
 
     const sr = host.querySelector('[data-testid="support-resistance-panel"]')!;
-    expect(sr.textContent).toContain('โซนรับ–ต้าน');
     // The classic-pivot endpoint is not consulted by the chart.
     expect(calls.levels).toBe(0);
     const supply = [...sr.querySelectorAll('li[data-testid^="sr-zone-supply-"]')];
@@ -257,7 +263,6 @@ describe('Stock Detail → Chart section order', () => {
     // No strength score on the card: the backtest found it carried no edge.
     expect(sr.querySelector('[data-testid$="-score"]')).toBeNull();
     expect(sr.textContent).not.toMatch(/\/100/);
-    expect(sr.querySelector('[data-testid="sr-backtest-disclaimer"]')).not.toBeNull();
     expect(sr.textContent).not.toMatch(/ETA|คาดว่าจะถึง|ภายใน \d+ วัน/);
     await act(async () => root.unmount());
   });

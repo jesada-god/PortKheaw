@@ -18,40 +18,21 @@ const sr = read('src/components/stock/chart/technical/SupportResistancePanel.tsx
 const popover = read('src/components/ui/DetailPopover.tsx');
 const candleChart = read('src/components/stock/IntradayChartPanel.tsx');
 
-/** The narrowest supported viewport, in the rem unit Tailwind's min-w-[…] uses. */
-const MIN_VIEWPORT_REM = 320 / 16;
-
 describe('Chart section order', () => {
-  it('places Options after the chart host and S/R after Options in the source order', () => {
+  it('places the tab panel after the chart host', () => {
     const chartHost = chart.indexOf('<TechnicalChartHost');
-    const optionsPanel = chart.indexOf('<OptionsLevelsPanel');
-    const srPanel = chart.indexOf('<SupportResistancePanel');
     expect(chartHost).toBeGreaterThan(-1);
-    expect(optionsPanel).toBeGreaterThan(chartHost);
-    expect(srPanel).toBeGreaterThan(optionsPanel);
-  });
-
-  /**
-   * The slot's position must not depend on the reader's TOGGLE — that is what
-   * would make the page reflow differently on mobile than on desktop. It may
-   * depend on the INSTRUMENT: an instrument nothing lists options on has no
-   * Options section to place, and `optionsAvailable` is the only thing allowed
-   * to remove it.
-   */
-  it('never lets the Options toggle decide whether the slot exists', () => {
-    expect(chart).not.toContain('{preferences.options && <OptionsLevelsPanel');
-    expect(chart).toContain('expanded={preferences.options && optionsTicker}');
-    expect(chart).toContain('{optionsAvailable && <OptionsLevelsPanel');
+    expect(chart.indexOf('<ChartPanelTabs')).toBeGreaterThan(chartHost);
   });
 
   /**
    * The instrument gate has to sit on the LOADER, not just on the markup. With
    * it only on the render, a commodity page would still have issued expiration
-   * and chain requests for a contract nobody writes options on, every time the
-   * toggle happened to be remembered as on from the last equity.
+   * and chain requests for a contract nobody writes options on.
    */
   it('gates the options loader on the instrument, not only its panel', () => {
     expect(chart).toContain('symbol.trim().length > 0 && optionsAvailable');
+    expect(chart).toContain('enabled: optionsTicker');
   });
 });
 
@@ -63,20 +44,14 @@ describe('Responsive rules below the chart', () => {
     }
   });
 
-  it('lets the longer novice-friendly S/R name column shrink and wrap on mobile', () => {
-    expect(sr).toContain('grid-cols-[minmax(0,1fr)_auto_auto_1.25rem]');
-    expect(sr).toContain('min-w-0 text-xs leading-tight');
+  it('puts the panel under the chart when the two do not fit side by side', () => {
+    expect(chart).toContain('flex flex-wrap items-start gap-5');
+    expect(read('src/components/stock/chart/technical/ChartPanelTabs.tsx')).toContain('flex-[1_1_min(340px,100%)]');
   });
 
-  it('stacks the three Options summary cards before squeezing them', () => {
-    expect(options).toContain('grid-cols-1 gap-2 sm:grid-cols-3');
-  });
-
-  it('scrolls the strike table inside its own container instead of widening the page', () => {
-    expect(options).toContain('overflow-x-auto');
-    const minWidth = options.match(/min-w-\[([\d.]+)rem\]/);
-    expect(minWidth).not.toBeNull();
-    expect(Number(minWidth![1])).toBeLessThanOrEqual(MIN_VIEWPORT_REM);
+  it('gives the strike table fixed number columns and lets only the bars flex', () => {
+    expect(options).toContain('grid-cols-[58px_minmax(0,1fr)_auto_minmax(0,1fr)_58px]');
+    expect(options).toContain('grid grid-cols-3 gap-3');
   });
 
   it('caps every popover at the viewport width and uses a bottom sheet on mobile', () => {

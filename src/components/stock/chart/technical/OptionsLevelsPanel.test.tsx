@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OptionContract, OptionsChain } from '@/src/lib/market-data/options/contracts';
 import { computeOptionsSupportResistance, optionsUnavailable } from '@/src/lib/analytics/options-sr';
 import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
-import { OptionsLevelsPanel } from './OptionsLevelsPanel';
+import { OptionsLevelsPanel, expiresToday } from './OptionsLevelsPanel';
 
 const EXPIRATION = '2026-08-21';
 const AS_OF = '2026-07-27T00:00:00.000Z';
@@ -49,8 +49,7 @@ function baseProps() {
     selectedExpiration: null as string | null,
     retryAt: null as number | null,
     currency: '$',
-    expanded: true,
-    onToggleExpanded: () => undefined,
+    acceptedPrice: 208.5 as number | null,
     onExpirationChange: () => undefined,
     onRetry: () => undefined,
   };
@@ -73,44 +72,51 @@ beforeEach(() => { vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_EN
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('OptionsLevelsPanel success', () => {
-  it('renders the real chain: key levels, the OI table and Greeks the provider never sent as em dashes', async () => {
+  it('renders the real chain: key levels, the strike rows and Greeks the provider never sent as em dashes', async () => {
     const { host, root } = mount();
     await act(async () => root.render(
       <OptionsLevelsPanel {...baseProps()} chain={chain} result={levels} expirations={[EXPIRATION]} selectedExpiration={EXPIRATION} />,
     ));
+    const at = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('โหลดข้อมูลสำเร็จ');
+    // The figures say it loaded; no badge does.
+    expect(at('options-status')).toBeNull();
 
     // Walls and Max Pain come from the provider's real open interest.
     expect(levels.status).toBe('available');
-    const callWall = host.querySelector('[data-testid="options-card-call-wall"]')!;
-    const putWall = host.querySelector('[data-testid="options-card-put-wall"]')!;
-    const maxPain = host.querySelector('[data-testid="options-card-max-pain"]')!;
-    expect(callWall.textContent).toContain('$215.00');
-    expect(callWall.textContent).toContain('OI 1,800');
-    expect(putWall.textContent).toContain('$190.00');
-    expect(putWall.textContent).toContain('OI 1,500');
-    expect(maxPain.textContent).toMatch(/\$\d+\.\d{2}/);
+    expect(at('options-level-call-wall').textContent).toBe('Call Wallⓘ$215สูงกว่า 3%');
+    expect(at('options-level-put-wall').textContent).toBe('Put Wallⓘ$190ต่ำกว่า 9%');
+    expect(at('options-level-max-pain').textContent).toMatch(/\$\d+/);
+    // Open interest and the explanation are behind ⓘ.
+    await act(async () => at('options-level-call-wall').querySelector('button')!.click());
+    expect(at('options-level-call-wall').textContent).toContain('OI 1,800');
 
-    // Compact strike table near spot, not a dump of the whole chain.
-    const headers = [...host.querySelectorAll('thead th')].map((cell) => cell.textContent);
-    expect(headers).toEqual(['Strike', 'Call OI', 'Put OI']);
-    const bodyRows = host.querySelectorAll('tbody tr');
-    expect(bodyRows.length).toBeGreaterThan(0);
-    expect(bodyRows.length).toBeLessThanOrEqual(9);
+    // Highest strike first like the chart, with the price between the strikes around it.
+    const strikes = [...host.querySelectorAll('[data-testid^="options-strike-"], [data-testid="options-price-mark"]')].map((node) => node.getAttribute('data-testid')!.replace('options-', ''));
+    expect(strikes).toEqual(['strike-230', 'strike-225', 'strike-220', 'strike-215', 'strike-210', 'price-mark', 'strike-205', 'strike-200', 'strike-195', 'strike-190']);
+    expect(at('options-price-mark').textContent).toBe('ราคา $208.50');
 
-    const call = host.querySelector('button[aria-label="ดูรายละเอียด call strike 210"]') as HTMLButtonElement;
-    expect(call.textContent).toBe('900');
-    await act(async () => call.click());
-    const detail = host.querySelector('[aria-label="รายละเอียดสัญญาออปชัน"]')!;
-    expect(detail.querySelector('[data-testid="option-metric-iv"] dd')?.textContent).toBe('—');
-    expect(detail.querySelector('[data-testid="option-metric-delta"] dd')?.textContent).toBe('—');
-    expect(detail.querySelector('[data-testid="option-metric-gamma"] dd')?.textContent).toBe('—');
-    expect(detail.querySelector('[data-testid="option-metric-theta"] dd')?.textContent).toBe('—');
-    expect(detail.querySelector('[data-testid="option-metric-vega"] dd')?.textContent).toBe('—');
-    expect(detail.querySelector('[data-testid="option-metric-oi"] dd')?.textContent).toBe('900');
-    expect(detail.querySelector('[data-testid="option-metric-volume"] dd')?.textContent).toBe('—');
+    // Both sides share one scale: 1,800 calls is the longest bar, 900 is half of it.
+    const widths = (strike: number) => [...at(`options-strike-${strike}`).querySelectorAll<HTMLElement>('[style*="background"]')].map((bar) => Math.round(Number.parseFloat(bar.style.width)));
+    expect(widths(215)).toEqual([100, 10]);
+    expect(widths(210)).toEqual([50, 14]);
+
+    await act(async () => at('options-strike-210').click());
+    const cells = (metric: string) => [...at(`option-metric-${metric}`).querySelectorAll('td')].map((cell) => cell.textContent);
+    for (const metric of ['iv', 'delta', 'gamma', 'theta', 'vega', 'volume']) expect(cells(metric), metric).toEqual(['—', '—']);
+    expect(cells('oi')).toEqual(['900', '250']);
+    // One row at a time.
+    await act(async () => at('options-strike-205').click());
+    expect(host.querySelectorAll('[data-testid="options-contract-detail"]')).toHaveLength(1);
+    expect(at('options-strike-210').getAttribute('aria-expanded')).toBe('false');
+    await act(async () => at('options-strike-205').click());
+    expect(at('options-contract-detail')).toBeNull();
     await act(async () => root.unmount());
+  });
+
+  it('marks the expiration that ends today on New York’s date', () => {
+    expect(expiresToday('2026-12-24', Date.parse('2026-12-25T03:00:00Z'))).toBe(true);
+    expect(expiresToday('2026-12-25', Date.parse('2026-12-25T03:00:00Z'))).toBe(false);
   });
 
   it('shows every enriched contract field without naming a supplier and changes selection without fetching', async () => {
@@ -143,14 +149,13 @@ describe('OptionsLevelsPanel success', () => {
       <OptionsLevelsPanel {...baseProps()} chain={enrichedChain} result={levels} expirations={[EXPIRATION]} selectedExpiration={EXPIRATION} />,
     ));
 
-    const strike = host.querySelector('button[aria-label="เลือก strike 210"]') as HTMLButtonElement;
+    const strike = host.querySelector('[data-testid="options-strike-210"]') as HTMLButtonElement;
     await act(async () => strike.click());
     expect(fetcher).not.toHaveBeenCalled();
-    expect(strike.getAttribute('aria-pressed')).toBe('true');
+    expect(strike.getAttribute('aria-expanded')).toBe('true');
 
-    const detail = host.querySelector('[aria-label="รายละเอียดสัญญาออปชัน"]')!;
-    const metric = (label: string) => detail.querySelector(`[data-testid="option-metric-${label}"] dd`)?.textContent;
-    expect(detail.textContent).toContain('CALL $210');
+    const detail = host.querySelector('[data-testid="options-contract-detail"]')!;
+    const metric = (label: string) => detail.querySelector(`[data-testid="option-metric-${label}"] td`)?.textContent;
     expect(detail.textContent).toContain('หมดอายุ 21 ส.ค. 2569 · DTE');
     expect(metric('bid')).toBe('$4.2');
     expect(metric('ask')).toBe('$4.6');
@@ -164,10 +169,10 @@ describe('OptionsLevelsPanel success', () => {
     expect(metric('gamma')).toBe('0.0426');
     expect(metric('theta')).toBe('-0.5146');
     expect(metric('vega')).toBe('0.1074');
-    expect(detail.textContent).toContain('IV / Greeksข้อมูลตลาด');
+    expect(detail.textContent).toContain('ที่มา IV/Greeksข้อมูลตลาด');
     expect(detail.textContent).not.toMatch(/alpaca|indicative/i);
 
-    for (const term of ['callWall', 'putWall', 'maxPain', 'openInterest', 'impliedVolatility', 'delta', 'gamma', 'theta', 'vega']) {
+    for (const term of ['openInterest', 'impliedVolatility', 'delta', 'gamma', 'theta', 'vega']) {
       expect(host.querySelector(`[data-testid="info-hint-${term}"]`)).toBeTruthy();
     }
     await act(async () => root.unmount());
@@ -187,9 +192,6 @@ describe('OptionsLevelsPanel success', () => {
     expect(provenance.textContent).not.toMatch(/alpaca|แหล่งข้อมูล/i);
     expect(provenance.textContent).toContain('Delayed');
     expect(provenance.textContent).toContain('EOD');
-    // One icon beside the heading: the section's explanation lives in the same panel.
-    expect(host.querySelectorAll('h3 button[aria-haspopup], h3 [data-testid="info-hint-optionsSection"]').length).toBeLessThanOrEqual(1);
-    expect(host.querySelector('h3')?.textContent).toContain('สัญญาออปชันจริงของหุ้นที่ดูอยู่');
     await act(async () => root.unmount());
   });
 
@@ -199,8 +201,9 @@ describe('OptionsLevelsPanel success', () => {
     await act(async () => root.render(
       <OptionsLevelsPanel {...baseProps()} chain={bare} result={optionsUnavailable('AAPL', EXPIRATION, 'no-open-interest', 'missing', 'alpaca')} expirations={[EXPIRATION]} selectedExpiration={EXPIRATION} />,
     ));
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('โหลดข้อมูลไม่สำเร็จ');
-    expect(host.querySelector('[data-testid="options-card-call-wall"]')?.textContent).toContain('—');
+    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('ไม่สามารถโหลดข้อมูลออปชันได้ในขณะนี้');
+    // Nothing is presented as a level.
+    expect(host.querySelector('[data-testid="options-key-levels"]')).toBeNull();
     await act(async () => root.unmount());
   });
 });
@@ -224,7 +227,7 @@ describe('OptionsLevelsPanel loading and failure', () => {
       />,
     ));
 
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('โหลดข้อมูลไม่สำเร็จ');
+    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('ไม่สามารถโหลดข้อมูลออปชันได้ในขณะนี้');
     expect(host.querySelector('[data-testid="options-failure"]')?.textContent).toContain('ไม่สามารถโหลดข้อมูลออปชันได้ในขณะนี้');
     expect(host.textContent).not.toMatch(/429|Retry-After|rate-limited|entitlement|singleFlight|cacheStatus/i);
 
@@ -342,22 +345,8 @@ describe('OptionsLevelsPanel loading and failure', () => {
     await act(async () => root.render(
       <OptionsLevelsPanel {...baseProps()} result={optionsUnavailable('AAPL', null, 'no-expirations', 'none', 'alpaca')} />,
     ));
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('ไม่มีข้อมูลออปชัน');
+    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('ไม่พบสัญญาออปชัน');
     expect(host.querySelector('[data-testid="options-retry"]')).toBeNull();
-    await act(async () => root.unmount());
-  });
-});
-
-describe('OptionsLevelsPanel collapsed', () => {
-  it('keeps the section in place, hides the expiration control and reports nothing loaded', async () => {
-    const { host, root } = mount();
-    await act(async () => root.render(
-      <OptionsLevelsPanel {...baseProps()} expanded={false} expirations={[EXPIRATION]} />,
-    ));
-    expect(host.querySelector('[data-testid="options-levels"]')).not.toBeNull();
-    expect(host.querySelector('[aria-label="วันหมดอายุออปชัน"]')).toBeNull();
-    expect(host.querySelector('[data-testid="options-status"]')?.textContent).toContain('ยังไม่ได้โหลดข้อมูล');
-    expect((host.querySelector('[data-testid="options-expand-toggle"]') as HTMLButtonElement).textContent).toBe('แสดงข้อมูลออปชัน');
     await act(async () => root.unmount());
   });
 });

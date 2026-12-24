@@ -1,16 +1,19 @@
 'use client';
 
+import { useContext } from 'react';
+import { createPortal } from 'react-dom';
+import { DetailPopover } from '@/src/components/ui/DetailPopover';
 import { resultAt } from '@/src/lib/portfolio/cost-line';
-import { money } from './price-scale';
 import type { StockPosition } from '@/src/lib/stock-context/types';
-
-export const COST_LINE_COLOR = '#3b82f6';
+import { ChartHeaderSlot } from './chart-header-slot';
+import { money } from './price-scale';
+import { RESISTANCE_TEXT, SUPPORT_TEXT } from './SupportResistancePanel';
 
 const signedPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 
 /**
- * What the reader holds and how it stands. In privacy mode only the percentage
- * remains, because the average cost and the amount are the reader's own money.
+ * What the reader paid and how it stands, beside the price. In privacy mode only
+ * the percentage remains, because the cost and the amount are the reader's own.
  */
 export function MyCostLine({ position, price, currency, scale, visible, adjusted }: {
   position: StockPosition | null;
@@ -21,40 +24,42 @@ export function MyCostLine({ position, price, currency, scale, visible, adjusted
   visible: boolean;
   adjusted: boolean;
 }) {
+  const slot = useContext(ChartHeaderSlot);
   if (!position || position.status === 'none') return null;
-  const frame = 'border-b border-[#242733] px-3 py-1.5 text-[11px] leading-relaxed text-slate-400';
+  const place = (node: React.ReactElement) => (slot ? createPortal(node, slot) : node);
   if (position.status !== 'held') {
-    return (
-      <p className={frame} data-testid="my-cost">
+    return place(
+      <p className="text-sm leading-relaxed text-[var(--text-secondary)]" data-testid="my-cost">
         {position.status === 'split-unclear'
           ? 'คุณมีหุ้นนี้ แต่พบการแตกหรือรวมหุ้นที่ยังไม่ได้บันทึกในพอร์ต จึงยังไม่ขีดเส้นต้นทุน กรุณาบันทึกรายการนั้นก่อน'
           : 'อ่านต้นทุนจากพอร์ตไม่สำเร็จ จึงไม่ได้ขีดเส้นต้นทุน'}
-      </p>
+      </p>,
     );
   }
   const result = price == null ? null : resultAt(price, position);
   const gain = result != null && result.amount >= 0;
-  return (
-    <p className={frame} data-testid="my-cost">
-      <span aria-hidden="true" className="mr-1.5 inline-block h-0.5 w-3 align-middle" style={{ backgroundColor: COST_LINE_COLOR }} />
-      <b className="font-semibold text-slate-200">ต้นทุนของฉัน</b>{' '}
-      {visible ? <span className="font-mono text-slate-100">{money(position.averageCost * scale, currency)}</span> : 'ซ่อนตัวเลขและเส้นบนกราฟอยู่ (เปิดดูได้จากหน้าพอร์ต)'}
-      {result && (
-        <>
-          {' · '}{gain ? 'กำไร' : 'ขาดทุน'}{' '}
-          <b className={`font-mono ${gain ? 'text-emerald-300' : 'text-rose-300'}`}>
-            {visible && `${money(Math.abs(result.amount) * scale, currency)} `}
-            {result.percent != null && (visible ? `(${signedPercent(result.percent)})` : signedPercent(result.percent))}
-          </b>
-        </>
-      )}
-      <span className="text-slate-500">
-        {' · '}ไม่รวมปันผล
-        {visible && scale !== 1 && ' · คิดเป็นบาทด้วยเรตปัจจุบัน ไม่รวมกำไรขาดทุนจากค่าเงิน'}
-        {adjusted && ' · แท่งเก่าถูกปรับลดตามปันผล จึงอาจต่ำกว่าราคาที่ซื้อจริง'}
-        {position.splitApplied && ' · ปรับตามการแตกหุ้นที่ไม่ได้บันทึกในพอร์ตแล้ว'}
-        {!position.splitsChecked && ' · ยังตรวจการแตกหุ้นไม่ได้'}
-      </span>
-    </p>
+  const notes = [
+    'กำไรขาดทุนไม่รวมปันผล',
+    ...(visible ? [] : ['ซ่อนตัวเลขและเส้นบนกราฟอยู่ เปิดดูได้จากหน้าพอร์ต']),
+    ...(visible && scale !== 1 ? ['คิดเป็นบาทด้วยเรตปัจจุบัน ไม่รวมกำไรขาดทุนจากค่าเงิน'] : []),
+    ...(adjusted ? ['แท่งเก่าถูกปรับลดตามปันผล จึงอาจต่ำกว่าราคาที่ซื้อจริง'] : []),
+    ...(position.splitApplied ? ['ปรับตามการแตกหุ้นที่ไม่ได้บันทึกในพอร์ตแล้ว'] : []),
+    ...(position.splitsChecked ? [] : ['ยังตรวจการแตกหุ้นไม่ได้']),
+  ];
+  return place(
+    <div className="flex items-center gap-2 text-[15px] tabular-nums text-[var(--text-secondary)]" data-testid="my-cost">
+      <span>ต้นทุนของฉัน{visible && <span className="text-[var(--text)]"> {money(position.averageCost * scale, currency)}</span>}</span>
+      {result?.percent != null && <span className={gain ? SUPPORT_TEXT : RESISTANCE_TEXT}>{signedPercent(result.percent)}</span>}
+      <DetailPopover triggerLabel="ดูรายละเอียดต้นทุน" title="ต้นทุนของฉัน" testId="my-cost-info">
+        <div className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+          {visible && result && (
+            <p className="text-sm text-[var(--text)]">
+              {gain ? 'กำไร' : 'ขาดทุน'} {money(Math.abs(result.amount) * scale, currency)} จาก {position.quantity.toLocaleString('en-US', { maximumFractionDigits: 6 })} หุ้น
+            </p>
+          )}
+          {notes.map((note) => <p key={note}>{note}</p>)}
+        </div>
+      </DetailPopover>
+    </div>,
   );
 }

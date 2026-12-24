@@ -17,9 +17,17 @@ const KEY_FORMATS = {
   'America/New_York': new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }),
 };
 
-/** `YYYY-MM-DD` of the day a bar belongs to. */
+/**
+ * `YYYY-MM-DD` of the day a bar belongs to.
+ *
+ * Put together from the parts, never from the formatted text: some browsers
+ * write en-CA as MM/DD/YYYY, and a key in that order matches no other day.
+ */
 export function barDayKey(epochSeconds: number): string {
-  return KEY_FORMATS[barTimeZone(epochSeconds)].format(new Date(epochSeconds * 1_000));
+  const parts = Object.fromEntries(
+    KEY_FORMATS[barTimeZone(epochSeconds)].formatToParts(new Date(epochSeconds * 1_000)).map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 /** "16 ธ.ค. 2569", or without the year when `short`. */

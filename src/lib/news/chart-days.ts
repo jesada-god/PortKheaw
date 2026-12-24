@@ -62,6 +62,11 @@ export interface NewsPin {
   /** Drawn larger: the bar moved at least one ATR(14), or there is news of results. */
   prominent: boolean;
   hasResults: boolean;
+  /**
+   * How many of `articles`, from the newest, came out after this bar's own day or
+   * period. Only the newest bar can have any.
+   */
+  laterCount: number;
 }
 
 /** Whether the bar's move from the previous close was at least the ATR(14) known the day before. */
@@ -76,9 +81,13 @@ function movedHard(bars: readonly CanonicalBar[], index: number): boolean {
 }
 
 /**
- * One pin per bar that has news. A story whose day is not on the chart (older
- * than the range, or for a session that has not opened yet) gets no pin: moving
- * it to the nearest bar would date it wrongly.
+ * One pin per bar that has news.
+ *
+ * A story older than the range gets no pin. One newer than the newest bar sits
+ * on that bar and is counted in `laterCount`, so the reader is told it came out
+ * afterwards. Weekly and monthly bars stop at the last finished period and there
+ * is no bar yet after a close or over a holiday, so dropping those stories hid
+ * exactly the news of the last few days.
  */
 export function pinNews(
   articles: readonly NewsArticle[],
@@ -99,18 +108,27 @@ export function pinNews(
   };
 
   const byBar = new Map<number, NewsArticle[]>();
+  const later = new Set<NewsArticle>();
+  const newestDay = days.at(-1);
   for (const article of articles) {
     const day = newsTradingDay(article.publishedAt);
-    const index = day ? indexFor(day) : null;
+    if (!day || newestDay == null) continue;
+    let index = indexFor(day);
+    if (index == null && day > newestDay) {
+      index = days.length - 1;
+      later.add(article);
+    }
     if (index != null) byBar.set(index, [...(byBar.get(index) ?? []), article]);
   }
   const daily = interval === '1D' || span > 0;
   return [...byBar.entries()].sort(([left], [right]) => left - right).map(([index, list]) => {
-    const hasResults = list.some(mentionsResults);
+    // The bar did not move on a story that came out after it.
+    const hasResults = list.some((article) => !later.has(article) && mentionsResults(article));
     return {
       time: bars[index].time,
       articles: list.sort((left, right) => Date.parse(right.publishedAt) - Date.parse(left.publishedAt)),
       hasResults,
+      laterCount: list.filter((article) => later.has(article)).length,
       prominent: hasResults || (daily && movedHard(bars, index)),
     };
   });

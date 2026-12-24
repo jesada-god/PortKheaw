@@ -8,9 +8,9 @@ import type { CandleInterval, HistoricalRange, MarketSessionMode } from '@/src/l
 import type { AcceptedPriceCandidate, LiveCandle, MarketDataLabel, MarketSelection } from '@/src/lib/stock-detail/market-source';
 import {
   chartCompatibleSelection as compatibleSelection,
-  rangeOption,
   toggleFavoriteInterval,
   toggleFavoriteRange,
+  type ChartPanelTab,
   type ChartPreferences,
 } from '@/src/lib/analytics/timeframe';
 import { isAdjustableInterval } from '@/src/lib/analytics/price-adjustment';
@@ -76,8 +76,8 @@ interface Props {
    */
   marketKind?: 'us-equity' | 'continuous' | 'commodity';
   /**
-   * Whether anything lists options on this instrument. False hides the Options
-   * toggle and its panel outright rather than leaving a control that can only
+   * Whether anything lists options on this instrument. False hides the options
+   * tab outright rather than leaving a control that can only
    * ever answer "unavailable".
    */
   optionsAvailable?: boolean;
@@ -151,6 +151,10 @@ export function ChartPanel({
     update((previous) => ({ ...previous, [key]: !previous[key] }));
   }, [update]);
 
+  const onTabChange = useCallback((panelTab: ChartPanelTab) => {
+    update((previous) => ({ ...previous, panelTab }));
+  }, [update]);
+
   // One live/delayed statement per screen. Once a label has arrived, the chart's
   // own provenance row states the feed, its provider and its delay — repeating
   // "LIVE" here (and again on the candle) said the same thing three times. Only
@@ -158,15 +162,22 @@ export function ChartPanel({
   // a chip.
   const feedLabel = marketLabel ? null : (liveActive ? 'CONNECTING' : 'OFFLINE');
 
-  return <div className="space-y-3">
-    <div className="flex flex-wrap items-center gap-2" data-testid="chart-session-controls">
-      {feedLabel && <span className="rounded-full border border-[var(--warning-line)] bg-[var(--warning-soft)] px-2 py-1 text-[10px] font-semibold tracking-wide text-[var(--warning)]" data-testid="chart-feed-status">{feedLabel}</span>}
+  const footerControls = (
+    <span className="contents" data-testid="chart-session-controls">
+      {feedLabel && <span className="text-[var(--warning)]" data-testid="chart-feed-status">{feedLabel}</span>}
       {/* Pre and post are US-equity windows. Neither the 24/7 pair nor the
           Globex contract has them, so neither is offered the choice. */}
-      {intraday && marketKind === 'us-equity' && <select aria-label="Market session" value={session} onChange={(event) => setSession(event.target.value as MarketSessionMode)} className="min-h-11 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-xs text-[var(--text)]"><option value="extended">Pre + Regular + Post</option><option value="regular">Regular only</option></select>}
-      <span className="figure ml-auto text-xs text-[var(--text-muted)]">{rangeOption(range).label} · {interval} · {sessionScopeLabel(marketKind, session)}</span>
-    </div>
+      {intraday && marketKind === 'us-equity' && (
+        <select aria-label="Market session" value={session} onChange={(event) => setSession(event.target.value as MarketSessionMode)} className="min-h-11 rounded-[10px] bg-[var(--surface-elevated)] px-3 text-[13px] text-[var(--text)]">
+          <option value="extended">Pre + Regular + Post</option>
+          <option value="regular">Regular only</option>
+        </select>
+      )}
+      <span>{sessionScopeLabel(marketKind, session)}</span>
+    </span>
+  );
 
+  return <div>
     {/*
       The chart only starts loading once the persisted selection has been read,
       so a restored "12 เดือน" issues exactly one history request instead of
@@ -196,6 +207,8 @@ export function ChartPanel({
       onToggleFavoriteRange={onToggleFavoriteRangeHandler}
       onChartType={onChartType}
       onToggle={onToggle}
+      onTabChange={onTabChange}
+      footerControls={footerControls}
     />
   </div>;
 }

@@ -20,7 +20,7 @@ import { canonicalRange } from './catalog';
 import { chartCompatibleSelection } from './compatibility';
 
 export const CHART_PREFERENCES_STORAGE_KEY = 'nexora.chart.preferences.v2';
-/** v1 stored the Options section closed by default; v2 opens it as part of the page order. */
+/** Read once, when no v2 record exists yet. */
 export const LEGACY_CHART_PREFERENCES_STORAGE_KEY = 'nexora.chart.preferences.v1';
 
 /**
@@ -30,6 +30,9 @@ export const LEGACY_CHART_PREFERENCES_STORAGE_KEY = 'nexora.chart.preferences.v1
  * valid, so no stored preference is reset by the wider list.
  */
 export type ChartDisplayType = AdvancedChartType;
+
+export const CHART_PANEL_TABS = ['zone', 'plan', 'options'] as const;
+export type ChartPanelTab = (typeof CHART_PANEL_TABS)[number];
 
 export interface ChartPreferences {
   chartType: ChartDisplayType;
@@ -41,8 +44,8 @@ export interface ChartPreferences {
   rsi: boolean;
   macd: boolean;
   vpvr: boolean;
-  supportResistance: boolean;
-  options: boolean;
+  /** The panel tab last open. It also decides which lines the chart draws. */
+  panelTab: ChartPanelTab;
   selectedInterval: CandleInterval;
   /** Canonical range key. "12 เดือน" persists as `1y`, never as a duplicate alias. */
   selectedRange: CandleRange;
@@ -60,11 +63,7 @@ export const DEFAULT_CHART_PREFERENCES: ChartPreferences = {
   rsi: false,
   macd: false,
   vpvr: false,
-  supportResistance: true,
-  // The Options section below the chart opens by default: it is part of the
-  // standard Chart → Options → S/R page order, and opening it costs one
-  // expirations request plus one chain request, both coordinator-cached.
-  options: true,
+  panelTab: 'zone',
   selectedInterval: '1D',
   selectedRange: '1y',
   favoriteIntervals: ['1m', '5m', '15m', '1h', '1D'],
@@ -81,8 +80,7 @@ const preferencesSchema = z.object({
   rsi: z.boolean(),
   macd: z.boolean(),
   vpvr: z.boolean(),
-  supportResistance: z.boolean(),
-  options: z.boolean(),
+  panelTab: z.enum(CHART_PANEL_TABS).optional().catch(undefined),
   selectedInterval: candleIntervalSchema,
   selectedRange: candleRangeSchema,
   favoriteIntervals: z.array(candleIntervalSchema),
@@ -143,23 +141,13 @@ export function mergeChartPreferences(stored: unknown): ChartPreferences {
   } as ChartPreferences);
 }
 
-/**
- * Carries a v1 record forward. Everything the user genuinely chose — interval,
- * range, favourites, chart type, indicators — is kept; only the Options section
- * flag is re-taken from the v2 defaults, because a stored `false` there was the
- * old default rather than a decision.
- */
-export function migrateLegacyChartPreferences(stored: unknown): ChartPreferences {
-  return { ...mergeChartPreferences(stored), options: DEFAULT_CHART_PREFERENCES.options };
-}
-
 export function readChartPreferences(storage: Storage | undefined = safeStorage()): ChartPreferences {
   if (!storage) return { ...DEFAULT_CHART_PREFERENCES };
   try {
     const raw = storage.getItem(CHART_PREFERENCES_STORAGE_KEY);
     if (raw) return mergeChartPreferences(JSON.parse(raw));
     const legacy = storage.getItem(LEGACY_CHART_PREFERENCES_STORAGE_KEY);
-    return legacy ? migrateLegacyChartPreferences(JSON.parse(legacy)) : { ...DEFAULT_CHART_PREFERENCES };
+    return legacy ? mergeChartPreferences(JSON.parse(legacy)) : { ...DEFAULT_CHART_PREFERENCES };
   } catch {
     return { ...DEFAULT_CHART_PREFERENCES };
   }

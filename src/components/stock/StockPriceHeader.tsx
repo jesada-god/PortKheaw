@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
 import { SessionIcon } from '@/src/components/ui/SessionIcon';
@@ -87,6 +87,10 @@ interface StockPriceHeaderProps {
    * avoiding a component-tree render without showing mismatched values.
    */
   transientPriceSinkRef?: MutableRefObject<TransientPriceSink | null>;
+  /** One line of price, % and date, for a page whose subject is the chart below. */
+  compact?: boolean;
+  /** Placed beside the price in the compact form: what the reader paid. */
+  aside?: ReactNode;
 }
 
 const numberFormatter = new Intl.NumberFormat('en-US', {
@@ -126,6 +130,12 @@ function formatProviderTimestamp(value: string | null, dateOnly = false): string
   // `withSeconds` is ignored on the date-only path.
   const formatted = formatMarketDataAsOf(value, { dateOnly, withSeconds: true });
   return formatted === '—' ? 'ไม่ทราบเวลาข้อมูล' : formatted;
+}
+
+/** The change sits on its own line under the headline price, or beside the compact one. */
+function changeRowClass(compact: boolean, direction: PriceDirection | null): string {
+  const place = compact ? 'text-[17px] font-medium' : 'basis-full text-base font-semibold sm:text-xl';
+  return `inline-flex shrink-0 items-center gap-x-2 whitespace-nowrap ${place} ${directionClass(direction)}`;
 }
 
 function directionClass(direction: PriceDirection | null): string {
@@ -196,6 +206,8 @@ export function StockPriceHeader({
   haltReason = null,
   connectionState = null,
   transientPriceSinkRef,
+  compact = false,
+  aside,
 }: StockPriceHeaderProps) {
   const [localCurrency, setLocalCurrency] = useState<PriceDisplayCurrency>('USD');
   const currency = pageCurrency ?? localCurrency;
@@ -297,7 +309,7 @@ export function StockPriceHeader({
     // Losing the price feed is worth announcing; a clock ticking over
     // every minute is not.
     {...(statusBadge.kind === 'offline' ? { role: 'status', 'aria-live': 'polite' as const } : {})}
-    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${STATUS_BADGE_CLASS[statusBadge.kind]}`}
+    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums ${STATUS_BADGE_CLASS[statusBadge.kind]}`}
   >
     <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"/>
     {statusBadge.label}
@@ -350,7 +362,7 @@ export function StockPriceHeader({
     // fresh WS price beside the previous tick's amount or percentage.
     changeAmountRef.current.textContent = formatSigned(nextDisplayChange, decimals);
     changePercentRef.current.textContent = formatPercent(nextChange.percent);
-    changeRowRef.current.className = `inline-flex basis-full shrink-0 items-center gap-x-2 whitespace-nowrap text-base font-semibold sm:text-xl ${directionClass(nextChange.direction)}`;
+    changeRowRef.current.className = changeRowClass(compact, nextChange.direction);
     const mark = directionMark(nextChange.direction);
     changeDirectionRef.current.textContent = mark ?? '';
     changeDirectionRef.current.classList.toggle('hidden', mark === null);
@@ -362,7 +374,7 @@ export function StockPriceHeader({
     } else {
       changeDirectionRef.current.removeAttribute('aria-label');
     }
-  }, [decimals, fxRate, main.comparisonBase, main.role, phase, selectedCurrency, symbol, verifiedUsdSource]);
+  }, [compact, decimals, fxRate, main.comparisonBase, main.role, phase, selectedCurrency, symbol, verifiedUsdSource]);
 
   useEffect(() => {
     if (!transientPriceSinkRef) return;
@@ -391,9 +403,9 @@ export function StockPriceHeader({
   });
 
   return <>
-    <section className="min-h-32 min-w-0 py-1">
+    <section className={compact ? 'min-w-0' : 'min-h-32 min-w-0 py-1'}>
       <div className="flex flex-wrap items-start justify-between gap-x-5 gap-y-3">
-        <div className="min-w-0 flex-1">
+        <div className={compact ? 'flex min-w-0 flex-wrap items-baseline gap-x-3.5 gap-y-1' : 'min-w-0 flex-1'}>
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1.5 font-mono tabular-nums">
             {/* Price + currency are one atomic flow unit. The change may wrap below
                 it on mobile, but no numeric token may ever split mid-number. */}
@@ -404,17 +416,17 @@ export function StockPriceHeader({
                 key={priceFlash.nonce}
                 className={displayPrice === null
                   ? 'font-sans text-2xl font-bold leading-tight tracking-tight text-text-main sm:text-3xl'
-                  : `whitespace-nowrap rounded-md px-1.5 -mx-1.5 text-[clamp(2.25rem,10vw,3.25rem)] font-bold leading-none tracking-tight text-text-main ${flashClass(priceFlash.direction)}`}>
+                  : `whitespace-nowrap rounded-md px-1.5 -mx-1.5 ${compact ? 'text-4xl' : 'text-[clamp(2.25rem,10vw,3.25rem)]'} font-bold leading-none tracking-tight text-text-main ${flashClass(priceFlash.direction)}`}>
                 {displayPrice === null ? 'ไม่พบราคาล่าสุด' : formatMainPrice(displayPrice, decimals)}
               </span>
-              <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-text-muted">{displayedCurrency}</span>
+              <span className={`shrink-0 whitespace-nowrap font-semibold text-text-muted ${compact ? 'text-[13px]' : 'text-xs'}`}>{displayedCurrency}</span>
             </span>
             {/* The change always occupies its own line: `basis-full` makes it wrap
                 below the price group at every width, giving the fixed reading
                 order price → change → session that the header specifies, while
                 remaining a sibling so no numeric token can ever split. */}
-            {mainChange && <div ref={changeRowRef} data-testid="regular-change" title={comparisonBaseLabel(main.comparisonBaseKind)} className={`inline-flex basis-full shrink-0 items-center gap-x-2 whitespace-nowrap text-base font-semibold sm:text-xl ${directionClass(changeDirection)}`}>
-              <span ref={changeAmountRef} className="whitespace-nowrap">{formatSigned(displayChange, decimals)}</span>
+            {mainChange && <div ref={changeRowRef} data-testid="regular-change" title={comparisonBaseLabel(main.comparisonBaseKind)} className={changeRowClass(compact, changeDirection)}>
+              <span ref={changeAmountRef} className={compact ? 'hidden' : 'whitespace-nowrap'}>{formatSigned(displayChange, decimals)}</span>
               <span ref={changePercentRef} className="whitespace-nowrap">{formatPercent(mainChange.percent)}</span>
               <span
                 ref={changeDirectionRef}
@@ -429,7 +441,7 @@ export function StockPriceHeader({
           {/* Session + trading date only. Provider, exact timestamp, delay class
               and any fallback reason live behind the ⓘ control — they are
               provenance, not headline. */}
-          <div className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-text-muted" data-testid="session-line">
+          <div className={`flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-text-muted ${compact ? 'text-sm' : 'mt-2.5 text-xs'}`} data-testid="session-line">
             {/* Session status: one Material Symbols glyph + Thai text, both driven by
                 the snapshot's phase and close reason. The icon carries the Thai
                 description as its accessible name and tooltip; `role="status"` is
@@ -456,7 +468,7 @@ export function StockPriceHeader({
             </>}
             {symbolHalted && <>
               <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300">
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[13px] font-semibold text-rose-300">
                 ⏸️ ระงับการซื้อขาย{haltReason ? ` · ${haltReason}` : ''}
               </span>
             </>}
@@ -464,13 +476,15 @@ export function StockPriceHeader({
 
         </div>
 
+        <div className={compact ? 'flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 max-sm:w-full max-sm:justify-between' : 'contents'}>
+        {aside}
         <div className="flex shrink-0 items-center gap-1 rounded-xl border border-border bg-bg-base p-1">
           {verifiedUsdSource && (['USD', 'THB'] as const).map((item) => <button
             key={item}
             type="button"
             aria-pressed={currency === item}
             onClick={() => setCurrency(item)}
-            className={`min-h-11 rounded-lg px-3 text-xs font-semibold ${currency === item ? 'bg-primary text-black' : 'text-text-muted hover:text-text-main'}`}
+            className={`min-h-11 rounded-lg px-3 text-[13px] font-semibold ${currency === item ? 'bg-primary text-black' : 'text-text-muted hover:text-text-main'}`}
           >{item}</button>)}
           {!verifiedUsdSource && <span className="px-3 text-xs font-semibold text-text-muted">{displayedCurrency}</span>}
           <button
@@ -480,6 +494,7 @@ export function StockPriceHeader({
             onClick={() => setDetailsOpen(true)}
             className="flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-muted hover:text-text-main"
           ><Info aria-hidden="true" size={18}/></button>
+        </div>
         </div>
       </div>
 

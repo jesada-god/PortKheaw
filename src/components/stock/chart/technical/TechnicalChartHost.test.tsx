@@ -54,8 +54,8 @@ vi.mock('lightweight-charts', () => {
     }),
     createChart: vi.fn((container: HTMLElement, chartOptions: Record<string, unknown>) => {
       const series: SeriesStub[] = [];
-      const panes: Array<{ setHeight: ReturnType<typeof vi.fn> }> = [
-        { setHeight: vi.fn() }, { setHeight: vi.fn() },
+      const panes: Array<{ setStretchFactor: ReturnType<typeof vi.fn> }> = [
+        { setStretchFactor: vi.fn() }, { setStretchFactor: vi.fn() },
       ];
       const timeScale = {
         subscribeVisibleLogicalRangeChange: vi.fn(),
@@ -96,7 +96,7 @@ vi.mock('lightweight-charts', () => {
           };
           series.push(item);
           if (paneIndex !== undefined) {
-            while (panes.length <= paneIndex) panes.push({ setHeight: vi.fn() });
+            while (panes.length <= paneIndex) panes.push({ setStretchFactor: vi.fn() });
           }
           return item;
         }),
@@ -122,6 +122,7 @@ vi.mock('lightweight-charts', () => {
 });
 
 import { TechnicalChartHost, canUpdateIncrementally } from './TechnicalChartHost';
+import { EMPTY_OVERLAY, currentPriceLine, type ChartOverlay } from './chart-levels';
 import { normalizeCanonicalBars, toDisplayBars, type CanonicalBar } from '@/src/lib/analytics/canonical-bars';
 import { emaSeries } from '@/src/lib/analytics/chart-indicators';
 
@@ -154,8 +155,7 @@ function baseProps(data: CanonicalBar[]) {
     emaLines: [],
     rsi: null,
     macd: null,
-    priceLines: [],
-    overlaySpec: { bands: [], lines: [] },
+    overlay: EMPTY_OVERLAY as ChartOverlay,
     datasetKey: 'AAPL:1D:1y',
   };
 }
@@ -200,10 +200,10 @@ describe('TechnicalChartHost — one chart, one time scale', () => {
     const chart = lightweight.charts[0];
     expect(candlesOf(chart).paneIndex).toBe(0);
     expect(volumeOf(chart).paneIndex).toBe(1);
-    const panes = (chart.panes as () => Array<{ setHeight: ReturnType<typeof vi.fn> }>)();
-    expect(panes[0].setHeight).toHaveBeenCalledWith(224);
-    expect(panes[1].setHeight).toHaveBeenCalledWith(96);
-    expect(panes[1].setHeight.mock.invocationCallOrder[0])
+    const panes = (chart.panes as () => Array<{ setStretchFactor: ReturnType<typeof vi.fn> }>)();
+    expect(panes[0].setStretchFactor).toHaveBeenCalledWith(224);
+    expect(panes[1].setStretchFactor).toHaveBeenCalledWith(96);
+    expect(panes[1].setStretchFactor.mock.invocationCallOrder[0])
       .toBeLessThan(volumeOf(chart).setData.mock.invocationCallOrder[0]);
     await act(async () => root.unmount());
   });
@@ -349,7 +349,7 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
     const emaOptions = (lightweight.charts[0].addSeries as ReturnType<typeof vi.fn>).mock.calls
       .find((call) => (call[0] as { name: string }).name === 'Line')?.[1] as { title?: string };
     expect(emaOptions.title).toBe('');
-    expect(host.querySelector('[data-testid="chart-label-layer"]')?.textContent).toBe('');
+    expect(host.textContent).not.toContain('EMA');
     await act(async () => root.unmount());
   });
 
@@ -468,18 +468,16 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
     await act(async () => root.unmount());
   });
 
-  it('re-creates the S/R price lines on the new series after a chart-type swap', async () => {
+  it('moves the levels to the new series after a chart-type swap', async () => {
     const short = bars(20);
-    const priceLines = [{ id: 'S1', price: 100, color: '#0f0', title: 'S1 แนวรับที่ 1' }];
     const { root } = mount();
-    await act(async () => root.render(<TechnicalChartHost {...baseProps(short)} priceLines={priceLines} />));
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(short)} />));
     const chart = lightweight.charts[0];
-
-    await act(async () => root.render(<TechnicalChartHost {...baseProps(short)} priceLines={priceLines} chartType="line" />));
+    const primitive = candlesOf(chart).attachPrimitive.mock.calls[0][0];
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(short)} chartType="line" />));
     const line = (chart.series as SeriesStub[]).find((item) => item.paneIndex === 0)!;
     expect(line.definition).toBe('Line');
-    expect(line.createPriceLine).toHaveBeenCalledTimes(1);
-    expect(line.attachPrimitive).toHaveBeenCalledTimes(1);
+    expect(line.attachPrimitive.mock.calls).toEqual([[primitive]]);
     await act(async () => root.unmount());
   });
 
@@ -515,67 +513,59 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
   });
 });
 
-describe('TechnicalChartHost — level lines and the accepted-price line', () => {
+describe('TechnicalChartHost — levels and their tags', () => {
   const data = bars(60);
-  const ACCEPTED = 60.64;
-  const priceLines = [
-    { id: 'current', price: ACCEPTED, color: '#D4FF00', title: '', dashed: true, width: 2 as const, axisLabel: true },
-    { id: 'R1', price: 70.23, color: '#ff3b30', labelColor: '#ff3b30', title: 'R1 แนวต้านที่ 1', width: 2 as const },
-    { id: 'R2', price: 76.56, color: '#ff3b30d9', labelColor: '#ff3b30', title: 'R2 แนวต้านที่ 2', width: 2 as const },
-    { id: 'R3', price: 80.17, color: '#ff3b30b3', labelColor: '#ff3b30', title: 'R3 แนวต้านที่ 3', width: 2 as const },
-    { id: 'S1', price: 60.29, color: '#00c57f', labelColor: '#00c57f', title: 'S1 แนวรับที่ 1', width: 2 as const },
-    { id: 'S2', price: 56.68, color: '#00c57fd9', labelColor: '#00c57f', title: 'S2 แนวรับที่ 2', width: 2 as const },
-    { id: 'S3', price: 50.35, color: '#00c57fb3', labelColor: '#00c57f', title: 'S3 แนวรับที่ 3', width: 2 as const },
-  ];
-  const emaLines = [
-    { id: 'ema20', label: 'EMA 20', color: '#f59e0b', points: [{ time: data[30].time, value: 85.42 }] },
-    { id: 'ema50', label: 'EMA 50', color: '#38bdf8', points: [{ time: data[30].time, value: 73.18 }] },
-  ];
-  const withLevels = (extra: Record<string, unknown> = {}) => (
-    <TechnicalChartHost {...baseProps(data)} priceLines={priceLines} emaLines={emaLines} {...extra} />
-  );
-  /** Every price line still attached to a series the chart still owns. */
-  const attachedLines = (chart: Record<string, unknown>) => (chart.series as SeriesStub[])
-    .flatMap((series) => series.livePriceLines);
-  const currentLineOf = (chart: Record<string, unknown>) => attachedLines(chart)
-    .find((line) => line.options.price === ACCEPTED);
-
-  it('labels R1–R3 and S1–S3 only on the left edge, with the shared name and level price', async () => {
-    const { host, root } = mount();
-    await act(async () => root.render(withLevels()));
-    [
-      'R1 แนวต้านที่ 1  70.23',
-      'R2 แนวต้านที่ 2  76.56',
-      'R3 แนวต้านที่ 3  80.17',
-      'S1 แนวรับที่ 1  60.29',
-      'S2 แนวรับที่ 2  56.68',
-      'S3 แนวรับที่ 3  50.35',
-    ].forEach((text) => {
-      const id = text.slice(0, 2);
-      const node = host.querySelector(`[data-testid="chart-label-${id}"]`);
-      expect(node?.textContent).toBe(text);
-      expect(node?.getAttribute('data-side')).toBe('left');
-    });
-    expect(host.querySelectorAll('[data-side="right"]')).toHaveLength(0);
-    await act(async () => root.unmount());
+  const text = { precision: 2 };
+  const colors = { text: '#ffffff', accent: '#d7ff00', accentText: '#000000' };
+  const at = (price: number): ChartOverlay => ({
+    bands: [],
+    lines: [
+      { id: 'zone-r1', price: 170, color: '#ee5a4f', dashed: true, width: 1, tag: { text: 'ต้าน 1  170.00', color: '#ee5a4f' } },
+      ...currentPriceLine(price, text, colors),
+    ],
   });
+  const withLevels = (extra: Record<string, unknown> = {}) => <TechnicalChartHost {...baseProps(data)} overlay={at(140.81)} {...extra} />;
 
-  it('names the accepted price once: the chip on the price scale', async () => {
+  it('writes each tag once, for screen readers too, and leaves the price scale to the tags', async () => {
     const { host, root } = mount();
     await act(async () => root.render(withLevels()));
-    expect(host.querySelector('[data-testid="chart-label-current"]')).toBeNull();
+    expect([...host.querySelectorAll('[data-testid="chart-tags"] li')].map((item) => item.textContent)).toEqual(['ต้าน 1  170.00', 'ราคา  140.81']);
     const chart = lightweight.charts[0];
-    const priceOptions = (chart.addSeries as ReturnType<typeof vi.fn>).mock.calls[0][1] as { lastValueVisible: boolean };
-    expect(priceOptions.lastValueVisible).toBe(false);
-    expect(attachedLines(chart).filter((line) => line.options.axisLabelVisible)).toHaveLength(1);
+    // Neither the library's own price chip nor its price lines repeat them.
+    expect(((chart.addSeries as ReturnType<typeof vi.fn>).mock.calls[0][1] as { lastValueVisible: boolean }).lastValueVisible).toBe(false);
+    expect((chart.series as SeriesStub[]).flatMap((series) => series.livePriceLines)).toEqual([]);
+    const formats = candlesOf(chart).applyOptions.mock.calls.flatMap(([options]) => options.priceFormat ?? []);
+    expect(formats.at(-1).tickmarksFormatter([100, 120])).toEqual(['', '']);
+    expect(formats.at(-1).formatter(1234.5)).toBe('1,234.50');
     await act(async () => root.unmount());
   });
 
-  it('keeps room between the newest bar and the price scale', async () => {
+  it('keeps two to four empty bars after the newest one', async () => {
     const { root } = mount();
     await act(async () => root.render(withLevels()));
-    const options = lightweight.charts[0].chartOptions as { timeScale: { rightOffset: number } };
-    expect(options.timeScale.rightOffset).toBeGreaterThan(6);
+    const { rightOffset } = (lightweight.charts[0].chartOptions as { timeScale: { rightOffset: number } }).timeScale;
+    expect(rightOffset).toBeGreaterThanOrEqual(2);
+    expect(rightOffset).toBeLessThanOrEqual(4);
+    await act(async () => root.unmount());
+  });
+
+  it('fits the price axis to the bars and the levels on show', async () => {
+    const { root } = mount();
+    await act(async () => root.render(withLevels()));
+    const candles = candlesOf(lightweight.charts[0]);
+    const range = () => candles.applyOptions.mock.calls.flatMap(([options]) => options.autoscaleInfoProvider ?? []).at(-1)(() => ({ priceRange: { minValue: 100, maxValue: 160 } })).priceRange;
+    expect(range()).toEqual({ minValue: 100, maxValue: 170 });
+    await act(async () => root.render(withLevels({ overlay: EMPTY_OVERLAY })));
+    expect(range()).toEqual({ minValue: 100, maxValue: 160 });
+    await act(async () => root.unmount());
+  });
+
+  it('follows a moving accepted price instead of pinning the first one drawn', async () => {
+    const { host, root } = mount();
+    await act(async () => root.render(withLevels()));
+    await act(async () => root.render(withLevels({ overlay: at(141.5) })));
+    expect(host.querySelector('[data-testid="chart-tag-current"]')?.textContent).toBe('ราคา  141.50');
+    expect(host.querySelectorAll('[data-testid="chart-tag-current"]')).toHaveLength(1);
     await act(async () => root.unmount());
   });
 
@@ -600,102 +590,6 @@ describe('TechnicalChartHost — level lines and the accepted-price line', () =>
     tap({ time: data[7].time });
     tap({});
     expect(last()).toBeNull();
-    await act(async () => root.unmount());
-  });
-
-  it('hands the level text to the chart canvas, not to lightweight-charts price-line titles', async () => {
-    const { root } = mount();
-    await act(async () => root.render(withLevels()));
-    const lines = attachedLines(lightweight.charts[0]);
-    // A price-line title can only be drawn on the price-scale side, which is why
-    // the labels are painted by the overlay layer instead.
-    expect(lines.every((line) => line.options.title === '')).toBe(true);
-    // Only the accepted price keeps a chip on the price scale; six level chips
-    // there would collide with each other and with the axis ticks.
-    expect(lines.filter((line) => line.options.axisLabelVisible)).toHaveLength(1);
-    expect(lines.find((line) => line.options.axisLabelVisible)?.options.price).toBe(ACCEPTED);
-    await act(async () => root.unmount());
-  });
-
-  it('draws every level as a solid 2px stroke and the accepted price as a dashed one', async () => {
-    const { root } = mount();
-    await act(async () => root.render(withLevels()));
-    const lines = attachedLines(lightweight.charts[0]);
-    const levels = lines.filter((line) => line.options.price !== ACCEPTED);
-    expect(levels).toHaveLength(6);
-    levels.forEach((line) => {
-      expect(line.options.lineWidth).toBe(2);
-      expect(line.options.lineStyle).toBe(0);
-    });
-    expect(currentLineOf(lightweight.charts[0])?.options.lineStyle).toBe(2);
-    expect(currentLineOf(lightweight.charts[0])?.options.lineWidth).toBe(2);
-    await act(async () => root.unmount());
-  });
-
-  it('draws the accepted price line at the accepted price, not at an EMA or a level', async () => {
-    const { root } = mount();
-    await act(async () => root.render(withLevels()));
-    const current = currentLineOf(lightweight.charts[0]);
-    expect(current?.options.price).toBe(ACCEPTED);
-    expect(current?.options.color).toBe('#D4FF00');
-    [85.42, 73.18, 70.23, 60.29].forEach((other) => expect(current?.options.price).not.toBe(other));
-    await act(async () => root.unmount());
-  });
-
-  it('keeps the accepted-price line through a live tick, a symbol change and a chart-type swap', async () => {
-    const { root } = mount();
-    await act(async () => root.render(withLevels()));
-    const chart = lightweight.charts[0];
-    expect(currentLineOf(chart)).toBeDefined();
-
-    // A live tick: same selection, one more recent close.
-    const ticked = [...data];
-    ticked[ticked.length - 1] = { ...ticked[ticked.length - 1], close: 999 };
-    await act(async () => root.render(
-      <TechnicalChartHost {...baseProps(ticked)} priceLines={priceLines} emaLines={emaLines} />,
-    ));
-    expect(currentLineOf(chart)).toBeDefined();
-
-    // A new symbol: a fresh dataset key and a fresh bar array.
-    await act(async () => root.render(
-      <TechnicalChartHost {...baseProps(bars(80))} datasetKey="RKLB:1D:1y" priceLines={priceLines} emaLines={emaLines} />,
-    ));
-    expect(currentLineOf(chart)).toBeDefined();
-
-    // A chart-type swap replaces the price series the lines hang off.
-    await act(async () => root.render(
-      <TechnicalChartHost {...baseProps(bars(80))} datasetKey="RKLB:1D:1y" chartType="line" priceLines={priceLines} emaLines={emaLines} />,
-    ));
-    expect(currentLineOf(chart)?.options.price).toBe(ACCEPTED);
-    expect(currentLineOf(chart)?.options.lineStyle).toBe(2);
-    await act(async () => root.unmount());
-  });
-
-  it('follows a moving accepted price instead of pinning the first one drawn', async () => {
-    const { root } = mount();
-    await act(async () => root.render(withLevels()));
-    const moved = priceLines.map((line) => (line.id === 'current' ? { ...line, price: 61.5 } : line));
-    await act(async () => root.render(
-      <TechnicalChartHost {...baseProps(data)} priceLines={moved} emaLines={emaLines} />,
-    ));
-    const lines = attachedLines(lightweight.charts[0]);
-    expect(lines.filter((line) => line.options.lineStyle === 2)).toHaveLength(1);
-    expect(lines.find((line) => line.options.lineStyle === 2)?.options.price).toBe(61.5);
-    await act(async () => root.unmount());
-  });
-
-  it('reaches the overlay primitive with one label per level', async () => {
-    const { root } = mount();
-    await act(async () => root.render(withLevels()));
-    const primitive = candlesOf(lightweight.charts[0]).attachPrimitive.mock.calls[0][0] as {
-      currentSpec(): { lines: Array<{ id: string; side?: string; drawLine?: boolean }> };
-    };
-    const lines = primitive.currentSpec().lines;
-    expect(lines.map((line) => line.id)).toEqual([
-      'R1', 'R2', 'R3', 'S1', 'S2', 'S3',
-    ]);
-    // The strokes belong to the price lines and the EMA series; this layer is text.
-    expect(lines.every((line) => line.drawLine === false)).toBe(true);
     await act(async () => root.unmount());
   });
 });

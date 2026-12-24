@@ -19,6 +19,7 @@ vi.mock('@/app/alerts/actions', () => ({ createAlertAction: hoisted.create, setA
 
 import { createPriceDisplay, PriceDisplayProvider } from '@/src/components/stock/price-display';
 import { TechnicalAnalysisChart } from './TechnicalAnalysisChart';
+import { NEWS_RETRY_DELAYS_MS } from './useChartNews';
 
 const PRICE = 206.87;
 const level = (index: number) => 205 + 8 * Math.sin(index / 5);
@@ -40,7 +41,8 @@ let answers: { context: unknown; news: unknown; candles: unknown };
 let host: HTMLDivElement;
 let root: Root;
 const fetched: string[] = [];
-const at = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+// Menus open at the end of the document, outside the host.
+const at = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const flush = async () => { for (let turn = 0; turn < 6; turn += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 
 async function mount(overrides: Partial<React.ComponentProps<typeof TechnicalAnalysisChart>> = {}, bahtRate: number | null = null) {
@@ -49,9 +51,9 @@ async function mount(overrides: Partial<React.ComponentProps<typeof TechnicalAna
       <PriceDisplayProvider value={createPriceDisplay('USD', bahtRate ? 'THB' : 'USD', bahtRate)}><TechnicalAnalysisChart
         symbol="AAPL" interval="1D" range="1y" prices={prices} datasetKey="AAPL:1D" currentPrice={PRICE}
         priceAdjustment={resolvePriceAdjustment({ interval: '1D', requested: true, providerAdjusted: true, source: 'x' })}
-        currency="$" preferences={{ ...DEFAULT_CHART_PREFERENCES, options: false }} usEquity adjusted
+        currency="$" preferences={{ ...DEFAULT_CHART_PREFERENCES, panelTab: 'zone' }} usEquity adjusted
         onSelectInterval={() => undefined} onSelectRange={() => undefined} onToggleFavoriteInterval={() => undefined}
-        onToggleFavoriteRange={() => undefined} onChartType={() => undefined} onToggle={() => undefined}
+        onToggleFavoriteRange={() => undefined} onChartType={() => undefined} onToggle={() => undefined} onTabChange={() => undefined}
         {...overrides}
       /></PriceDisplayProvider>
     </EntitlementProvider>,
@@ -74,36 +76,69 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
+const PLAN = { preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab: 'plan' as const } };
+const OPTIONS = { preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab: 'options' as const } };
+const costOnChart = () => hoisted.chart!.overlay.lines.find((line) => line.id === 'cost');
+const press = async (id: string) => { await act(async () => at(id)!.click()); await flush(); };
+
+describe('what each tab draws', () => {
+  it('draws one kind of level at a time, and the price now on all of them', async () => {
+    answers.context = { signedIn: true, position: HELD, alerts: [] };
+    const drawn = () => new Set(hoisted.chart!.overlay.lines.map((line) => line.id.split('-')[0]));
+    await mount();
+    expect(drawn()).toEqual(new Set(['zone', 'cost', 'current']));
+    await mount(PLAN);
+    expect(drawn()).toEqual(new Set(['plan', 'cost', 'current']));
+    expect(hoisted.chart!.overlay.bands).toEqual([]);
+    await mount(OPTIONS);
+    expect(drawn()).toEqual(new Set(['current']));
+  });
+
+  it('highlights the zone picked in the list', async () => {
+    await mount();
+    const row = host.querySelector<HTMLElement>('li[data-testid^="sr-zone-"]')!;
+    await act(async () => row.querySelector('button')!.click());
+    expect(row.dataset.selected).toBe('true');
+    expect(hoisted.chart!.overlay.lines.filter((line) => line.id !== 'current' && line.pinned)).toHaveLength(1);
+    await act(async () => row.querySelector('button')!.click());
+    expect(row.dataset.selected).toBe('false');
+  });
+});
+
 describe('my cost on the chart', () => {
   it('draws the real cost and measures the plan from it', async () => {
     answers.context = { signedIn: true, position: HELD, alerts: [] };
-    await mount();
-    expect(hoisted.chart!.overlaySpec.lines.find((line) => line.id === 'cost')).toMatchObject({ price: 180, side: 'left', label: 'ต้นทุน 180.00 (+14.9%)' });
-    expect(at('my-cost')!.textContent).toContain('ต้นทุนของฉัน $180.00 · กำไร $268.70 (+14.93%)');
-    expect(at('sr-plan-holder')!.textContent).toContain('คุณถืออยู่ ต้นทุน $180.00');
+    await mount(PLAN);
+    expect(costOnChart()).toMatchObject({ price: 180, tag: { text: 'ทุน  180.00' } });
+    expect(at('my-cost')!.textContent).toContain('ต้นทุนของฉัน $180.00+14.93%');
+    expect(at('sr-plan-holder')!.textContent).toContain('หุ้นที่ถืออยู่ ต้นทุน $180.00');
+    await press('my-cost-info');
+    expect(at('my-cost')!.textContent).toContain('กำไร $268.70 จาก 10 หุ้น');
+    expect(at('my-cost')!.textContent).toContain('ไม่รวมปันผล');
   });
 
   it('keeps the general wording without shares', async () => {
-    await mount();
+    await mount(PLAN);
     expect(at('my-cost')).toBeNull();
-    expect(hoisted.chart!.overlaySpec.lines.some((line) => line.id === 'cost')).toBe(false);
+    expect(costOnChart()).toBeUndefined();
     expect(at('sr-plan-holder')!.textContent).toContain('ถ้าถืออยู่แล้ว');
   });
 
   it('shows only the percentage while money is hidden', async () => {
     hoisted.moneyVisible = false;
     answers.context = { signedIn: true, position: HELD, alerts: [] };
-    await mount();
+    await mount(PLAN);
+    await press('my-cost-info');
     expect(at('my-cost')!.textContent).toContain('+14.93%');
     expect(host.textContent).not.toMatch(/180\.00|268\.70/);
-    expect(hoisted.chart!.overlaySpec.lines.some((line) => line.id === 'cost')).toBe(false);
+    expect(costOnChart()).toBeUndefined();
   });
 
   it('draws nothing when a split makes the cost unknowable, or on another currency', async () => {
     answers.context = { signedIn: true, position: { status: 'split-unclear' }, alerts: [] };
     await mount();
     expect(at('my-cost')!.textContent).toContain('ยังไม่ขีดเส้นต้นทุน');
-    expect(hoisted.chart!.overlaySpec.lines.some((line) => line.id === 'cost')).toBe(false);
+    expect(costOnChart()).toBeUndefined();
     await mount({ currency: 'THB ' });
     expect(at('my-cost')).toBeNull();
   });
@@ -114,23 +149,24 @@ describe('while the page shows baht', () => {
     hoisted.create.mockImplementation(async (input: { targetValue: number }) => ({ ok: true, alert: { id: 'new', ...input } }));
     answers.context = { signedIn: true, position: HELD, alerts: [] };
     await mount();
-    const readout = at('chart-readout-ohlc')!.textContent;
-    const dollars = hoisted.chart!.overlaySpec.bands.filter((band) => band.id.startsWith('zone-'));
+    const readout = at('chart-readout')!.textContent;
+    const dollars = hoisted.chart!.overlay.bands;
+    expect(dollars.length).toBeGreaterThan(0);
     await mount({}, 32);
-    expect(at('chart-readout-ohlc')!.textContent).not.toBe(readout);
+    expect(at('chart-readout')!.textContent).not.toBe(readout);
     // Where things are drawn never moves; only what they say.
-    expect(hoisted.chart!.overlaySpec.bands.filter((band) => band.id.startsWith('zone-'))).toEqual(dollars);
-    expect(hoisted.chart!.overlaySpec.lines.find((line) => line.id === 'cost')).toMatchObject({ price: 180, label: 'ต้นทุน 5,760.00 (+14.9%)' });
-    expect(at('my-cost')!.textContent).toContain('฿5,760.00 · กำไร ฿8,598.40 (+14.93%)');
-    expect(at('sr-plan-holder')!.textContent).toContain('ต้นทุน ฿5,760.00');
-    const toggle = host.querySelector<HTMLButtonElement>('[data-testid="sr-zone-demand-1-alert"]')!;
-    await act(async () => toggle.click());
-    await flush();
+    expect(hoisted.chart!.overlay.bands).toEqual(dollars);
+    expect(costOnChart()).toMatchObject({ price: 180, tag: { text: 'ทุน  5,760.00' } });
+    expect(at('my-cost')!.textContent).toContain('฿5,760.00+14.93%');
+    await act(async () => at('sr-zone-demand-1')!.querySelector('button')!.click());
+    await press('sr-zone-demand-1-alert');
     const { targetValue } = hoisted.create.mock.calls[0][0];
     expect(targetValue).toBeLessThan(PRICE);
     expect(dollars.some((band) => targetValue >= band.low && targetValue <= band.high)).toBe(true);
     // Still recognised as this zone's alert once saved.
-    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    expect(at('sr-zone-demand-1-alert')!.getAttribute('aria-pressed')).toBe('true');
+    await mount({ ...PLAN }, 32);
+    expect(at('sr-plan-holder')!.textContent).toContain('ต้นทุน ฿5,760.00');
   });
 });
 
@@ -148,51 +184,65 @@ describe('news on the chart', () => {
     expect(at('chart-news-panel')).toBeNull();
   });
 
-  it('says there is none, or that loading failed and can be retried', async () => {
+  it('says nothing at all when there is no news or it cannot be read', async () => {
     await mount();
-    expect(at('chart-news-status')!.textContent).toContain('ยังไม่มีข่าว');
+    expect(hoisted.chart!.newsMarkers).toEqual([]);
+    expect(host.textContent).not.toContain('ข่าว');
     answers.news = null;
     await mount({ symbol: 'MSFT' });
-    expect(at('chart-news-status')!.textContent).toContain('โหลดข่าวไม่สำเร็จ');
-    answers.news = { news: [story('a', `${days[90]}T15:00:00.000Z`)] };
-    await act(async () => at('chart-news-status')!.querySelector('button')!.click());
-    await flush();
-    expect(at('chart-news-status')!.textContent).toContain('แตะเพื่ออ่าน');
+    expect(hoisted.chart!.newsMarkers).toEqual([]);
+    expect(host.textContent).not.toContain('ข่าว');
+  });
+
+  it('tries again by itself after a failed load', async () => {
+    vi.useFakeTimers();
+    try {
+      answers.news = null;
+      await act(async () => { void mount(); await vi.advanceTimersByTimeAsync(100); });
+      expect(hoisted.chart!.newsMarkers).toEqual([]);
+      answers.news = { news: [story('a', `${days[90]}T15:00:00.000Z`)] };
+      await act(async () => { await vi.advanceTimersByTimeAsync(NEWS_RETRY_DELAYS_MS[0] + 100); });
+      expect(hoisted.chart!.newsMarkers).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
   });
 });
 
 describe('zone alerts', () => {
-  const toggle = () => host.querySelector<HTMLButtonElement>('[data-testid^="sr-zone-demand-"][data-testid$="-alert"]')!;
+  const toggle = () => host.querySelector<HTMLButtonElement>('[data-testid="sr-zone-demand-1-alert"]')!;
+  const open = async () => { await act(async () => at('sr-zone-demand-1')!.querySelector('button')!.click()); };
 
   it('creates one ordinary price alert, then switches that same one off', async () => {
     hoisted.create.mockImplementation(async (input: { targetValue: number }) => ({ ok: true, alert: { id: 'new', ...input } }));
     hoisted.setEnabled.mockResolvedValue({ ok: true });
     await mount();
-    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    await open();
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
     await act(async () => toggle().click());
     await flush();
     expect(hoisted.create).toHaveBeenCalledWith(expect.objectContaining({ symbol: 'AAPL', condition: 'below', enabled: true }));
-    expect(toggle().getAttribute('aria-checked')).toBe('true');
-    // Switching an alert is not selecting the zone.
-    expect(toggle().closest('li')!.dataset.selected).toBe('false');
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    // Switching an alert does not close the zone it belongs to.
+    expect(at('sr-zone-demand-1')!.dataset.selected).toBe('true');
     await act(async () => toggle().click());
     await flush();
     expect(hoisted.setEnabled).toHaveBeenCalledWith('new', false);
-    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
   });
 
   it('stays off and says why when saving fails', async () => {
     hoisted.create.mockResolvedValue({ ok: false, code: 'database', message: 'บันทึกไม่สำเร็จ' });
     await mount();
+    await open();
     await act(async () => toggle().click());
     await flush();
-    expect(toggle().getAttribute('aria-checked')).toBe('false');
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
     expect(host.querySelector('[role="alert"]')!.textContent).toBe('บันทึกไม่สำเร็จ');
   });
 
   it('offers sign-in instead of a switch to a visitor', async () => {
     answers.context = { signedIn: false, position: { status: 'none' }, alerts: [] };
     await mount();
+    await open();
     expect(toggle()).toBeNull();
     expect(at('sr-alert-note')!.textContent).toContain('เข้าสู่ระบบ');
   });
@@ -210,20 +260,20 @@ describe('SPY / QQQ', () => {
     answers.candles = candles(days.map((_day, index) => 400 + index));
     await mount();
     expect(fetched.some((url) => url.includes('/candles'))).toBe(false);
-    await act(async () => at('chart-compare-SPY')!.click());
-    await flush();
+    await press('compare-trigger');
+    await press('chart-compare-SPY');
     expect(fetched.find((url) => url.includes('/candles'))).toContain('symbol=SPY&interval=1D&range=1y&adjusted=true&session=regular');
     expect(at('chart-compare-reading-SPY')!.textContent).toContain('+24.75%');
     expect(hoisted.chart!.compareLines![0].points[0].value).toBeCloseTo(prices[0].close, 8);
-    await act(async () => at('chart-compare-SPY')!.click());
+    await press('chart-compare-SPY');
     expect(hoisted.chart!.compareLines).toEqual([]);
   });
 
   it('reports a failed load, and does not offer a symbol against itself', async () => {
     await mount({ symbol: 'QQQ' });
+    await press('compare-trigger');
     expect(at('chart-compare-QQQ')).toBeNull();
-    await act(async () => at('chart-compare-SPY')!.click());
-    await flush();
+    await press('chart-compare-SPY');
     expect(at('chart-compare-reading-SPY')!.textContent).toContain('โหลดไม่สำเร็จ');
   });
 });
@@ -231,7 +281,6 @@ describe('SPY / QQQ', () => {
 it('asks for none of this on an instrument that is not a US stock', async () => {
   await mount({ usEquity: false });
   expect(fetched).toEqual([]);
-  expect(at('chart-compare')).toBeNull();
-  expect(at('chart-news-status')).toBeNull();
-  expect(at('chart-conditions')!.textContent).toContain('EMA 20');
+  expect(at('compare-trigger')).toBeNull();
+  expect(hoisted.chart!.newsMarkers).toEqual([]);
 });

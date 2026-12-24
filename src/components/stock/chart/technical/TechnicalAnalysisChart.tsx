@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { UTCTimestamp } from 'lightweight-charts';
 import type { CandleInterval, CandleRange, CandleSession } from '@/src/lib/market-data/candles/contracts';
 import {
@@ -30,8 +30,7 @@ import {
   type VrvpInputCandle,
 } from '@/src/lib/analytics/institutional-sr/visible-range-profile';
 import { buildInstitutionalOverlaySpec } from '@/src/lib/analytics/institutional-sr/overlay-spec';
-import { buildOptionsSrOverlay } from '@/src/lib/analytics/options-sr';
-import type { ChartPreferences } from '@/src/lib/analytics/timeframe';
+import type { ChartPanelTab, ChartPreferences } from '@/src/lib/analytics/timeframe';
 import { intervalOption, rangeOption } from '@/src/lib/analytics/timeframe';
 import type { PriceAdjustmentMeta } from '@/src/lib/analytics/price-adjustment';
 import { MarketTracer } from '@/src/lib/market-data/realtime';
@@ -42,25 +41,28 @@ import { useChartThemeColors } from '../useChartThemeColors';
 import { usePriceDisplay } from '../../price-display';
 import { formatPrice } from '@/src/utils/format';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
-import { buildPriceLineSpecs } from './level-lines';
 import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
 import { OptionsLevelsPanel } from './OptionsLevelsPanel';
 import { ChartReadout, type ReadoutStudy } from './ChartReadout';
 import { ChartAttribution } from '../ChartAttribution';
-import { TechnicalChartHost, type ChartPriceLineSpec, type CompareLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
+import { TechnicalChartHost, type CompareLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
 import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
-import { buildPlanOverlay, buildZoneOverlay } from './zone-overlay';
-import { BENCHMARK_COLORS, ChartCompare, type CompareReading } from './ChartCompare';
+import { buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, volumeProfileLevels, type ChartOverlay } from './chart-levels';
+import { ChartPanelTabs } from './ChartPanelTabs';
+import { ZoneTradePlanCard } from './ZoneTradePlanCard';
+import { ZONE_BACKTEST_FINDING } from './zone-backtest';
+import { DetailPopover } from '@/src/components/ui/DetailPopover';
+import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
+import { BENCHMARK_COLORS, ChartCompareReadings, type CompareReading } from './ChartCompare';
 import { ChartNewsPanel } from './ChartNewsPanel';
-import { COST_LINE_COLOR, MyCostLine } from './MyCostLine';
+import { MyCostLine } from './MyCostLine';
 import { useBenchmarks } from './useBenchmarks';
 import { useChartNews } from './useChartNews';
 import { useStockContext } from './useStockContext';
-import { compareWithBenchmark, type Benchmark } from '@/src/lib/analytics/benchmark-compare';
-import { chartSummary } from '@/src/lib/analytics/chart-summary';
+import { BENCHMARKS, compareWithBenchmark, type Benchmark } from '@/src/lib/analytics/benchmark-compare';
+import { volumeAverageLabel } from '@/src/lib/analytics/bar-readout';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
 import { pinNear, pinNews } from '@/src/lib/news/chart-days';
-import { resultAt } from '@/src/lib/portfolio/cost-line';
 import { scalePlan, scaleRow } from './price-scale';
 
 const chartTracer = new MarketTracer();
@@ -86,8 +88,6 @@ export interface TechnicalAnalysisChartProps {
   prices: readonly CanonicalBarInput[];
   datasetKey: string;
   currentPrice?: number | null;
-  /** Human-readable provenance of the accepted price, shown on the S/R panel. */
-  priceProvenance?: string | null;
   priceAdjustment: PriceAdjustmentMeta;
   currency: string;
   pricePrecision?: number;
@@ -98,14 +98,16 @@ export interface TechnicalAnalysisChartProps {
   onToggleFavoriteRange(range: CandleRange): void;
   onChartType(type: ChartPreferences['chartType']): void;
   onToggle(key: ToolbarToggleKey): void;
+  onTabChange(tab: ChartPanelTab): void;
+  /** Where the data came from and how fresh it is; the line under the chart. */
+  footer?: ReactNode;
   /**
    * Whether options are LISTED on this instrument at all — the instrument's own
    * classification, not an entitlement and not a loading state.
    *
    * Defaults true so every existing equity/ETF caller is unchanged. False for
-   * the kinds nothing writes contracts on: the toolbar toggle and the whole
-   * Options section disappear rather than sitting there as a control whose only
-   * possible answer is "ไม่มีข้อมูล".
+   * the kinds nothing writes contracts on: the options tab disappears rather
+   * than sitting there as a control whose only possible answer is "ไม่มีข้อมูล".
    */
   optionsAvailable?: boolean;
   /**
@@ -154,7 +156,6 @@ export function TechnicalAnalysisChart({
   prices,
   datasetKey,
   currentPrice,
-  priceProvenance,
   priceAdjustment,
   currency,
   pricePrecision = 2,
@@ -165,6 +166,8 @@ export function TechnicalAnalysisChart({
   onToggleFavoriteRange,
   onChartType,
   onToggle,
+  onTabChange,
+  footer,
   optionsAvailable = true,
   usEquity = false,
   session = 'regular',
@@ -179,8 +182,7 @@ export function TechnicalAnalysisChart({
   const shown = (value: number) => formatPrice(value * priceScale, { precision: pricePrecision });
   const [visibleRange, setVisibleRange] = useState<VisibleLogicalRange | null>(null);
   const [pointedTime, setPointedTime] = useState<number | null>(null);
-  const [highlightedZone, setHighlightedZone] = useState<string | null>(null);
-  const [planOnChart, setPlanOnChart] = useState(false);
+  const [pickedZone, setPickedZone] = useState<string | null>(null);
   const [pinTime, setPinTime] = useState<number | null>(null);
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
   const [actions, setActions] = useState<{ reset: () => void; fit: () => void } | null>(null);
@@ -242,8 +244,6 @@ export function TechnicalAnalysisChart({
     ] : []),
   ], [emaLines, rsi, macd, pricePrecision, priceScale]);
 
-  const summary = useMemo(() => chartSummary(bars, acceptedPrice), [bars, acceptedPrice]);
-
   // ── The reader's own cost and alerts ───────────────────────────────────────
   const { visible: moneyVisible } = usePortfolioPrivacy();
   const { position: ownPosition, zoneAlerts } = useStockContext(symbol, usEquity);
@@ -254,7 +254,7 @@ export function TechnicalAnalysisChart({
   // ── News pins ──────────────────────────────────────────────────────────────
   // Keyed on the settled bars: a live tick must not regroup two hundred stories.
   const news = useChartNews(symbol, usEquity);
-  const pins = useMemo(() => pinNews(news.articles, historyBars, interval), [news.articles, historyBars, interval]);
+  const pins = useMemo(() => pinNews(news, historyBars, interval), [news, historyBars, interval]);
   const selectedPin = pins.find((pin) => pin.time === pinTime) ?? null;
   const onTapBar = useCallback((time: number | null) => {
     // A finger is wider than a bar, so the next bar over counts too.
@@ -296,21 +296,13 @@ export function TechnicalAnalysisChart({
   );
 
   // ── Options-driven levels (real open interest only) ────────────────────────
-  // `optionsAvailable` is the instrument gate and it comes first: with it false
-  // the hook is never enabled, so an instrument with no listed contracts issues
-  // zero expiration and zero chain requests no matter what the toggle remembers
-  // from the last equity the reader looked at.
+  // `optionsAvailable` is the instrument gate and it comes first: an instrument
+  // with no listed contracts issues zero expiration and zero chain requests. For
+  // the rest the chain is read whichever tab is open, because its walls are also
+  // marked on the zones they fall in.
   const optionsTicker = symbol.trim().length > 0 && optionsAvailable;
-  const optionsSr = useOptionsSupportResistance({
-    symbol,
-    acceptedPrice,
-    enabled: preferences.options && optionsTicker,
-    active: true,
-  });
-  const optionsOverlay = useMemo(
-    () => buildOptionsSrOverlay(optionsSr.result, preferences.options && optionsTicker),
-    [optionsSr.result, preferences.options, optionsTicker],
-  );
+  const optionsSr = useOptionsSupportResistance({ symbol, acceptedPrice, enabled: optionsTicker, active: true });
+  const tab: ChartPanelTab = preferences.panelTab === 'options' && !optionsTicker ? 'zone' : preferences.panelTab;
 
   // ── Supply / Demand zones over the displayed finalized bars ────────────────
   // Geometry and touch history depend on the bars only, so a live tick or a
@@ -323,18 +315,18 @@ export function TechnicalAnalysisChart({
     [analysisBars],
   );
   // Confluence uses only what this surface already has: the visible VPVR when
-  // the reader has it on, and the Options walls when that section is loaded.
+  // the reader has it on, and the option walls once they are loaded.
   const zoneConfluence = useMemo<ZoneConfluenceInput>(() => {
     const options = optionsSr.result;
     return {
       volumeProfile: visibleProfile?.status === 'available'
         ? { poc: visibleProfile.poc, hvn: visibleProfile.hvn }
         : null,
-      optionWalls: preferences.options && optionsTicker && options?.status === 'available'
+      optionWalls: optionsTicker && options?.status === 'available'
         ? { callWall: options.callWall?.price ?? null, putWall: options.putWall?.price ?? null, maxPain: options.maxPain?.price ?? null }
         : null,
     };
-  }, [visibleProfile, optionsSr.result, preferences.options, optionsTicker]);
+  }, [visibleProfile, optionsSr.result, optionsTicker]);
   const zoneResult = useMemo(
     () => classifySupplyDemandZones(zoneDetection, acceptedPrice, zoneConfluence),
     [zoneDetection, acceptedPrice, zoneConfluence],
@@ -357,32 +349,19 @@ export function TechnicalAnalysisChart({
       : null),
     [contextEntitled, zoneResult, acceptedPrice],
   );
-  // A highlight that no longer names a drawn zone simply stops applying.
-  const highlightedZoneId = zones.some((zone) => zone.id === highlightedZone) ? highlightedZone : null;
+  // A pick that no longer names a drawn zone simply stops applying.
+  const selectedZone = zones.some((zone) => zone.id === pickedZone) ? pickedZone : null;
 
-  // ── Overlays and price lines ───────────────────────────────────────────────
-  // Level and accepted-price colours come from the live appearance: the canvas
-  // needs literal values, and the light tokens are much darker than the dark ones.
+  // ── What the open tab draws ────────────────────────────────────────────────
+  // The canvas needs literal colours, and the light tokens are much darker than
+  // the dark ones, so they come from the live appearance.
   const themeColors = useChartThemeColors();
-  const zoneOverlay = useMemo(() => (preferences.supportResistance
-    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, scale: priceScale, colors: themeColors, showWeakness: contextEntitled })
-    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, priceScale, themeColors, contextEntitled]);
-
-  const planLines = useMemo(
-    () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, scale: priceScale, colors: themeColors }) : []),
-    [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, priceScale, themeColors],
-  );
-  const costLines = useMemo(() => {
-    if (!heldCost) return [];
-    const percent = acceptedPrice == null ? null : resultAt(acceptedPrice, heldCost).percent;
-    const change = percent == null ? '' : ` (${percent > 0 ? '+' : ''}${percent.toFixed(1)}%)`;
-    return [{
-      id: 'cost', price: heldCost.averageCost, color: COST_LINE_COLOR, dashed: false, side: 'left' as const,
-      label: `ต้นทุน ${formatPrice(heldCost.averageCost * priceScale, { precision: pricePrecision })}${change}`,
-    }];
-  }, [heldCost, acceptedPrice, pricePrecision, priceScale]);
-  const overlaySpec = useMemo(() => {
-    const base = buildInstitutionalOverlaySpec({
+  const overlay = useMemo<ChartOverlay>(() => {
+    const text = { precision: pricePrecision, scale: priceScale };
+    const zoneLevels = tab === 'zone'
+      ? buildZoneLevels({ zones, selectedId: selectedZone, price: acceptedPrice, text, colors: themeColors })
+      : { bands: [], lines: [] };
+    const profile = buildInstitutionalOverlaySpec({
       showZones: false,
       profile: visibleProfile,
       showVolumeProfile: showVpvr,
@@ -390,20 +369,19 @@ export function TechnicalAnalysisChart({
       showVolumeProfileHistogram: showVpvr,
     });
     return {
-      // Zone boxes first so the Options wall lines paint over them.
-      bands: [...zoneOverlay.bands, ...base.bands, ...optionsOverlay.bands],
-      lines: [...base.lines, ...optionsOverlay.lines, ...zoneOverlay.labels, ...planLines, ...costLines],
-      ...(base.histogram ? { histogram: base.histogram } : {}),
+      bands: zoneLevels.bands,
+      lines: [
+        ...zoneLevels.lines,
+        ...(tab === 'plan' ? buildPlanLevels(zonePlan, text, themeColors) : []),
+        ...(tab === 'options' ? buildOptionLevels(optionsSr.result, acceptedPrice, text, themeColors) : []),
+        ...volumeProfileLevels(profile.lines, text, themeColors),
+        ...(heldCost && tab !== 'options' ? [costLine(heldCost.averageCost, text, themeColors)] : []),
+        // Last, so nothing at the same price is painted over it.
+        ...currentPriceLine(acceptedPrice, text, themeColors),
+      ],
+      ...(profile.histogram ? { histogram: profile.histogram } : {}),
     };
-  }, [visibleProfile, showVpvr, optionsOverlay, zoneOverlay, planLines, costLines]);
-
-  // Only the accepted price is a price line now; zones are boxes, not lines.
-  const priceLines = useMemo<ChartPriceLineSpec[]>(() => buildPriceLineSpecs({
-    acceptedPrice,
-    levels: null,
-    showLevels: false,
-    colors: themeColors,
-  }), [acceptedPrice, themeColors]);
+  }, [tab, zones, selectedZone, acceptedPrice, pricePrecision, priceScale, themeColors, visibleProfile, showVpvr, zonePlan, optionsSr.result, heldCost]);
 
   // ── Live tick: candle and volume always move together ──────────────────────
   useEffect(() => {
@@ -459,49 +437,12 @@ export function TechnicalAnalysisChart({
   const onPointBar = useCallback((time: number | null) => setPointedTime(time), []);
   const onReady = useCallback((next: { reset: () => void; fit: () => void } | null) => setActions(next), []);
 
-  const optionsResult = optionsSr.result;
+  const intraday = interval !== '1D' && interval !== 'Week' && interval !== 'Month';
+  const shownRows = srRows.map((row) => scaleRow(row, priceScale));
+  const note = 'px-4 text-[13px] leading-relaxed text-[var(--text-secondary)]';
 
   return (
-    <section className="overflow-hidden rounded-xl border border-slate-800 bg-[#141722]" data-testid="technical-analysis-chart">
-      <ChartToolbar
-        interval={interval}
-        range={range}
-        preferences={preferences}
-        optionsAvailable={optionsTicker}
-        onSelectInterval={onSelectInterval}
-        onSelectRange={onSelectRange}
-        onToggleFavoriteInterval={onToggleFavoriteInterval}
-        onToggleFavoriteRange={onToggleFavoriteRange}
-        onChartType={onChartType}
-        onToggle={onToggle}
-        onResetView={() => actions?.reset()}
-      />
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#242733] px-3 py-1.5 text-[11px] text-slate-500">
-        <span className="font-mono text-slate-300">{symbol}</span>
-        <span>แท่ง {intervalOption(interval).label}</span>
-        <span>ช่วงข้อมูล {rangeOption(range).label}</span>
-        <span data-testid="price-adjustment-label">
-          ราคา: {priceAdjustment.mode === 'adjusted' ? 'Adjusted' : 'Raw'} · {priceAdjustment.label}
-        </span>
-        <span>{bars.length.toLocaleString()} แท่ง</span>
-      </div>
-      {priceAdjustment.downgradeReason && (
-        <p className="border-b border-[#242733] px-3 py-1.5 text-[11px] text-amber-300">{priceAdjustment.downgradeReason}</p>
-      )}
-
-      <ChartReadout
-        bars={bars}
-        time={pointedTime}
-        interval={interval}
-        precision={pricePrecision}
-        scale={priceScale}
-        studies={studies}
-        transformed={preferences.chartType === 'heikin-ashi'}
-      />
-      {summary && (
-        <p className="border-b border-[#242733] px-3 py-1.5 text-[11px] text-slate-300" data-testid="chart-conditions">{summary}</p>
-      )}
+    <div className="space-y-4" data-testid="technical-analysis-chart">
       <MyCostLine
         position={position}
         price={acceptedPrice}
@@ -510,113 +451,128 @@ export function TechnicalAnalysisChart({
         visible={moneyVisible}
         adjusted={priceAdjustment.mode === 'adjusted'}
       />
-      {usEquity && (
-        <ChartCompare
-          symbol={symbol}
-          selected={benchmarks}
-          readings={compareReadings}
-          intraday={interval !== '1D' && interval !== 'Week' && interval !== 'Month'}
-          onToggle={(item) => setBenchmarks((current) => (current.includes(item) ? current.filter((other) => other !== item) : [...current, item]))}
-          onRetry={retryBenchmark}
-        />
-      )}
 
-      <div className="relative">
-        <TechnicalChartHost
-          bars={bars}
-          chartType={preferences.chartType}
-          volumeVisible={preferences.volume}
-          emaLines={emaLines}
-          rsi={rsi}
-          macd={macd}
-          priceLines={priceLines}
-          overlaySpec={overlaySpec}
-          datasetKey={datasetKey}
-          pricePrecision={pricePrecision}
-          priceScale={priceScale}
-          onVisibleRangeChange={onVisibleRangeChange}
-          onPointBar={onPointBar}
-          onTapBar={onTapBar}
-          newsMarkers={pins}
-          compareLines={compareLines}
-          onReady={onReady}
-        />
+      <div className="flex flex-wrap items-start gap-5">
+        <section aria-label="กราฟราคา" className="min-w-0 flex-[999_1_min(560px,100%)] space-y-2.5 rounded-2xl bg-[var(--chart-bg)] pb-3 pt-3.5">
+          <ChartToolbar
+            interval={interval}
+            range={range}
+            preferences={preferences}
+            benchmarks={usEquity ? BENCHMARKS.filter((item) => item !== symbol.toUpperCase()) : []}
+            selectedBenchmarks={benchmarks}
+            onSelectInterval={onSelectInterval}
+            onSelectRange={onSelectRange}
+            onToggleFavoriteInterval={onToggleFavoriteInterval}
+            onToggleFavoriteRange={onToggleFavoriteRange}
+            onChartType={onChartType}
+            onToggle={onToggle}
+            onToggleBenchmark={(item) => setBenchmarks((current) => (current.includes(item) ? current.filter((other) => other !== item) : [...current, item]))}
+            onResetView={() => actions?.reset()}
+          />
+
+          <ChartReadout bars={bars} time={pointedTime} interval={interval} precision={pricePrecision} scale={priceScale} studies={studies}>
+            {compareReadings.length > 0 && (
+              <ChartCompareReadings symbol={symbol} readings={compareReadings} intraday={intraday} onRetry={retryBenchmark} />
+            )}
+          </ChartReadout>
+
+          <TechnicalChartHost
+            bars={bars}
+            chartType={preferences.chartType}
+            volumeVisible={preferences.volume}
+            emaLines={emaLines}
+            rsi={rsi}
+            macd={macd}
+            overlay={overlay}
+            datasetKey={datasetKey}
+            pricePrecision={pricePrecision}
+            priceScale={priceScale}
+            onVisibleRangeChange={onVisibleRangeChange}
+            onPointBar={onPointBar}
+            onTapBar={onTapBar}
+            newsMarkers={pins}
+            compareLines={compareLines}
+            onReady={onReady}
+          />
+
+          {selectedPin && <ChartNewsPanel pins={pins} selected={selectedPin} interval={interval} onSelect={setPinTime} />}
+
+          {rsiUnavailable && <p className={note}>RSI: {rsiUnavailable}</p>}
+          {macdUnavailable && <p className={note}>MACD: {macdUnavailable}</p>}
+          {showVpvr && visibleProfile?.status === 'unavailable' && <p className={note}>VPVR ยังใช้ไม่ได้: {visibleProfile.reason}</p>}
+
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4">
+            {/* The chart library's licence notice and link. Unconditional: the plot no
+                longer carries the built-in mark, so this line is what satisfies it. */}
+            <ChartAttribution className="!text-[13px]" />
+            <div className="flex flex-wrap items-center gap-x-3 text-[13px] text-[var(--text-muted)]">
+              {footer}
+              <DetailPopover triggerLabel="ดูข้อมูลของกราฟนี้" title="ข้อมูลของกราฟนี้" testId="chart-info">
+                <div className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+                  <p>{symbol} · แท่ง {intervalOption(interval).label} · ช่วงข้อมูล {rangeOption(range).label} · {bars.length.toLocaleString()} แท่ง</p>
+                  <p data-testid="price-adjustment-label">ราคา: {priceAdjustment.mode === 'adjusted' ? 'Adjusted' : 'Raw'} · {priceAdjustment.label}</p>
+                  {priceAdjustment.downgradeReason && <p>{priceAdjustment.downgradeReason}</p>}
+                  <p>วอลุ่ม “เท่า” เทียบกับเฉลี่ย {volumeAverageLabel(interval)}ก่อนหน้า</p>
+                  {preferences.chartType === 'heikin-ashi' && <p>ตัวเลขเหนือกราฟเป็นราคาจริง ไม่ใช่ค่าที่แปลงเป็น Heikin-Ashi</p>}
+                  {pins.length > 0 && <p>จุดเหนือแท่งคือข่าวในช่วงนั้น แตะเพื่ออ่าน</p>}
+                  {showVpvr && visibleProfile?.status === 'available' && (
+                    <p data-testid="vpvr-summary">
+                      VPVR (ช่วงที่มองเห็น {visibleProfile.candleCount} แท่ง): POC {shownCurrency}{shown(visibleProfile.poc)} · VAH {shownCurrency}{shown(visibleProfile.vah)} · VAL {shownCurrency}{shown(visibleProfile.val)}
+                    </p>
+                  )}
+                </div>
+              </DetailPopover>
+            </div>
+          </div>
+        </section>
+
+        <ChartPanelTabs tab={tab} optionsAvailable={optionsTicker} onSelect={onTabChange}>
+          {tab === 'zone' && (
+            <SupportResistancePanel
+              rows={shownRows}
+              acceptedPrice={acceptedPrice === null ? null : acceptedPrice * priceScale}
+              basisLabel={zoneBasisLabel(interval)}
+              unavailableReason={zoneResult.status === 'unavailable' ? zoneResult.reason : null}
+              methodology={zoneResult.status === 'available' ? zoneResult.methodology : null}
+              currency={shownCurrency}
+              contextEntitled={contextEntitled}
+              selectedId={selectedZone}
+              onSelectZone={setPickedZone}
+              zoneAlerts={zoneAlerts}
+            />
+          )}
+          {tab === 'plan' && (zonePlan ? (
+            <ZoneTradePlanCard
+              plan={scalePlan(zonePlan, priceScale)}
+              currency={shownCurrency}
+              entryRow={zonePlan.status === 'ready' ? shownRows.find((row) => row.id === zonePlan.entryZoneId) : null}
+              position={heldCost && { quantity: heldCost.quantity, averageCost: heldCost.averageCost * priceScale }}
+            />
+          ) : (
+            <div className="space-y-3 text-sm leading-relaxed text-[var(--text-secondary)]" data-testid="sr-plan-none">
+              <p data-testid="sr-backtest-disclaimer">{ZONE_BACKTEST_FINDING}</p>
+              {contextEntitled
+                ? <p>{zoneResult.status === 'unavailable' ? zoneResult.reason : 'ยังไม่มีราคาปัจจุบันสำหรับสร้างแผน'}</p>
+                : <LockedNotice capability="chart.sr.context" source="chart.sr-plan" />}
+            </div>
+          ))}
+          {tab === 'options' && (
+            <OptionsLevelsPanel
+              chain={optionsSr.chain}
+              result={optionsSr.result}
+              loading={optionsSr.loading}
+              expirations={optionsSr.expirations}
+              selectedExpiration={optionsSr.selectedExpiration}
+              retryAt={optionsSr.retryAt}
+              currency={currency}
+              acceptedPrice={acceptedPrice}
+              onExpirationChange={optionsSr.setExpiration}
+              onRetry={optionsSr.refresh}
+            />
+          )}
+        </ChartPanelTabs>
       </div>
-
-      {/* The chart library's licence notice and link. Unconditional: the plot no
-          longer carries the built-in mark, so this footer is what satisfies it. */}
-      <ChartAttribution className="border-t border-[#242733] px-3 py-1.5"/>
-
-      {usEquity && (
-        <ChartNewsPanel
-          status={news.status}
-          pins={pins}
-          selected={selectedPin}
-          weekly={interval === 'Week'}
-          onSelect={setPinTime}
-          onRetry={news.retry}
-        />
-      )}
-
-      {(rsiUnavailable || macdUnavailable) && (
-        <p className="border-t border-[#242733] px-3 py-1.5 text-[11px] text-amber-300">
-          {rsiUnavailable && <span>RSI: {rsiUnavailable} </span>}
-          {macdUnavailable && <span>MACD: {macdUnavailable}</span>}
-        </p>
-      )}
-
-      {showVpvr && visibleProfile && (
-        <p className="border-t border-[#242733] px-3 py-1.5 text-[11px] text-slate-500" data-testid="vpvr-summary">
-          {visibleProfile.status === 'available'
-            ? `VPVR (ช่วงที่มองเห็น ${visibleProfile.candleCount} แท่ง): POC ${shownCurrency}${shown(visibleProfile.poc)} · VAH ${shownCurrency}${shown(visibleProfile.vah)} · VAL ${shownCurrency}${shown(visibleProfile.val)}`
-            : `VPVR ยังใช้ไม่ได้: ${visibleProfile.reason}`}
-        </p>
-      )}
-
-      {/*
-        Fixed page order below the toolbar: chart → Options → แนวรับ–แนวต้าน.
-        For every instrument that HAS options the section always occupies this
-        slot regardless of its own state, so the order is identical on mobile and
-        desktop; only its body is gated, and while it is collapsed the hook is
-        disabled, so a closed section issues zero provider requests.
-
-        `optionsAvailable` is a different question and the only thing that
-        removes the slot: it says nothing lists options on this instrument, so
-        there is no section to order.
-      */}
-      {optionsAvailable && <OptionsLevelsPanel
-        chain={optionsSr.chain}
-        result={optionsResult}
-        loading={optionsSr.loading}
-        expirations={optionsSr.expirations}
-        selectedExpiration={optionsSr.selectedExpiration}
-        retryAt={optionsSr.retryAt}
-        currency={currency}
-        expanded={preferences.options && optionsTicker}
-        onToggleExpanded={() => onToggle('options')}
-        onExpirationChange={optionsSr.setExpiration}
-        onRetry={optionsSr.refresh}
-      />}
-
-      <SupportResistancePanel
-        rows={srRows.map((row) => scaleRow(row, priceScale))}
-        atr={zoneResult.status === 'available' ? zoneResult.atr * priceScale : null}
-        acceptedPrice={acceptedPrice === null ? null : acceptedPrice * priceScale}
-        priceLabel={priceProvenance ?? null}
-        basisLabel={zoneBasisLabel(interval)}
-        unavailableReason={zoneResult.status === 'unavailable' ? zoneResult.reason : null}
-        methodology={zoneResult.status === 'available' ? zoneResult.methodology : null}
-        currency={shownCurrency}
-        contextEntitled={contextEntitled}
-        highlightedId={highlightedZoneId}
-        onSelectZone={setHighlightedZone}
-        plan={zonePlan && scalePlan(zonePlan, priceScale)}
-        planOnChart={planOnChart}
-        onTogglePlanOnChart={setPlanOnChart}
-        zoneAlerts={zoneAlerts}
-        position={heldCost && { quantity: heldCost.quantity, averageCost: heldCost.averageCost * priceScale }}
-      />
-    </section>
+    </div>
   );
 }
 

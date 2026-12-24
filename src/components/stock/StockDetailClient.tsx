@@ -39,6 +39,7 @@ import { nextReportOf } from './financials/next-report';
 import { PriceDisplayProvider, usePagePriceDisplay, usePriceDisplay } from './price-display';
 import { endAtPrice, type MiniChartPoint } from '@/src/lib/stock-detail/mini-chart-view';
 import { MiniPriceChart } from './MiniPriceChart';
+import { ChartHeaderSlot } from './chart/technical/chart-header-slot';
 import type { FxQuote } from '@/src/lib/market-data/fx/types';
 import {
   formatMarketCapitalization,
@@ -276,6 +277,7 @@ export function StockDetailClient({
   const router = useRouter();
   const { addToast } = useToast();
   const [tab, setTab] = useState('Overview');
+  const [chartHeaderSlot, setChartHeaderSlot] = useState<HTMLElement | null>(null);
   const [displayCurrency, setDisplayCurrency] = useState<PriceDisplayCurrency>('USD');
   const [watched, setWatched] = useState(initialWatched);
   const [pending, startTransition] = useTransition();
@@ -666,7 +668,7 @@ export function StockDetailClient({
           />
           <div className="min-w-0">
             <h1 className="truncate text-lg font-bold tracking-tight text-[var(--text)]">{symbol}</h1>
-            <p className="truncate text-xs text-[var(--text-muted)]">
+            <p className="truncate text-[13px] text-[var(--text-muted)]">
               {identity.name}{exchange ? ` · ${exchange}` : ''}
             </p>
           </div>
@@ -700,9 +702,9 @@ export function StockDetailClient({
       </header>
 
       <PriceDisplayProvider value={priceDisplay}>
-      <main className="page-stack mx-auto w-full max-w-[1200px] px-[var(--page-gutter)] py-4 md:py-8">
+      <main className={`page-stack mx-auto w-full max-w-[1200px] px-[var(--page-gutter)] ${tab === 'Chart' ? 'py-4 [--stack-section:1rem] md:py-5' : 'py-4 md:py-8'}`}>
         {/* One column on a phone; price and its line beside the summary from lg. */}
-        <div className="stack-lead grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
+        <div className={`min-w-0 ${tab === 'Chart' ? '' : 'stack-lead grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6'}`}>
         <div className="min-w-0 space-y-4">
         <StockPriceHeader
           symbol={symbol}
@@ -726,14 +728,17 @@ export function StockDetailClient({
           haltReason={haltReason}
           connectionState={connectionState}
           transientPriceSinkRef={transientPriceSinkRef}
+          // On the chart tab the chart is the page: no miniature of it, no summary above it.
+          compact={tab === 'Chart'}
+          aside={tab === 'Chart' ? <div ref={setChartHeaderSlot} className="min-w-0 empty:hidden" /> : null}
         />
-        {miniLine && <MiniPriceChart line={miniLine} onOpen={() => setTab('Chart')} />}
+        {tab !== 'Chart' && miniLine && <MiniPriceChart line={miniLine} onOpen={() => setTab('Chart')} />}
         </div>
 
-        <StockSummaryCard view={summaryView} onOpenSection={setTab} />
+        {tab !== 'Chart' && <StockSummaryCard view={summaryView} onOpenSection={setTab} />}
         </div>
 
-        <div className="bleed-mobile sticky top-16 z-30 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-[var(--page-gutter)] pt-3 backdrop-blur md:static md:border-0 md:bg-transparent md:px-0">
+        <div className={`bleed-mobile sticky top-16 z-30 ${tab === 'Chart' ? '' : 'border-t border-[var(--border)]'} bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-[var(--page-gutter)] pt-3 backdrop-blur md:static md:border-0 md:bg-transparent md:px-0`}>
           {/* A contract has no company accounts; its Financials tab holds the price signal. */}
           <Tabs tabs={tabs} activeTab={tab} onChange={setTab} labels={commodityMarket ? { ...TAB_LABELS, Financials: 'สัญญาณราคา' } : TAB_LABELS} />
         </div>
@@ -760,6 +765,7 @@ export function StockDetailClient({
             />
           )}
           {tab === 'Chart' && (
+            <ChartHeaderSlot.Provider value={chartHeaderSlot}>
             <ChartPanel
               symbol={symbol}
               active={tab === 'Chart'}
@@ -788,6 +794,7 @@ export function StockDetailClient({
               extendedIndicatorsEnabled={extendedIndicatorsEnabled}
               supportResistanceEnabled={supportResistanceEnabled}
             />
+            </ChartHeaderSlot.Provider>
           )}
           {tab === 'News' && <NewsTab symbol={symbol} watched={watched} watchPending={pending} onToggleWatch={toggleWatch} />}
           {tab === 'Financials' && (

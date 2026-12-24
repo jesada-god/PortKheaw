@@ -51,7 +51,9 @@ async function render(preferences: Partial<ChartPreferences> = {}) {
       interval="1D"
       range="1y"
       preferences={{ ...DEFAULT_CHART_PREFERENCES, ...preferences }}
-      optionsAvailable
+      benchmarks={['SPY', 'QQQ']}
+      selectedBenchmarks={[]}
+      onToggleBenchmark={vi.fn()}
       onSelectInterval={vi.fn()}
       onSelectRange={vi.fn()}
       onToggleFavoriteInterval={vi.fn()}
@@ -70,8 +72,8 @@ const menu = (testId: string) => document.querySelector<HTMLElement>(`[data-test
 describe('ChartToolbar menus stay inside the viewport', () => {
   it('portals the menu to the body so the chart card cannot clip it', async () => {
     await render();
-    await act(async () => { trigger('chart-type-trigger').click(); });
-    const panel = menu('chart-type-trigger')!;
+    await act(async () => { trigger('indicators-trigger').click(); });
+    const panel = menu('indicators-trigger')!;
     expect(panel).not.toBeNull();
     // Rendered at the document root, not inside the overflow-hidden chart card.
     expect(panel.parentElement).toBe(document.body);
@@ -96,26 +98,26 @@ describe('ChartToolbar menus stay inside the viewport', () => {
 
   it('closes on Escape and on a pointer press outside', async () => {
     await render();
-    await act(async () => { trigger('chart-type-trigger').click(); });
-    expect(menu('chart-type-trigger')).not.toBeNull();
+    await act(async () => { trigger('indicators-trigger').click(); });
+    expect(menu('indicators-trigger')).not.toBeNull();
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(menu('chart-type-trigger')).toBeNull();
+    expect(menu('indicators-trigger')).toBeNull();
 
-    await act(async () => { trigger('chart-type-trigger').click(); });
+    await act(async () => { trigger('indicators-trigger').click(); });
     await act(async () => {
       // jsdom has no PointerEvent constructor; the listener only reads `target`.
       document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
     });
-    expect(menu('chart-type-trigger')).toBeNull();
+    expect(menu('indicators-trigger')).toBeNull();
   });
 });
 
 describe('ChartToolbar chart types', () => {
   it('offers every catalogued chart type as a radio, with the active one checked', async () => {
     await render({ chartType: 'line' });
-    await act(async () => { trigger('chart-type-trigger').click(); });
+    await act(async () => { trigger('indicators-trigger').click(); });
     const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
     expect(rows).toHaveLength(CHART_TYPE_OPTIONS.length);
     // The leading marker is decorative; the label is the accessible text.
@@ -123,13 +125,11 @@ describe('ChartToolbar chart types', () => {
     const checked = rows.filter((row) => row.getAttribute('aria-checked') === 'true');
     expect(checked).toHaveLength(1);
     expect(checked[0].dataset.testid).toBe('chart-type-line');
-    // The trigger names the active type.
-    expect(trigger('chart-type-trigger').textContent).toContain('Line');
   });
 
   it('selects a chart type without issuing a market request', async () => {
     const { onChartType } = await render();
-    await act(async () => { trigger('chart-type-trigger').click(); });
+    await act(async () => { trigger('indicators-trigger').click(); });
     for (const option of CHART_TYPE_OPTIONS) {
       await act(async () => { trigger(`chart-type-${option.id}`).click(); });
     }
@@ -139,8 +139,20 @@ describe('ChartToolbar chart types', () => {
 
   it('keeps every menu row at a ≥44px touch target', async () => {
     await render();
-    await act(async () => { trigger('chart-type-trigger').click(); });
+    await act(async () => { trigger('indicators-trigger').click(); });
     const rows = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'));
     rows.forEach((row) => expect(row.className).toContain('min-h-11'));
+  });
+});
+
+describe('ChartToolbar is one row of three buttons', () => {
+  it('keeps chart types, VPVR and reset inside the indicators menu', async () => {
+    await render({ ema20: true, ema50: true, rsi: true, macd: false, ema100: false, ema200: false });
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="chart-toolbar"] button')];
+    expect(buttons.map((button) => button.dataset.testid)).toEqual(['timeframe-trigger', 'indicators-trigger', 'compare-trigger']);
+    expect(trigger('indicators-trigger').textContent).toBe('อินดิเคเตอร์ 3');
+    await act(async () => { trigger('indicators-trigger').click(); });
+    const panel = menu('indicators-trigger')!;
+    for (const id of ['toggle-vpvr', 'chart-type-line', 'reset-view']) expect(panel.querySelector(`[data-testid="${id}"]`), id).not.toBeNull();
   });
 });

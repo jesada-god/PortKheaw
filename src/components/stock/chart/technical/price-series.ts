@@ -28,8 +28,8 @@ export type PriceSeries = ISeriesApi<SeriesType, Time>;
 /** Series shapes that need a distinct lightweight-charts series instance. */
 export type PriceSeriesKind = 'candlestick' | 'hollow-candles' | 'ohlc' | 'line' | 'area';
 
-const UP = '#00c57f';
-const DOWN = '#ff3b30';
+const UP = '#21b883';
+const DOWN = '#ee5a4f';
 const ACCENT = '#D4FF00';
 
 /**

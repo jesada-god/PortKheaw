@@ -13,6 +13,7 @@ describe('chart appearance bridge', () => {
       '--positive': ' #087A55 ',
       '--negative': '#C93636',
       '--accent': '#5F7300',
+      '--accent-fg': '#FFF',
     };
     expect(readChartThemeColors((property) => values[property] ?? '')).toEqual({
       background: '#fff',
@@ -23,6 +24,7 @@ describe('chart appearance bridge', () => {
       positive: '#087A55',
       negative: '#C93636',
       accent: '#5F7300',
+      accentText: '#FFF',
     });
     expect(readChartThemeColors(() => '').background).toBe('#0D120F');
   });

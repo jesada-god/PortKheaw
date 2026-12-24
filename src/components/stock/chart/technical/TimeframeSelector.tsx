@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Star, X } from 'lucide-react';
+import { Star, X } from 'lucide-react';
 import type { CandleInterval, CandleRange } from '@/src/lib/market-data/candles/contracts';
 import {
   INTERVAL_GROUP_LABEL,
@@ -20,6 +20,9 @@ import { useHydrated } from '@/src/hooks/useHydrated';
 import { resolveAnchoredPanel } from '@/src/components/ui/anchored-panel';
 
 const GROUPS: IntervalGroup[] = ['minute', 'hour', 'day'];
+/** The one look of the buttons above the chart. */
+export const TOOL_BUTTON = 'min-h-11 whitespace-nowrap rounded-[10px] bg-[var(--surface-elevated)] px-3.5 text-sm text-[var(--text)] hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]';
+
 const PANEL_WIDTH = 288;
 const PANEL_MAX_HEIGHT = 520;
 const PANEL_MIN_HEIGHT = 200;
@@ -225,7 +228,7 @@ export function TimeframeSelector({
   const content = (
     <div ref={panelRef} role="dialog" aria-modal={!desktop} aria-labelledby={titleId} className="flex min-h-0 flex-col">
       <div className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-slate-800 px-3">
-        <h2 id={titleId} className="text-xs font-semibold uppercase tracking-wide text-slate-400">เลือก Timeframe</h2>
+        <h2 id={titleId} className="text-[13px] font-semibold tracking-wide text-slate-400">เลือก Timeframe</h2>
         <button
           type="button"
           onClick={close}
@@ -242,7 +245,7 @@ export function TimeframeSelector({
       */}
       {(favoriteIntervals.length > 0 || favoriteRanges.length > 0) && (
         <section aria-label="รายการโปรด" className="shrink-0 border-b border-slate-800 px-2 py-2" data-testid="timeframe-favorites">
-          <h3 className="px-1 pb-1 text-[11px] font-semibold text-slate-500">รายการโปรด</h3>
+          <h3 className="px-1 pb-1 text-[13px] font-semibold text-slate-500">รายการโปรด</h3>
           <div className="flex flex-wrap gap-1">
             {favoriteIntervals.map((id) => (
               <button
@@ -250,7 +253,7 @@ export function TimeframeSelector({
                 type="button"
                 onClick={() => selectInterval(id)}
                 aria-label={id === interval ? `${intervalOption(id).label} เลือกอยู่` : intervalOption(id).label}
-                className={`min-h-11 min-w-11 rounded-md border px-2.5 font-mono text-xs ${
+                className={`min-h-11 min-w-11 rounded-md border px-2.5 font-mono text-[13px] ${
                   id === interval ? 'border-[#D4FF00] bg-[#D4FF00]/15 text-[#D4FF00]' : 'border-slate-700 text-slate-200'
                 }`}
               >
@@ -263,7 +266,7 @@ export function TimeframeSelector({
                 type="button"
                 onClick={() => selectRange(id)}
                 aria-label={id === range ? `${rangeOption(id).label} เลือกอยู่` : rangeOption(id).label}
-                className={`min-h-11 min-w-11 rounded-md border px-2.5 font-mono text-xs ${
+                className={`min-h-11 min-w-11 rounded-md border px-2.5 font-mono text-[13px] ${
                   id === range ? 'border-sky-400 bg-sky-400/15 text-sky-300' : 'border-slate-700 text-slate-300'
                 }`}
               >
@@ -277,7 +280,7 @@ export function TimeframeSelector({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2" data-testid="timeframe-scroll-area">
         {GROUPS.map((group) => (
           <section key={group} role="listbox" aria-label={`แท่งเทียน ${INTERVAL_GROUP_LABEL[group]}`} className="mb-1 border-b border-slate-800 pb-1 last-of-type:border-0">
-            <h3 className="px-1 pb-1 text-[11px] font-semibold text-slate-500">{INTERVAL_GROUP_LABEL[group]}</h3>
+            <h3 className="px-1 pb-1 text-[13px] font-semibold text-slate-500">{INTERVAL_GROUP_LABEL[group]}</h3>
             {intervalsByGroup(group).map((option) => (
               <OptionRow
                 key={option.id}
@@ -292,7 +295,7 @@ export function TimeframeSelector({
         ))}
 
         <section role="listbox" aria-label={RANGE_SECTION_LABEL} className="pt-1">
-          <h3 className="px-1 pb-1 text-[11px] font-semibold text-slate-500">
+          <h3 className="px-1 pb-1 text-[13px] font-semibold text-slate-500">
             {RANGE_SECTION_LABEL}
             <span className="ml-1 font-normal text-slate-600">· ความยาวข้อมูลย้อนหลัง ไม่ใช่ขนาดแท่งเทียน</span>
           </h3>
@@ -325,12 +328,9 @@ export function TimeframeSelector({
         aria-haspopup="dialog"
         aria-expanded={open}
         data-testid="timeframe-trigger"
-        className="flex min-h-11 items-center gap-1.5 rounded-md border border-slate-700 bg-slate-900 px-3 font-mono text-xs font-semibold text-slate-100 hover:border-slate-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#D4FF00]"
+        className={TOOL_BUTTON}
       >
-        <span>{intervalOption(interval).short}</span>
-        <span aria-hidden="true" className="text-slate-600">·</span>
-        <span className="text-sky-300">{rangeOption(range).short}</span>
-        <ChevronDown aria-hidden="true" size={14} />
+        {intervalOption(interval).label} · {rangeOption(range).label}
       </button>
 
       {mounted && open && desktop && position && createPortal(

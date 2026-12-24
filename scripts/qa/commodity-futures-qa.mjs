@@ -77,7 +77,7 @@ const EQUITY_ONLY_TEXT = [
 
 /** The options furniture, by the test ids and labels it actually renders under. */
 const OPTIONS_SELECTORS = [
-  '[data-testid="toggle-options"]',
+  '[data-testid="chart-tab-options"]',
   '[data-testid="options-levels"]',
   '[data-testid="options-locked"]',
   '[data-testid="options-expand-toggle"]',
@@ -439,8 +439,8 @@ async function auditEquityControl(page, viewport, tier) {
 
   await openTab(page, 'กราฟ');
   await page.waitForTimeout(3_000);
-  const toggle = await page.locator('[data-testid="toggle-options"]').count();
-  check(`${tag}: equity keeps the chart Options toggle`, toggle > 0, `count=${toggle}`);
+  const toggle = await page.locator('[data-testid="chart-tab-options"]').count();
+  check(`${tag}: equity keeps the chart Options tab`, toggle > 0, `count=${toggle}`);
 
   await openTab(page, 'งบการเงิน');
   /*

@@ -59,16 +59,31 @@ describe('pinNews', () => {
     expect(pins[0].articles.map((item) => item.id)).toEqual(['late', 'early', 'evening-before']);
   });
 
-  it('never moves a story to a bar that is not its day', () => {
-    expect(pinNews([
-      article('before-range', '2026-12-10T15:00:00Z'), article('next-session', '2026-12-18T22:00:00Z'),
-    ], daily, '1D')).toEqual([]);
+  it('gives no pin to a story from before the range', () => {
+    expect(pinNews([article('before-range', '2026-12-10T15:00:00Z')], daily, '1D')).toEqual([]);
+  });
+
+  it('keeps a story newer than the newest bar on that bar, and says it came out later', () => {
+    const [pin, ...rest] = pinNews([
+      article('that-day', '2026-12-18T15:00:00Z'), article('after-the-close', '2026-12-18T22:00:00Z', 'Company Reports Third-Quarter Results'),
+    ], daily, '1D');
+    expect(rest).toEqual([]);
+    expect(pin).toMatchObject({ time: daily[4].time, laterCount: 1 });
+    expect(pin.articles.map((item) => item.id)).toEqual(['after-the-close', 'that-day']);
+    // The bar did not trade on results that were not out yet.
+    expect(pin).toMatchObject({ hasResults: false, prominent: false });
+  });
+
+  it.each(['Week', 'Month'] as const)('still shows this week’s news when the last %s bar is a finished one', (interval) => {
+    const finished = normalizeCanonicalBars(['2026-10-01', '2026-11-01'].map((day) => bar(`${day}T05:00:00Z`)));
+    const pins = pinNews([article('a', '2026-12-23T15:00:00Z'), article('b', '2026-12-24T15:00:00Z')], finished, interval);
+    expect(pins.map((pin) => [pin.time, pin.articles.length, pin.laterCount])).toEqual([[finished[1].time, 2, 2]]);
   });
 
   it('uses the week that contains the day on weekly bars', () => {
     const weekly = normalizeCanonicalBars(['2026-12-07', '2026-12-14'].map((day) => bar(`${day}T05:00:00Z`)));
     const pins = pinNews([article('a', '2026-12-16T15:00:00Z'), article('b', '2026-12-18T22:00:00Z')], weekly, 'Week');
-    expect(pins.map((pin) => [pin.time, pin.articles.map((item) => item.id)])).toEqual([[weekly[1].time, ['a']]]);
+    expect(pins.map((pin) => [pin.time, pin.articles.map((item) => item.id), pin.laterCount])).toEqual([[weekly[1].time, ['b', 'a'], 1]]);
   });
 
   it('uses the first bar of the day on intraday bars', () => {

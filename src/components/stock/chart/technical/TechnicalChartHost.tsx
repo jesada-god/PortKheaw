@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   ColorType,
   HistogramSeries,
@@ -8,18 +8,16 @@ import {
   LineStyle,
   createChart,
   createSeriesMarkers,
+  type AutoscaleInfo,
   type IChartApi,
-  type IPriceLine,
   type ISeriesApi,
   type ISeriesMarkersPluginApi,
   type MouseEventParams,
   type Time,
   type UTCTimestamp,
 } from 'lightweight-charts';
-import type { InstitutionalOverlaySpec } from '@/src/lib/analytics/institutional-sr/overlay-spec';
 import { toDisplayBars, type CanonicalBar, type CanonicalDisplayMode, type DisplayBar } from '@/src/lib/analytics/canonical-bars';
 import type { IndicatorPoint, MacdPoint } from '@/src/lib/analytics/chart-indicators';
-import { InstitutionalOverlayPrimitive } from '../chart-institutional-primitive';
 import {
   addPriceSeries,
   priceSeriesKind,
@@ -31,12 +29,13 @@ import {
 } from './price-series';
 import { getChartThemeColors, subscribeToAppearanceChange } from '@/src/themes/chart-theme';
 import { formatPrice } from '@/src/utils/format';
-import { buildChartLabelLines, type ChartPriceLineSpec, type EmaLineSpec } from './chart-labels';
+import { fitPriceRange, type ChartOverlay } from './chart-levels';
+import { LevelPrimitive, gutterWidth } from './level-primitive';
 
 /** A visible logical bar-index range, reported for viewport-scoped analytics. */
 export interface VisibleLogicalRange { from: number; to: number; }
 
-export type { ChartPriceLineSpec, EmaLineSpec };
+export interface EmaLineSpec { id: string; label: string; color: string; points: readonly IndicatorPoint[] }
 
 /** A dot above one bar: that day has news. */
 export interface NewsMarkerSpec { time: number; prominent: boolean; hasResults: boolean }
@@ -49,13 +48,12 @@ const NO_COMPARE: readonly CompareLineSpec[] = [];
 const NEWS_COLOR = '#7c8799';
 const NEWS_PROMINENT_COLOR = '#8b5cf6';
 
-const EMPTY_SPEC: InstitutionalOverlaySpec = { bands: [], lines: [] };
 const RSI_PANE = 2;
 const VOLUME_PANE_HEIGHT = 96;
 const STUDY_PANE_HEIGHT = 110;
 const MIN_PRICE_PANE_HEIGHT = 200;
-/** Empty slots kept after the newest bar, so it never touches the price scale. */
-const RIGHT_OFFSET_BARS = 8;
+/** Empty slots kept after the newest bar, so it never touches the gutter. */
+const RIGHT_OFFSET_BARS = 3;
 
 interface PaneState {
   rsi: boolean;
@@ -78,13 +76,15 @@ export function applyTechnicalPaneLayout(
     MIN_PRICE_PANE_HEIGHT,
     Math.max(320, containerHeight) - VOLUME_PANE_HEIGHT - studies * STUDY_PANE_HEIGHT,
   );
-  panes[0]?.setHeight(priceHeight);
-  panes[1]?.setHeight(VOLUME_PANE_HEIGHT);
-  if (state.rsi) panes[RSI_PANE]?.setHeight(STUDY_PANE_HEIGHT);
-  if (state.macd) panes[state.rsi ? RSI_PANE + 1 : RSI_PANE]?.setHeight(STUDY_PANE_HEIGHT);
+  // Shares, not `setHeight`: each `setHeight` takes its room from the panes
+  // sized before it, so the first of several studies ended up a sliver.
+  panes[0]?.setStretchFactor(priceHeight);
+  panes[1]?.setStretchFactor(VOLUME_PANE_HEIGHT);
+  if (state.rsi) panes[RSI_PANE]?.setStretchFactor(STUDY_PANE_HEIGHT);
+  if (state.macd) panes[state.rsi ? RSI_PANE + 1 : RSI_PANE]?.setStretchFactor(STUDY_PANE_HEIGHT);
 }
 
-function layout() {
+function layout(fontFamily: string) {
   const colors = getChartThemeColors();
   return {
     autoSize: false,
@@ -96,11 +96,13 @@ function layout() {
       // met in the footer instead — see `ChartAttribution`, which
       // TechnicalAnalysisChart renders directly beneath this host.
       attributionLogo: false,
-      panes: { separatorColor: colors.border, separatorHoverColor: colors.axis, enableResize: true },
+      panes: { separatorColor: colors.grid, separatorHoverColor: colors.axis, enableResize: true },
+      fontSize: 13,
+      fontFamily,
     },
-    grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
-    rightPriceScale: { visible: true, borderColor: colors.border },
-    timeScale: { borderColor: colors.border, timeVisible: true, secondsVisible: false, rightOffset: RIGHT_OFFSET_BARS },
+    grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
+    rightPriceScale: { visible: true, borderVisible: false, scaleMargins: { top: 0.06, bottom: 0.06 } },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: RIGHT_OFFSET_BARS },
     crosshair: { vertLine: { color: colors.axis }, horzLine: { color: colors.axis } },
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
@@ -119,7 +121,7 @@ function volumeData(bars: readonly DisplayBar[]) {
     : {
       time: bar.time as UTCTimestamp as Time,
       value: bar.volume,
-      color: bar.rawClose >= bar.rawOpen ? '#00c57f99' : '#ff3b3099',
+      color: bar.rawClose >= bar.rawOpen ? '#21b88366' : '#ee5a4f66',
     }));
 }
 
@@ -153,13 +155,13 @@ export interface TechnicalChartHostProps {
   emaLines: readonly EmaLineSpec[];
   rsi: { points: readonly IndicatorPoint[] } | null;
   macd: { points: readonly MacdPoint[] } | null;
-  priceLines: readonly ChartPriceLineSpec[];
-  overlaySpec: InstitutionalOverlaySpec;
+  /** Bands and lines, with the tag each one has in the gutter. */
+  overlay: ChartOverlay;
   /** Changing this refits the viewport once; a live tick never does. */
   datasetKey: string;
   /** Provider-declared symbol display precision, when available. */
   pricePrecision?: number;
-  /** Shown price ÷ bar price. The axis and labels read converted; bars never move. */
+  /** Shown price ÷ bar price. The crosshair reads converted; bars never move. */
   priceScale?: number;
   onVisibleRangeChange?(range: VisibleLogicalRange | null): void;
   /** Epoch seconds of the bar pointed at or tapped; `null` when there is none. */
@@ -171,7 +173,6 @@ export interface TechnicalChartHostProps {
   compareLines?: readonly CompareLineSpec[];
   /** Receives an imperative reset handle for the toolbar. */
   onReady?(actions: { reset: () => void; fit: () => void } | null): void;
-  heightClassName?: string;
 }
 
 /**
@@ -193,8 +194,7 @@ export function TechnicalChartHost({
   emaLines,
   rsi,
   macd,
-  priceLines,
-  overlaySpec,
+  overlay,
   datasetKey,
   pricePrecision = 2,
   priceScale = 1,
@@ -204,7 +204,6 @@ export function TechnicalChartHost({
   newsMarkers = NO_MARKERS,
   compareLines = NO_COMPARE,
   onReady,
-  heightClassName = 'h-[460px] md:h-[560px]',
 }: TechnicalChartHostProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -215,9 +214,8 @@ export function TechnicalChartHost({
   const markersRef = useRef<{ series: PriceSeries; plugin: ISeriesMarkersPluginApi<Time> } | null>(null);
   const rsiRefs = useRef<ISeriesApi<'Line'>[]>([]);
   const macdRefs = useRef<Array<ISeriesApi<'Line'> | ISeriesApi<'Histogram'>>>([]);
-  const priceLineRefs = useRef<IPriceLine[]>([]);
-  const primitiveRef = useRef<InstitutionalOverlayPrimitive | null>(null);
-  const overlaySpecRef = useRef(overlaySpec);
+  const primitiveRef = useRef<LevelPrimitive | null>(null);
+  const overlayRef = useRef(overlay);
   const previousBarsRef = useRef<DisplayBar[]>([]);
   /** Chart type the current series data was written with; a change forces a full rewrite. */
   const previousChartTypeRef = useRef<CanonicalDisplayMode | null>(null);
@@ -258,14 +256,12 @@ export function TechnicalChartHost({
     if (!container) return;
     const compareSeries = compareRefs.current;
     disposedRef.current = false;
-    const chart = createChart(container, layout());
+    const fontFamily = getComputedStyle(container).fontFamily || 'sans-serif';
+    const chart = createChart(container, layout(fontFamily));
     chartRef.current = chart;
     const unsubscribeAppearance = subscribeToAppearanceChange(window, () => {
       if (disposedRef.current || chartRef.current !== chart) return;
-      chart.applyOptions(layout());
-      // The label chips are painted on the canvas, so they need the new surface
-      // colour too — the chart's own options never reach a primitive.
-      primitiveRef.current?.setTheme({ background: getChartThemeColors().background });
+      chart.applyOptions(layout(fontFamily));
     });
 
     const candles = addPriceSeries(chart, initialSeriesKindRef.current, 0);
@@ -281,12 +277,12 @@ export function TechnicalChartHost({
     // The first drawable frame already has separate price and volume geometry.
     applyTechnicalPaneLayout(chart, container.clientHeight, paneStateRef.current);
 
-    const primitive = new InstitutionalOverlayPrimitive();
+    const primitive = new LevelPrimitive();
     primitiveRef.current = primitive;
-    primitive.setTheme({ background: getChartThemeColors().background });
+    primitive.setFontFamily(fontFamily);
     try {
       candles.attachPrimitive(primitive);
-      primitive.setSpec(overlaySpecRef.current ?? EMPTY_SPEC);
+      primitive.setOverlay(overlayRef.current);
     } catch { /* only throws on a disposed series */ }
 
     // A mouse points by hovering. A finger has no hover, so its tap picks a bar
@@ -331,6 +327,7 @@ export function TechnicalChartHost({
         chart.applyOptions({
           width: Math.max(1, container.clientWidth),
           height: Math.max(320, container.clientHeight),
+          rightPriceScale: { minimumWidth: gutterWidth(container.clientWidth) },
         });
         applyTechnicalPaneLayout(chart, container.clientHeight, paneStateRef.current);
       });
@@ -360,7 +357,6 @@ export function TechnicalChartHost({
       markersRef.current = null;
       rsiRefs.current = [];
       macdRefs.current = [];
-      priceLineRefs.current = [];
       previousBarsRef.current = [];
       previousChartTypeRef.current = null;
       fittedRef.current = null;
@@ -370,9 +366,8 @@ export function TechnicalChartHost({
   // ── Chart type: swap the price series when its *shape* changes ─────────────
   // Candles, Hollow, Heikin-Ashi, OHLC, Line and Area are different series in
   // lightweight-charts, so a shape change replaces the series and re-attaches
-  // what hangs off it (the overlay primitive here; the S/R price lines in their
-  // own effect, which also keys on the chart type). Panes, the time scale, the
-  // volume histogram and every indicator series are untouched.
+  // what hangs off it. Panes, the time scale, the volume histogram and every
+  // indicator series are untouched.
   useLayoutEffect(() => {
     const chart = chartRef.current;
     if (!ready || !chart || disposedRef.current) return;
@@ -387,26 +382,25 @@ export function TechnicalChartHost({
     // A new series starts empty, so the next write must be a full setData.
     previousBarsRef.current = [];
     previousChartTypeRef.current = null;
-    priceLineRefs.current = [];
     if (primitiveRef.current) {
       try {
         series.attachPrimitive(primitiveRef.current);
-        primitiveRef.current.setSpec(overlaySpecRef.current ?? EMPTY_SPEC);
+        primitiveRef.current.setOverlay(overlayRef.current);
       } catch { /* only throws on a disposed series */ }
     }
   }, [ready, seriesKind]);
 
-  // The price axis: the instrument's own decimals, in the currency being shown.
+  // The gutter holds the level tags, so the scale prints no numbers of its own;
+  // the crosshair still gives the price under it, in the currency being shown.
   useLayoutEffect(() => {
     if (!ready || disposedRef.current) return;
     candleRef.current?.applyOptions({
-      priceFormat: priceScale === 1
-        ? { type: 'price', precision: pricePrecision, minMove: 10 ** -pricePrecision }
-        : {
-          type: 'custom',
-          minMove: 10 ** -pricePrecision,
-          formatter: (value: number) => formatPrice(value * priceScale, { precision: pricePrecision }),
-        },
+      priceFormat: {
+        type: 'custom',
+        minMove: 10 ** -pricePrecision,
+        formatter: (value: number) => formatPrice(value * priceScale, { precision: pricePrecision }),
+        tickmarksFormatter: (values: readonly number[]) => values.map(() => ''),
+      },
     });
   }, [ready, seriesKind, pricePrecision, priceScale]);
 
@@ -576,7 +570,14 @@ export function TechnicalChartHost({
 
     if (rsi) {
       const line = chart.addSeries(LineSeries, {
-        color: '#2dd4bf', lineWidth: 2, title: '', lastValueVisible: true, priceLineVisible: false,
+        color: '#2dd4bf', lineWidth: 2, title: '', lastValueVisible: false, priceLineVisible: false,
+        // The three reference lines are the axis; ordinary ticks would sit under them.
+        priceFormat: { type: 'custom', minMove: 0.01, formatter: (value: number) => value.toFixed(0), tickmarksFormatter: (values: readonly number[]) => values.map(() => '') },
+        // Always wide enough for 30, 50 and 70 to be read apart.
+        autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+          const range = original()?.priceRange;
+          return { priceRange: { minValue: Math.min(20, range?.minValue ?? 20), maxValue: Math.max(80, range?.maxValue ?? 80) } };
+        },
       }, RSI_PANE);
       applyTechnicalPaneLayout(chart, containerRef.current?.clientHeight ?? 0, paneStateRef.current);
       line.setData(linePoints(rsi.points));
@@ -611,11 +612,11 @@ export function TechnicalChartHost({
         color: point.histogram >= 0 ? '#00c57f88' : '#ff3b3088',
       }])));
       const macdLine = chart.addSeries(LineSeries, {
-        color: '#fb7185', lineWidth: 2, title: '', lastValueVisible: true, priceLineVisible: false,
+        color: '#fb7185', lineWidth: 2, title: '', lastValueVisible: false, priceLineVisible: false,
       }, macdPane);
       macdLine.setData(linePoints(macd.points.map((point) => ({ time: point.time, value: point.macd }))));
       const signalLine = chart.addSeries(LineSeries, {
-        color: '#facc15', lineWidth: 2, title: '', lastValueVisible: true, priceLineVisible: false,
+        color: '#facc15', lineWidth: 2, title: '', lastValueVisible: false, priceLineVisible: false,
       }, macdPane);
       signalLine.setData(linePoints(macd.points.flatMap((point) => (point.signal == null ? [] : [{ time: point.time, value: point.signal }]))));
       macdRefs.current = [histogram, macdLine, signalLine];
@@ -623,70 +624,32 @@ export function TechnicalChartHost({
     applyTechnicalPaneLayout(chart, containerRef.current?.clientHeight ?? 0, paneStateRef.current);
   }, [ready, rsi, macd, paneCount, macdPane]);
 
-  // ── S/R + accepted-price lines ─────────────────────────────────────────────
+  // ── Levels: bands, lines, tags, and an axis that has room for them ─────────
   useLayoutEffect(() => {
-    const candles = candleRef.current;
-    if (!ready || !candles || disposedRef.current) return;
-    priceLineRefs.current.forEach((line) => {
-      try { candles.removePriceLine(line); } catch { /* already removed */ }
+    overlayRef.current = overlay;
+    if (!ready || disposedRef.current) return;
+    primitiveRef.current?.setOverlay(overlay);
+    candleRef.current?.applyOptions({
+      autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
+        const info = original();
+        return info?.priceRange ? { ...info, priceRange: fitPriceRange(info.priceRange, overlay) } : info;
+      },
     });
-    // The stroke stays a lightweight-charts price line — it is pinned to the real
-    // price and follows zoom/pan by construction. Its title is deliberately empty:
-    // the label layer draws the text, on the left edge.
-    priceLineRefs.current = priceLines.map((spec) => candles.createPriceLine({
-      price: spec.price,
-      color: spec.color,
-      lineWidth: spec.width ?? 1,
-      lineStyle: spec.dashed ? LineStyle.Dashed : LineStyle.Solid,
-      axisLabelVisible: spec.axisLabel ?? false,
-      title: '',
-    }));
-    return () => {
-      priceLineRefs.current.forEach((line) => {
-        try { candleRef.current?.removePriceLine(line); } catch { /* chart removed */ }
-      });
-      priceLineRefs.current = [];
-    };
-    // `seriesKind` is a dependency because the lines hang off the price series:
-    // when that series is replaced they must be created again on the new one.
-  }, [ready, priceLines, seriesKind]);
-
-  // Every label is one layer with a single collision pass, so nothing can print
-  // on top of anything else.
-  const labelLines = useMemo(
-    () => buildChartLabelLines({ priceLines, pricePrecision, priceScale }),
-    [priceLines, pricePrecision, priceScale],
-  );
-  const labelledSpec = useMemo<InstitutionalOverlaySpec>(() => ({
-    ...(overlaySpec ?? EMPTY_SPEC),
-    lines: [...(overlaySpec?.lines ?? []), ...labelLines],
-  }), [overlaySpec, labelLines]);
-
-  useLayoutEffect(() => {
-    overlaySpecRef.current = labelledSpec;
-    if (!ready || disposedRef.current || !primitiveRef.current) return;
-    primitiveRef.current.setSpec(labelledSpec);
-  }, [ready, labelledSpec]);
+  }, [ready, overlay, seriesKind]);
 
   return (
     <div
-      className={`relative w-full ${heightClassName}`}
+      className="relative h-[calc(460px+var(--studies))] w-full md:h-[calc(560px+var(--studies))]"
+      // Each study adds its own pane below; the price pane never pays for it.
+      style={{ '--studies': `${(paneCount - 2) * STUDY_PANE_HEIGHT}px` } as CSSProperties}
       data-testid="technical-chart-host"
       aria-label="กราฟราคาพร้อมปริมาณการซื้อขายและอินดิเคเตอร์"
     >
       <div ref={containerRef} className="h-full w-full" />
-      {/*
-        The labels themselves are painted on the chart canvas, which no screen
-        reader and no DOM assertion can see. This mirrors them as text: same
-        strings, same edge, no second visual layer over the price pane.
-      */}
-      <div className="sr-only" data-testid="chart-label-layer" aria-label="ป้ายกำกับบนกราฟ">
-        {labelledSpec.lines.map((line) => (
-          <span key={line.id} data-testid={`chart-label-${line.id}`} data-side={line.side ?? 'left'}>
-            {line.label}
-          </span>
-        ))}
-      </div>
+      {/* The tags are painted on canvas, which no screen reader can see. */}
+      <ul className="sr-only" data-testid="chart-tags" aria-label="ระดับราคาบนกราฟ">
+        {overlay.lines.map((line) => <li key={line.id} data-testid={`chart-tag-${line.id}`}>{line.tag.text}</li>)}
+      </ul>
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { normalizeCanonicalBars } from './canonical-bars';
 import { compareWithBenchmark } from './benchmark-compare';
-import { chartSummary } from './chart-summary';
 
 const DAY = 86_400;
 const START = Date.parse('2026-01-05T14:30:00Z') / 1_000;
@@ -36,19 +35,5 @@ describe('compareWithBenchmark', () => {
     expect(compareWithBenchmark(stock, [], '1D', null)).toBeNull();
     expect(compareWithBenchmark(stock, spy.slice(0, 1), '1D', null)).toBeNull();
     expect(compareWithBenchmark(stock, spy, '5m', { from: 10, to: 20 })).toBeNull();
-  });
-});
-
-describe('chartSummary', () => {
-  it('states the side and distance of each average it has bars for', () => {
-    const flat = barsOf(Array.from({ length: 60 }, () => 100));
-    expect(chartSummary(flat, 87)).toBe('ต่ำกว่า EMA 20 อยู่ 13% · ต่ำกว่า EMA 50 อยู่ 13%');
-    expect(chartSummary(flat, 104.25)).toBe('สูงกว่า EMA 20 อยู่ 4.3% · สูงกว่า EMA 50 อยู่ 4.3%');
-    expect(chartSummary(flat, 100.2)).toBe('ใกล้ EMA 20 · ใกล้ EMA 50');
-  });
-
-  it('says nothing without a price or enough bars', () => {
-    expect(chartSummary(barsOf([100, 101]), 100)).toBeNull();
-    expect(chartSummary(barsOf(Array.from({ length: 60 }, () => 100)), null)).toBeNull();
   });
 });

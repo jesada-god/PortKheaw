@@ -3,9 +3,9 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
+import type { SRZone } from '@/src/lib/analytics/supply-demand';
 import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
-import { SupportResistancePanel, toSupplyDemandRow, zoneAlertText, zoneStatisticsText } from './SupportResistancePanel';
+import { SupportResistancePanel, toSupplyDemandRow, zoneDistanceText, zoneHistoryText } from './SupportResistancePanel';
 
 function zone(overrides: Partial<SRZone>): SRZone {
   return {
@@ -51,13 +51,13 @@ function panel(contextEntitled: boolean, extra: Partial<React.ComponentProps<typ
     <SupportResistancePanel
       rows={ZONES.map((item) => toSupplyDemandRow(item, contextEntitled))}
       acceptedPrice={135.43}
-      atr={2}
-      priceLabel="header"
       basisLabel="D1"
       unavailableReason={null}
       methodology="method"
       currency="$"
       contextEntitled={contextEntitled}
+      selectedId={null}
+      onSelectZone={() => undefined}
       {...extra}
     />
   );
@@ -70,173 +70,89 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren(); });
 
 describe('SupportResistancePanel — Supply / Demand zones', () => {
-  it('renders the new heading, ranges, statistics and tags top → price → bottom, with no strength score', async () => {
+  it('lists highest price first with the price now between, two lines a zone', async () => {
     const view = mount();
     await view.render(panel(true));
     const { host } = view;
-    expect(host.textContent).toContain('โซนรับ–ต้าน');
-
+    const at = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
     const ids = [...host.querySelectorAll<HTMLElement>('ol > li[data-testid]')].map((node) => node.dataset.testid);
     expect(ids).toEqual(['sr-zone-supply-2', 'sr-zone-supply-1', 'sr-current-price', 'sr-zone-demand-1']);
 
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-range"]')?.textContent).toBe('$144.85 – $150.59');
-    // The 0–100 score showed no edge in the backtest, so it is never rendered.
-    expect(host.querySelector('[data-testid$="-score"]')).toBeNull();
-    expect(host.textContent).not.toMatch(/\/100|แข็งแรง/);
-    expect(host.querySelector('[data-testid="sr-backtest-disclaimer"]')?.textContent).toContain('ไม่ใช่สัญญาณซื้อขาย');
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-summary"]')?.textContent).toBe('ชน 7 ครั้ง · ต้านอยู่ 5 (71%) · ทะลุ 2 · ล่าสุด 3 ธ.ค. 2569');
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-tags"]')?.textContent).toContain('Order Block');
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-tags"]')?.textContent).toContain('ยุบรวม 3 โซน');
-
-    const flip = host.querySelector('[data-testid="sr-zone-supply-1"]')!;
-    expect(flip.textContent).toContain('โซนต้านที่ 1');
-    // One Thai phrase for a flipped zone, once: no Flip Zone, no Broken Support.
-    expect(flip.textContent!.match(/เคยเป็นแนวรับ/g)).toHaveLength(1);
-    expect(flip.textContent).not.toMatch(/Flip|Broken/);
-    expect(flip.textContent).toContain('+1.00%');
-    expect(host.querySelector('[data-testid="sr-zone-supply-1-summary"]')?.textContent).toMatch(/^ชน 6 ครั้ง · ต้านอยู่ 3 \(50%\)/);
-
-    const demand = host.querySelector('[data-testid="sr-zone-demand-1"]')!;
-    expect(demand.textContent).toContain('โซนรับที่ 1');
-    expect(demand.textContent).toContain('-0.83%');
-    expect(host.querySelector('[data-testid="sr-zone-demand-1-summary"]')?.textContent).toBe('ยังไม่ถูกทดสอบหลังเกิดโซน');
-    expect(host.querySelector('[data-testid="sr-zone-demand-1-tags"]')?.textContent).toContain('ใกล้ Max Pain');
-
-    expect(host.querySelector('[data-testid="sr-nearest"]')?.textContent)
-      .toBe('ใกล้โซนรับที่ 1 $132.40 – $134.30 · ห่าง -0.83%');
-    // No decorative emoji and no coloured card edge.
+    expect(at('sr-zone-supply-2').textContent).toBe('ต้าน 2ขึ้นอีก 7%144.85 – 150.59ต้านอยู่ 5 จาก 7 ครั้ง');
+    expect(at('sr-current-price').textContent).toBe('ราคาตอนนี้$135.43');
+    expect(at('sr-zone-demand-1').textContent).toBe('รับ 1ลงอีก 0.8%132.40 – 134.30ยังไม่เคยทดสอบ');
+    // The 0–100 score showed no edge in the backtest, so it is never rendered, nor a rate that reads like odds.
+    expect(host.textContent).not.toMatch(/\/100|แข็งแรง|\d%\)/);
     expect(host.textContent).not.toMatch(/\p{Extended_Pictographic}/u);
-    expect(host.innerHTML).not.toContain('border-l');
+    await act(async () => at('sr-provenance-trigger').click());
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain('ไม่ใช่สัญญาณซื้อขาย');
     await view.unmount();
   });
 
-  it('counts instead of quoting a rate until five tests have finished', () => {
-    const text = (overrides: Partial<SRZone>) => zoneStatisticsText(toSupplyDemandRow(zone({ role: 'demand', origin: 'demand', ...overrides }), true));
-    const lastTestedDate = '2026-12-16T14:30:00.000Z';
-    expect(text({ touches: 2, heldCount: 2, brokenCount: 0, holdRatePct: 100, lastTestedDate }))
-      .toBe('รับอยู่ 2 จาก 2 ครั้ง · หลุด 0 · ล่าสุด 16 ธ.ค. 2569');
+  it('counts finished tests only, in the words of the side the zone is on', () => {
+    const text = (overrides: Partial<SRZone>) => zoneHistoryText(toSupplyDemandRow(zone({ role: 'demand', origin: 'demand', ...overrides }), true));
     // Five touches, but the fifth has not played out: four are finished.
-    expect(text({ touches: 5, heldCount: 3, brokenCount: 1, pendingCount: 1, holdRatePct: 75, lastTestedDate }))
-      .toBe('รับอยู่ 3 จาก 4 ครั้ง · หลุด 1 · กำลังทดสอบอยู่ · ล่าสุด 16 ธ.ค. 2569');
-    expect(text({ touches: 1, heldCount: 0, brokenCount: 0, pendingCount: 1, holdRatePct: null, lastTestedDate }))
-      .toBe('กำลังทดสอบอยู่ · ล่าสุด 16 ธ.ค. 2569');
-    expect(text({ touches: 5, heldCount: 3, brokenCount: 2, holdRatePct: 60, lastTestedDate })).toContain('รับอยู่ 3 (60%)');
+    expect(text({ touches: 5, heldCount: 3, brokenCount: 1, pendingCount: 1 })).toBe('รับอยู่ 3 จาก 4 ครั้ง');
+    expect(text({ touches: 1, heldCount: 0, brokenCount: 0, pendingCount: 1 })).toBe('กำลังทดสอบครั้งแรก');
+    // A former support overhead resists now.
+    expect(text({ role: 'supply', origin: 'demand', isFlipped: true, touches: 2, heldCount: 1, brokenCount: 1 })).toBe('ต้านอยู่ 1 จาก 2 ครั้ง');
   });
 
-  it('never names a zone above the price as support in the alert', () => {
-    const rows = [ZONES[1]].map((item) => toSupplyDemandRow(item, true));
-    expect(zoneAlertText(rows, '$', 135.43, 2)).toBe('ใกล้โซนต้านที่ 1 $136.78 – $139.11 · ห่าง +1.00%');
-    const active = [zone({ id: 'a', role: 'active', origin: 'demand', low: 133.37, high: 136.2, distancePct: 0 })]
-      .map((item) => toSupplyDemandRow(item, true));
-    expect(zoneAlertText(active, '$', 135.43, 2)).toBe('ราคาอยู่ในโซนรับ $133.37 – $136.20');
+  it('says how far, or that the price is inside', () => {
+    expect(zoneDistanceText({ role: 'supply', distancePct: 18.4 })).toBe('ขึ้นอีก 18%');
+    expect(zoneDistanceText({ role: 'demand', distancePct: -9.8 })).toBe('ลงอีก 10%');
+    expect(zoneDistanceText({ role: 'active', distancePct: 0 })).toBe('อยู่ในโซน');
   });
 
-  it('mentions the nearest zone only within one ATR of its edge', () => {
-    const rows = ZONES.map((item) => toSupplyDemandRow(item, true));
-    // Demand top 134.30 is 1.13 below, supply bottom 136.78 is 1.35 above.
-    expect(zoneAlertText(rows, '$', 135.43, 1.14)).toContain('โซนรับที่ 1');
-    expect(zoneAlertText(rows, '$', 135.43, 1.12)).toBeNull();
-    expect(zoneAlertText(rows, '$', 135.43, null)).toBeNull();
-  });
-
-  it('marks a zone that failed most of its tests, and explains the paler card', async () => {
-    const view = mount();
-    const weak = zone({ id: 'w', role: 'demand', origin: 'demand', touches: 3, heldCount: 1, brokenCount: 2 });
-    await view.render(panel(true, { rows: [toSupplyDemandRow(weak, true)] }));
-    expect(view.host.querySelector<HTMLElement>('[data-testid="sr-zone-demand-1"]')?.dataset.weak).toBe('true');
-    expect(view.host.textContent).toContain('โซนสีจางคือ');
-    await view.render(panel(true));
-    expect(view.host.querySelector('[data-weak="true"]')).toBeNull();
-    expect(view.host.textContent).not.toContain('โซนสีจางคือ');
-    await view.unmount();
-  });
-
-  it('toggles the chart highlight when a card is clicked, but not from its detail button', async () => {
+  it('opens the picked zone with its last test and details, and closes it on a second press', async () => {
     const onSelectZone = vi.fn();
     const view = mount();
-    await view.render(panel(true, { onSelectZone, highlightedId: null }));
-    const card = view.host.querySelector<HTMLElement>('[data-testid="sr-zone-supply-2"]')!;
-    await act(async () => card.click());
-    expect(onSelectZone).toHaveBeenLastCalledWith('r2');
+    await view.render(panel(true, { onSelectZone }));
+    const row = () => view.host.querySelector<HTMLElement>('[data-testid="sr-zone-supply-1"]')!;
+    expect(view.host.querySelector('[data-testid$="-more"]')).toBeNull();
+    await act(async () => row().querySelector('button')!.click());
+    expect(onSelectZone).toHaveBeenLastCalledWith('r1');
 
-    const detail = view.host.querySelector<HTMLButtonElement>('button[aria-label="ดูรายละเอียด โซนต้านที่ 2"]')!;
-    await act(async () => detail.click());
+    await view.render(panel(true, { onSelectZone, selectedId: 'r1' }));
+    expect(view.host.querySelectorAll('[data-testid$="-more"]')).toHaveLength(1);
+    expect(row().dataset.selected).toBe('true');
+    expect(row().textContent).toContain('ทดสอบล่าสุด 9 ธ.ค. 2569');
+    // One Thai phrase for a flipped zone, once: no Flip Zone, no Broken Support.
+    expect(row().textContent!.match(/เคยเป็นแนวรับ/g)).toHaveLength(1);
+    expect(row().textContent).not.toMatch(/Flip|Broken/);
+
+    await act(async () => view.host.querySelector<HTMLButtonElement>('button[aria-label="ดูรายละเอียด โซนต้าน 1"]')!.click());
     expect(onSelectZone).toHaveBeenCalledTimes(1);
     const dialog = view.host.querySelector('[role="dialog"]')?.textContent;
-    expect(dialog).toContain('ชนทั้งหมด');
+    expect(dialog).toContain('ชนทั้งหมด6');
+    expect(dialog).toContain('อัตราต้านอยู่50%');
     expect(dialog).toContain('ไม่ใช่โอกาสที่จะรับ/ต้านได้ในครั้งหน้า');
     expect(dialog).not.toMatch(/\/100|คะแนน/);
 
-    await view.render(panel(true, { onSelectZone, highlightedId: 'r2' }));
-    expect(card.dataset.selected).toBe('true');
-    await act(async () => view.host.querySelector<HTMLElement>('[data-testid="sr-zone-supply-2"] button[aria-pressed]')!.click());
+    await act(async () => row().querySelector('button')!.click());
     expect(onSelectZone).toHaveBeenLastCalledWith(null);
+    await view.unmount();
+  });
+
+  it('keeps what else sits at a zone in its details', async () => {
+    const view = mount();
+    await view.render(panel(true, { selectedId: 'r2' }));
+    await act(async () => view.host.querySelector<HTMLButtonElement>('button[aria-label="ดูรายละเอียด โซนต้าน 2"]')!.click());
+    expect(view.host.querySelector('[role="dialog"]')?.textContent).toContain('Order Block, FVG, VPVR HVN, ยุบรวม 3 โซน');
     await view.unmount();
   });
 
   it('keeps Basic zone ranges but renders no S/R context values', async () => {
     const view = mount();
-    await view.render(panel(false));
+    await view.render(panel(false, { selectedId: 'r2' }));
     const { host } = view;
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-range"]')?.textContent).toBe('$144.85 – $150.59');
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-summary"]')).toBeNull();
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-score"]')).toBeNull();
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-locked"]')).not.toBeNull();
-    expect(host.textContent).not.toMatch(/ชน \d+|\/100|Order Block|รับอยู่|ต้านอยู่/);
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-range"]')?.textContent).toBe('144.85 – 150.59');
+    expect(host.querySelector('[data-testid$="-history"]')).toBeNull();
+    expect(host.querySelector('[data-testid="sr-context-locked"]')).not.toBeNull();
+    expect(host.textContent).not.toMatch(/ชน \d+|\/100|Order Block|รับอยู่|ต้านอยู่|ทดสอบล่าสุด/);
     expect(host.querySelector('button[aria-label^="ดูรายละเอียด"]')).toBeNull();
     // The caveat is not S/R Context: Basic readers see it too.
     expect(host.querySelector('[data-testid="sr-backtest-disclaimer"]')).not.toBeNull();
-    await view.unmount();
-  });
-
-  it('shows the zone trade plan with stop, targets, an RR warning and fixed-risk sizing', async () => {
-    const onTogglePlanOnChart = vi.fn();
-    const plan = buildZoneTradePlan(ZONES, 135.43, 2);
-    const view = mount();
-    await view.render(panel(true, { plan, onTogglePlanOnChart }));
-    const { host } = view;
-    // Entry at the top of the nearest demand, stop 0.1 ATR below its bottom.
-    expect(host.querySelector('[data-testid="sr-plan-entry"]')?.textContent).toContain('$134.30');
-    expect(host.querySelector('[data-testid="sr-plan-stop"]')?.textContent).toContain('$132.20');
-    // First target is the front edge of the nearest supply above the entry.
-    expect(host.querySelector('[data-testid="sr-plan-target-1"]')?.textContent).toContain('$136.78');
-    expect(host.querySelector('[data-testid="sr-plan-target-2"]')?.textContent).toContain('$144.85');
-    // 2.48 reward on 2.10 risk is below 1:2 — the plan says so.
-    expect(host.querySelector('[data-testid="sr-plan-rr"]')?.textContent).toBe('ราคาต้องขึ้น +1.85% จากจุดเข้าจึงถึงเป้าแรก · RR 1:1.2 ต่ำกว่าเกณฑ์ 1:2 กำไรไม่คุ้มความเสี่ยง');
-    expect(host.querySelector('[data-testid="sr-plan-rr"]')?.className).not.toMatch(/emerald|amber|rose/);
-    // $1,000 at 1% allows $10 over a $2.10 stop: 4 whole shares, so $8.40 at risk.
-    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent)
-      .toBe('ซื้อได้ 4 หุ้น ใช้เงิน $537.20 · ขาดทุนสูงสุดถ้าโดน stop ≈ $8.40 · กำไรถ้าถึงเป้าแรก ≈ $9.92');
-    expect(host.querySelector('[data-testid="sr-plan-holder"]')?.textContent).toContain('$136.78');
-    // One caveat, straight under the plan's heading, with all five points.
-    const caveats = host.querySelectorAll('[data-testid="sr-backtest-disclaimer"]');
-    expect(caveats).toHaveLength(1);
-    expect(caveats[0].previousElementSibling?.textContent).toContain('แผนเทรดจากโซน');
-    for (const point of ['ไม่ต่างจากสุ่ม', 'ไม่กำไรหลังหักต้นทุน', 'ไม่ใช่สัญญาณซื้อขาย', 'กระโดดข้าม stop', 'ยังไม่รวมค่าธรรมเนียม']) {
-      expect(caveats[0].textContent).toContain(point);
-    }
-
-    const capital = host.querySelector<HTMLInputElement>('[data-testid="sr-plan-capital"]')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(capital, '5000');
-      capital.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toContain('$48.30');
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(capital, '100');
-      capital.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toBe('ซื้อไม่ได้แม้ 1 หุ้น: ทุนน้อยกว่าราคา 1 หุ้น ($134.30)');
-
-    await act(async () => host.querySelector<HTMLInputElement>('[data-testid="sr-plan-chart-toggle"]')!.click());
-    expect(onTogglePlanOnChart).toHaveBeenLastCalledWith(true);
-    await view.unmount();
-  });
-
-  it('never renders the plan without S/R Context', async () => {
-    const view = mount();
-    await view.render(panel(false, { plan: buildZoneTradePlan(ZONES, 135.43, 2) }));
-    expect(view.host.querySelector('[data-testid="sr-plan"]')).toBeNull();
     await view.unmount();
   });
 
@@ -244,8 +160,7 @@ describe('SupportResistancePanel — Supply / Demand zones', () => {
     const view = mount();
     await view.render(panel(true, { rows: [], unavailableReason: 'ต้องมีแท่งเทียนที่ปิดแล้วอย่างน้อย 15 แท่ง' }));
     expect(view.host.querySelector('[data-testid="sr-unavailable"]')?.textContent).toContain('15 แท่ง');
-    expect(view.host.querySelector('[data-testid="sr-nearest"]')).toBeNull();
-    expect(view.host.querySelector('[data-testid="sr-backtest-disclaimer"]')).toBeNull();
+    expect(view.host.textContent).not.toContain('แตะโซน');
     await view.unmount();
   });
 });

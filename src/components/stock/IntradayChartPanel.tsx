@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { chartRequestKey, planChartRequest, shouldApplyResponse } from './chart-request';
 import { matchesLiveSelection, mergeLiveCandleIntoBars, shouldPollChart } from './live-candle-bridge';
 import { Skeleton } from '@/src/components/ui/Skeleton';
@@ -17,8 +17,9 @@ import { resolveChartProvenance } from './chart-live-provenance';
 import type { CanonicalLiveUpdateSink } from './useMarketSource';
 import { resolvePriceAdjustment } from '@/src/lib/analytics/price-adjustment';
 import { presentChartWarnings } from './chart-data-warnings';
-import type { ChartPreferences } from '@/src/lib/analytics/timeframe';
+import type { ChartPanelTab, ChartPreferences } from '@/src/lib/analytics/timeframe';
 import type { ToolbarToggleKey } from './chart/technical/ChartToolbar';
+import { TimeframeSelector } from './chart/technical/TimeframeSelector';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
 
 const TechnicalAnalysisChart = dynamic(
@@ -63,6 +64,9 @@ interface Props {
   onToggleFavoriteRange: (range: HistoricalRange) => void;
   onChartType: (type: ChartPreferences['chartType']) => void;
   onToggle: (key: ToolbarToggleKey) => void;
+  onTabChange: (tab: ChartPanelTab) => void;
+  /** Connection state and the session choice, shown with the freshness of the data. */
+  footerControls?: ReactNode;
 }
 
 function limitationMessage(code: string | undefined): string {
@@ -82,7 +86,7 @@ export function MarketCandleChartPanel(props: Props) {
     marketKind = 'us-equity',
     optionsAvailable = true,
     preferences, onSelectInterval, onSelectRange, onToggleFavoriteInterval, onToggleFavoriteRange,
-    onChartType, onToggle,
+    onChartType, onToggle, onTabChange, footerControls,
   } = props;
   const appActive = useAppActive();
   // When the current selection is the exact bucket the shared market source
@@ -287,20 +291,33 @@ export function MarketCandleChartPanel(props: Props) {
     : loading || cooldown > 0 || !appActive || error?.retryable === false;
   const refreshLabel = !coveredByLiveSource && cooldown ? `รีเฟรชได้ใน ${cooldown}s` : 'รีเฟรช';
   const warningNotices = presentChartWarnings(result?.warnings ?? []);
-  return <div className="space-y-3" data-testid="market-candle-chart-panel">
-    <div className="flex flex-wrap items-center gap-2">
-      <button type="button" disabled={refreshDisabled} onClick={onRefresh} className="min-h-11 rounded-lg border border-slate-700 px-3 text-xs text-slate-300 disabled:opacity-40">{refreshLabel}</button>
-      {successfulUpdateAt && (
-        <p className="ml-auto text-xs text-slate-500" data-testid="chart-last-updated">
-          อัปเดตล่าสุด: {formatBangkokDateTime(successfulUpdateAt)}
-        </p>
-      )}
+  const footer = (
+    <>
+      {footerControls}
+      {successfulUpdateAt && <span data-testid="chart-last-updated">อัปเดตล่าสุด: {formatBangkokDateTime(successfulUpdateAt)}</span>}
+      <button type="button" disabled={refreshDisabled} onClick={onRefresh} className="min-h-11 px-1 text-[var(--text-secondary)] underline underline-offset-2 disabled:opacity-50">{refreshLabel}</button>
+      {warningNotices.map((notice) => <span key={notice.kind}>{notice.message}</span>)}
+    </>
+  );
+  // Without a chart there is no toolbar either, and another period is often what helps.
+  const withoutChart = (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] text-[var(--text-muted)]">
+      <TimeframeSelector
+        interval={interval}
+        range={range}
+        favoriteIntervals={preferences.favoriteIntervals}
+        favoriteRanges={preferences.favoriteRanges}
+        onSelectInterval={onSelectInterval}
+        onSelectRange={onSelectRange}
+        onToggleFavoriteInterval={onToggleFavoriteInterval}
+        onToggleFavoriteRange={onToggleFavoriteRange}
+      />
+      {footer}
     </div>
-    {warningNotices.length > 0 && <div className="flex flex-wrap gap-1.5" aria-label="สถานะข้อมูลย้อนหลัง">
-      {warningNotices.map((notice) => <span key={notice.kind} title={notice.message} className="rounded-full border border-slate-700 bg-slate-900/70 px-2 py-1 text-[11px] text-slate-400">ⓘ {notice.message}</span>)}
-    </div>}
+  );
+  return <div className="space-y-4" data-testid="market-candle-chart-panel">
     {loading && !result && <Skeleton className="h-[420px] w-full rounded-xl" />}
-    {error && !loading && <div role="alert" className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-amber-500/20 p-4 text-center text-sm text-amber-200"><p>{error.message}</p><p className="mt-1 text-xs text-slate-500">No candle is mocked, interpolated, forward-filled, or replaced by another provider.</p>{process.env.NODE_ENV === 'development' && error.diagnostics && <details className="mt-2 max-w-xl text-left text-xs text-slate-500"><summary>Development diagnostics</summary><p className="mt-1 break-words">{error.diagnostics}</p></details>}{error.retryable !== false && <button type="button" disabled={cooldown > 0} onClick={() => void request(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 disabled:opacity-40">{cooldown ? `ลองใหม่ใน ${cooldown}s` : 'ลองใหม่'}</button>}</div>}
+    {error && !loading && <div role="alert" className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-amber-500/20 p-4 text-center text-sm text-amber-200"><p>{error.message}</p><p className="mt-1 text-[13px] text-slate-500">No candle is mocked, interpolated, forward-filled, or replaced by another provider.</p>{process.env.NODE_ENV === 'development' && error.diagnostics && <details className="mt-2 max-w-xl text-left text-xs text-slate-500"><summary>Development diagnostics</summary><p className="mt-1 break-words">{error.diagnostics}</p></details>}{error.retryable !== false && <button type="button" disabled={cooldown > 0} onClick={() => void request(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 disabled:opacity-40">{cooldown ? `ลองใหม่ใน ${cooldown}s` : 'ลองใหม่'}</button>}</div>}
     {result && displayPrices.length === 1 && <div role="status" className="rounded-xl border border-amber-500/20 p-5 text-sm text-amber-200">ช่วงนี้มีข้อมูลจริงเพียง 1 แท่ง อาจเป็นหลักทรัพย์เพิ่งเข้าตลาดหรือช่วงที่เลือกสั้นเกินไป กรุณาเลือก range ที่ยาวขึ้น</div>}
     {result && displayPrices.length >= 2 && <TechnicalAnalysisChart
       symbol={result.symbol}
@@ -309,7 +326,6 @@ export function MarketCandleChartPanel(props: Props) {
       prices={displayPrices}
       datasetKey={requestKey}
       currentPrice={currentPrice}
-      priceProvenance={provenance ? provenance.status : null}
       priceAdjustment={priceAdjustment}
       currency={result.currency === 'USD' || result.currency == null ? '$' : `${result.currency} `}
       pricePrecision={result.pricePrecision ?? 2}
@@ -320,6 +336,8 @@ export function MarketCandleChartPanel(props: Props) {
       onToggleFavoriteRange={onToggleFavoriteRange}
       onChartType={onChartType}
       onToggle={onToggle}
+      onTabChange={onTabChange}
+      footer={footer}
       optionsAvailable={optionsAvailable}
       usEquity={marketKind === 'us-equity'}
       session={session}
@@ -327,6 +345,7 @@ export function MarketCandleChartPanel(props: Props) {
       liveUpdateSinkRef={liveUpdateSinkRef}
     />}
     {result && displayPrices.length === 0 && <p className="rounded-xl border border-amber-500/20 p-4 text-sm text-amber-200">ไม่มีแท่งเทียนที่ผ่านการตรวจสอบสำหรับช่วงที่เลือก</p>}
+    {!(loading && !result) && displayPrices.length < 2 && withoutChart}
   </div>;
 }
 

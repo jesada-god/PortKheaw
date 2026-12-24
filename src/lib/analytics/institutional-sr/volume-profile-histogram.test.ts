@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildInstitutionalOverlaySpec, volumeProfileHistogram } from './overlay-spec';
 import { calculateVisibleRangeVolumeProfile, type VrvpInputCandle } from './visible-range-profile';
-import { volumeProfileConfirmation } from '@/src/components/stock/chart/technical/SupportResistancePanel';
 
 const DAY = 86_400_000;
 
@@ -89,22 +88,5 @@ describe('visible-range volume profile → histogram spec', () => {
     expect(withoutHistogram.histogram).toBeUndefined();
     // The POC/VAH/VAL reference lines are independent of the histogram.
     expect(withoutHistogram.lines.map((line) => line.id)).toEqual(['vrvp-poc', 'vrvp-vah', 'vrvp-val']);
-  });
-});
-
-describe('VPVR as a confirmation layer only', () => {
-  const profile = calculateVisibleRangeVolumeProfile(candles());
-
-  it('grades a level by the traded volume sitting at it', () => {
-    if (profile.status !== 'available') throw new Error('expected a profile');
-    expect(volumeProfileConfirmation(profile, profile.poc)).toBe('strong');
-    const thinPrice = profile.profile[0].midpoint;
-    expect(['weak', 'moderate', 'strong']).toContain(volumeProfileConfirmation(profile, thinPrice));
-  });
-
-  it('returns no grade for a price outside the profile or with no profile at all', () => {
-    expect(volumeProfileConfirmation(profile, 10_000)).toBeNull();
-    expect(volumeProfileConfirmation(undefined, 100)).toBeNull();
-    expect(volumeProfileConfirmation(calculateVisibleRangeVolumeProfile([]), 100)).toBeNull();
   });
 });

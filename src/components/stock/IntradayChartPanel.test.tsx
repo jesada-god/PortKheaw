@@ -7,13 +7,13 @@ import type { CandleInterval } from '@/src/lib/market-data/candles/contracts';
 import { DEFAULT_CHART_PREFERENCES } from '@/src/lib/analytics/timeframe';
 
 vi.mock('next/dynamic', () => ({
-  default: () => function DynamicChart(props: { symbol: string; interval: string; datasetKey: string }) {
+  default: () => function DynamicChart(props: { symbol: string; interval: string; datasetKey: string; footer?: React.ReactNode }) {
     return React.createElement('div', {
       'data-testid': 'ported-chart-renderer',
       'data-symbol': props.symbol,
       'data-interval': props.interval,
       'data-dataset-key': props.datasetKey,
-    });
+    }, props.footer);
   },
 }));
 
@@ -96,6 +96,7 @@ function props(symbol = 'AAPL', interval: CandleInterval = '5m') {
     onToggleFavoriteRange: () => undefined,
     onChartType: () => undefined,
     onToggle: () => undefined,
+    onTabChange: () => undefined,
   };
 }
 
@@ -223,7 +224,7 @@ describe('MarketCandleChartPanel request lifecycle', () => {
       { rsi: true },
       { macd: true },
       { vpvr: true },
-      { supportResistance: false },
+      { panelTab: 'options' },
       { volume: false },
       { chartType: 'heikin-ashi' },
       { favoriteIntervals: ['1D'] },

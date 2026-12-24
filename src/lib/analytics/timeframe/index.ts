@@ -27,12 +27,12 @@ export {
   DEFAULT_CHART_PREFERENCES,
   LEGACY_CHART_PREFERENCES_STORAGE_KEY,
   mergeChartPreferences,
-  migrateLegacyChartPreferences,
   readChartPreferences,
   safeStorage,
   toggleFavoriteInterval,
   toggleFavoriteRange,
   writeChartPreferences,
   type ChartDisplayType,
+  type ChartPanelTab,
   type ChartPreferences,
 } from './preferences';

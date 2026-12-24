@@ -131,8 +131,16 @@ describe('chart preferences', () => {
       .toMatchObject({ selectedInterval: 'Month', selectedRange: '5y' });
   });
 
-  it('opens the Options section by default so the page order is Chart → Options → S/R', () => {
-    expect(DEFAULT_CHART_PREFERENCES.options).toBe(true);
+  it('opens on the zones, then on whichever tab was used last', () => {
+    const storage = memoryStorage();
+    expect(readChartPreferences(storage).panelTab).toBe('zone');
+    writeChartPreferences({ ...DEFAULT_CHART_PREFERENCES, panelTab: 'options' }, storage);
+    expect(readChartPreferences(storage).panelTab).toBe('options');
+  });
+
+  it('reads a record from before the tabs, or with an unknown one, without losing the rest', () => {
+    expect(mergeChartPreferences({ options: false, supportResistance: false, macd: true })).toMatchObject({ panelTab: 'zone', macd: true });
+    expect(mergeChartPreferences({ panelTab: 'news', macd: true })).toMatchObject({ panelTab: 'zone', macd: true });
   });
 
   it('persists every catalogued chart type and still restores the two original ones', () => {
@@ -145,25 +153,23 @@ describe('chart preferences', () => {
     expect(mergeChartPreferences({ chartType: 'renko' }).chartType).toBe(DEFAULT_CHART_PREFERENCES.chartType);
   });
 
-  it('carries a v1 record forward, keeping real choices but re-taking the Options default', () => {
+  it('carries a v1 record forward, keeping real choices', () => {
     const storage = memoryStorage();
     storage.setItem(LEGACY_CHART_PREFERENCES_STORAGE_KEY, JSON.stringify({
-      ...DEFAULT_CHART_PREFERENCES, options: false, selectedInterval: '4h', selectedRange: '3m', macd: true,
+      ...DEFAULT_CHART_PREFERENCES, selectedInterval: '4h', selectedRange: '3m', macd: true,
     }));
     const restored = readChartPreferences(storage);
     expect(restored.selectedInterval).toBe('4h');
     expect(restored.selectedRange).toBe('3m');
     expect(restored.macd).toBe(true);
-    expect(restored.options).toBe(true);
   });
 
   it('prefers an existing v2 record over the legacy one', () => {
     const storage = memoryStorage();
     storage.setItem(LEGACY_CHART_PREFERENCES_STORAGE_KEY, JSON.stringify({ selectedInterval: '4h' }));
-    writeChartPreferences({ ...DEFAULT_CHART_PREFERENCES, options: false, selectedInterval: '1h' }, storage);
+    writeChartPreferences({ ...DEFAULT_CHART_PREFERENCES, selectedInterval: '1h' }, storage);
     const restored = readChartPreferences(storage);
     expect(restored.selectedInterval).toBe('1h');
-    expect(restored.options).toBe(false); // a genuine later choice is never overridden
   });
 
   it('ignores a corrupt record and falls back to the defaults', () => {

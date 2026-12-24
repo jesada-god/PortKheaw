@@ -31,3 +31,9 @@ export function money(value: number, currency: string): string {
   const digits = value > 0 && value < 1 ? 4 : 2;
   return `${currency}${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
+
+/** `18%`; one decimal below 1%, where a whole number would say nothing. */
+export function distanceText(percent: number): string {
+  const size = Math.abs(percent);
+  return `${size >= 1 ? Math.round(size) : size.toFixed(1)}%`;
+}

@@ -12,6 +12,8 @@ export interface ChartThemeColors {
   negative: string;
   /** Brand accent, used for the accepted-price line. */
   accent: string;
+  /** Text on the accent. */
+  accentText: string;
 }
 
 export const FALLBACK_CHART_COLORS: ChartThemeColors = {
@@ -23,6 +25,7 @@ export const FALLBACK_CHART_COLORS: ChartThemeColors = {
   positive: '#10B981',
   negative: '#EF4444',
   accent: '#D7FF00',
+  accentText: '#101400',
 };
 
 const FALLBACK = FALLBACK_CHART_COLORS;
@@ -44,6 +47,7 @@ export function readChartThemeColors(
     positive: value('--positive', FALLBACK.positive),
     negative: value('--negative', FALLBACK.negative),
     accent: value('--accent', FALLBACK.accent),
+    accentText: value('--accent-fg', FALLBACK.accentText),
   };
 }
 
