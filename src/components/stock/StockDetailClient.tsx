@@ -33,6 +33,9 @@ import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
 import { buildStockSummary } from '@/src/lib/stock-detail/summary';
 import { StockSummaryCard } from './StockSummaryCard';
+import { resolveYearRange, type StockKeyFigures } from '@/src/lib/stock-detail/key-figures-view';
+import { YearRangeBar } from './YearRangeBar';
+import { usePriceDisplay } from './price-display';
 import type { FxQuote } from '@/src/lib/market-data/fx/types';
 import {
   formatMarketCapitalization,
@@ -158,6 +161,8 @@ interface StockDetailClientProps {
   earnings?: EarningsSchedule | null;
   /** True only when a second calendar confirms the same report date. */
   earningsConfirmed?: boolean;
+  /** 52-week range, P/E, EPS, average volume, dividend yield. `null`: no answer. */
+  keyFigures?: StockKeyFigures | null;
 }
 
 function MetricCard({
@@ -251,6 +256,7 @@ export function StockDetailClient({
   marketSignal = null,
   earnings = null,
   earningsConfirmed = false,
+  keyFigures = null,
   marketItem = null,
 }: StockDetailClientProps) {
   const router = useRouter();
@@ -699,6 +705,8 @@ export function StockDetailClient({
               quoteResource={quoteResource}
               profileResource={profileResource}
               marketCapitalizationCurrency={sourceCurrency}
+              price={headlinePrice}
+              keyFigures={keyFigures}
               profileLoading={profileLoading}
               profileRetryAt={profileRetryAt}
               onRetryProfile={() => void retryProfile()}
@@ -799,6 +807,8 @@ function Overview({
   quoteResource,
   profileResource,
   marketCapitalizationCurrency,
+  price,
+  keyFigures,
   profileLoading,
   profileRetryAt,
   onRetryProfile,
@@ -811,6 +821,9 @@ function Overview({
   quoteResource: StockDetailQuoteResource;
   profileResource: StockDetailResource<CompanyProfile>;
   marketCapitalizationCurrency: string | null;
+  /** The price in the header. */
+  price: number | null;
+  keyFigures: StockKeyFigures | null;
   profileLoading: boolean;
   profileRetryAt: number;
   onRetryProfile: () => void;
@@ -823,6 +836,8 @@ function Overview({
   const quote = quoteResource.data;
   const profile = profileResource.data;
   const policy = resolveAssetPresentationPolicy(instrumentAssetType);
+  const { format } = usePriceDisplay(marketCapitalizationCurrency);
+  const yearRange = resolveYearRange(keyFigures, price);
   const priceMetrics = [
     {
       label: 'ราคาเปิด',
@@ -851,7 +866,7 @@ function Overview({
     },
     {
       label: 'ราคาปิดก่อนหน้า',
-      value: numberValue(quote?.previousClose) ?? '—',
+      value: numberValue(quote?.previousClose),
       tooltip: 'ราคาปิดของวันซื้อขายก่อนหน้า (Prev Close) ใช้เป็นฐานเปรียบเทียบว่าราคาวันนี้เพิ่มขึ้นหรือลดลงเท่าไร',
     },
   ];
@@ -868,6 +883,32 @@ function Overview({
     marketCapitalizationCurrency,
   );
   const profileAsOf = profileResource.freshness.cachedAt ?? profileResource.freshness.asOf;
+  /*
+   * A cell with no value is hidden: a company that lost money has no P/E and one
+   * that pays nothing has no yield, and neither is a gap in the data.
+   */
+  const figureMetrics = [
+    {
+      label: 'P/E',
+      value: keyFigures?.trailingPe?.toFixed(2) ?? null,
+      tooltip: 'ราคาหุ้นเป็นกี่เท่าของกำไรต่อหุ้นใน 12 เดือนล่าสุด (Trailing P/E) บริษัทที่ขาดทุนจะไม่มีค่านี้',
+    },
+    {
+      label: 'EPS',
+      value: format(keyFigures?.trailingEps, { min: 2 }),
+      tooltip: 'กำไรต่อหุ้นใน 12 เดือนล่าสุด (Trailing EPS) ค่าติดลบแปลว่าขาดทุน',
+    },
+    {
+      label: 'ปริมาณเฉลี่ย 3 เดือน',
+      value: numberValue(keyFigures?.averageVolume),
+      tooltip: 'จำนวนหุ้นที่ซื้อขายเฉลี่ยต่อวันในช่วง 3 เดือนล่าสุด ใช้เทียบว่าวันนี้คึกคักกว่าปกติหรือไม่',
+    },
+    {
+      label: 'อัตราปันผล',
+      value: keyFigures?.dividendYieldPercent == null ? null : `${keyFigures.dividendYieldPercent.toFixed(2)}%`,
+      tooltip: 'เงินปันผลต่อปีเทียบกับราคา (Dividend Yield) ไม่แสดงเมื่อไม่มีการจ่ายปันผล',
+    },
+  ];
   const profileMetrics = [
     {
       label: 'ปริมาณซื้อขาย',
@@ -884,14 +925,20 @@ function Overview({
         ? `ข้อมูลพื้นฐาน · ${formatMarketDataAsOf(profileAsOf)}`
         : null,
     }] : []),
+    ...figureMetrics,
     ...(policy.showSectorAndIndustry ? [
       { label: 'กลุ่มธุรกิจ', value: profile?.sector ?? null, tooltip: 'หมวดธุรกิจหลักของบริษัท (Sector)' },
       { label: 'อุตสาหกรรม', value: profile?.industry ?? null, tooltip: 'อุตสาหกรรมย่อยของบริษัท (Industry)' },
     ] : []),
   ];
 
+  const metrics = [...priceMetrics, ...profileMetrics].filter((metric) => metric.value !== null);
+
   return (
     <div className="space-y-5">
+      {yearRange && price !== null && (
+        <YearRangeBar range={yearRange} price={price} currency={marketCapitalizationCurrency} />
+      )}
       {/*
         ONE band, not two.
 
@@ -911,7 +958,7 @@ function Overview({
         before; the base two columns give the requested 2 × 4 on mobile.
       */}
       <div className="data-strip data-strip--4">
-        {[...priceMetrics, ...profileMetrics].map((metric) => (
+        {metrics.map((metric) => (
           <MetricCard key={metric.label} {...metric} />
         ))}
       </div>

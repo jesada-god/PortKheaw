@@ -10,13 +10,14 @@ import { isEarningsDateConfirmed, loadEarningsDateNotice } from '@/src/lib/analy
 import { loadEarningsSchedule } from '@/src/lib/analytics/earnings/service';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
+import { loadKeyFigures } from '@/src/lib/stock-detail/key-figures';
 import { marketDataGatewayConfigured } from '@/src/lib/market-data/gateway/service';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
 import { MarketInstrumentPage } from '@/src/components/market/MarketInstrumentPage';
 import { loadBoardItem } from '@/src/lib/market-overview/board';
 import { boardInstrument } from '@/src/lib/market-overview/board-catalog';
-import { commodityMarketAsset } from '@/src/lib/overview/market-assets';
+import { commodityMarketAsset, continuousMarketAsset } from '@/src/lib/overview/market-assets';
 import { resolveAssetPresentationPolicy } from '@/src/lib/stock-detail/profile-presentation';
 import {
   advancedChartTypesEnabled,
@@ -77,6 +78,7 @@ export default async function StockDetailPage({
     earningsResult,
     marketItemResult,
     earningsNoticeResult,
+    keyFiguresResult,
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
@@ -93,6 +95,8 @@ export default async function StockDetailPage({
     market ? loadBoardItem(market) : null,
     // Only decides whether the date above is labelled "(คาดการณ์)".
     market ? null : loadEarningsDateNotice(symbol),
+    // P/E, EPS and dividends describe a share or a fund, never a coin or a contract.
+    continuousMarketAsset(symbol) || commodityMarketAsset(symbol) ? null : loadKeyFigures(symbol),
   ]);
 
   if (marketResult.status === 'rejected') {
@@ -140,6 +144,7 @@ export default async function StockDetailPage({
       analystConsensusEnabled={analystConsensusEnabled()}
       marketSignal={signalResult.status === 'fulfilled' ? hideDataSources(signalResult.value) : null}
       marketItem={marketItemResult.status === 'fulfilled' ? hideDataSources(marketItemResult.value) : null}
+      keyFigures={keyFiguresResult.status === 'fulfilled' ? hideDataSources(keyFiguresResult.value) : null}
       earningsConfirmed={earningsResult.status === 'fulfilled'
         && earningsResult.value.status === 'available'
         && isEarningsDateConfirmed(

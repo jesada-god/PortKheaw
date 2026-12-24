@@ -298,7 +298,7 @@ describe('Stock Detail hydration regression', () => {
     }
   });
 
-  it('shows an em dash when accepted quote data has no previous close', () => {
+  it('hides the previous close when accepted quote data has none', () => {
     const markup = renderToString(
       <StockDetailClient
         {...props}
@@ -312,8 +312,8 @@ describe('Stock Detail hydration regression', () => {
     );
     const host = document.createElement('div');
     host.innerHTML = markup;
-    const card = host.querySelector('[data-metric="ราคาปิดก่อนหน้า"]');
-    expect(card?.textContent).toContain('—');
+    expect(host.querySelector('[data-metric="ราคาเปิด"]')).not.toBeNull();
+    expect(host.querySelector('[data-metric="ราคาปิดก่อนหน้า"]')).toBeNull();
   });
 
   it('hydrates RKLB without a React mismatch and hides unavailable provider internals', async () => {
@@ -473,5 +473,45 @@ describe('Stock Detail overview provenance and metric hints', () => {
 
     await act(async () => root?.unmount());
     container.remove();
+  });
+});
+
+describe('Stock Detail yearly and per-share figures', () => {
+  const figures = {
+    yearLow: 40, yearHigh: 80, trailingPe: 15.857, trailingEps: 8.88,
+    averageVolume: 230_298_619, dividendYieldPercent: 0.73,
+  };
+  const markup = (keyFigures: typeof props.keyFigures) => {
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(
+      <EntitlementProvider tier="elite" authenticated trialOffer="used">
+        <StockDetailClient {...props} keyFigures={keyFigures} />
+      </EntitlementProvider>,
+    );
+    return host;
+  };
+  const cell = (host: HTMLElement, label: string) => host.querySelector(`[data-metric="${label}"] > p`)?.textContent ?? null;
+
+  it('shows the range with the price on it, and each figure', () => {
+    const host = markup(figures);
+    expect(host.querySelector('[data-testid="year-range-summary"]')?.textContent).toBe('ต่ำกว่าจุดสูงสุด 36.0%');
+    expect(cell(host, 'P/E')).toBe('15.86');
+    expect(cell(host, 'EPS')).toBe('8.88 USD');
+    expect(cell(host, 'ปริมาณเฉลี่ย 3 เดือน')).toBe('230,298,619');
+    expect(cell(host, 'อัตราปันผล')).toBe('0.73%');
+  });
+
+  it('hides each figure a loss-making company does not have', () => {
+    const host = markup({ ...figures, trailingPe: null, trailingEps: -2.14, dividendYieldPercent: null });
+    expect(cell(host, 'P/E')).toBeNull();
+    expect(cell(host, 'อัตราปันผล')).toBeNull();
+    expect(cell(host, 'EPS')).toBe('-2.14 USD');
+  });
+
+  it('still opens with none of them', () => {
+    const host = markup(null);
+    expect(host.querySelector('[data-testid="year-range"]')).toBeNull();
+    for (const label of ['P/E', 'EPS', 'ปริมาณเฉลี่ย 3 เดือน', 'อัตราปันผล']) expect(cell(host, label)).toBeNull();
+    expect(host.querySelector('[data-testid="stock-last-price"]')?.textContent).toContain('51.23');
   });
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MarketDataError, mapProviderFailure } from '../../errors';
+import type { StockKeyFigures } from '@/src/lib/stock-detail/key-figures-view';
 import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '../../session';
 import {
   companyProfileSchema,
@@ -30,6 +31,7 @@ const CRUMB_URL = 'https://query2.finance.yahoo.com/v1/test/getcrumb';
 const SUMMARY_URL = 'https://query2.finance.yahoo.com/v10/finance/quoteSummary';
 const PROFILE_MODULES = 'assetProfile,price,defaultKeyStatistics';
 const CALENDAR_MODULES = 'calendarEvents';
+const FIGURE_MODULES = 'summaryDetail,defaultKeyStatistics,financialData';
 const TIMEOUT_MS = 8_000;
 const SESSION_TTL_MS = 60 * 60_000;
 const PROFILE_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -84,6 +86,25 @@ const calendarSchema = z.object({
   }),
 });
 
+const figuresSchema = z.object({
+  quoteSummary: z.object({
+    result: z.array(z.object({
+      summaryDetail: z.object({
+        currency: z.string().nullish(),
+        previousClose: rawNumber,
+        trailingPE: rawNumber,
+        averageVolume: rawNumber,
+        dividendYield: rawNumber,
+        yield: rawNumber,
+        fiftyTwoWeekLow: rawNumber,
+        fiftyTwoWeekHigh: rawNumber,
+      }).nullish(),
+      defaultKeyStatistics: z.object({ trailingEps: rawNumber }).nullish(),
+      financialData: z.object({ financialCurrency: z.string().nullish() }).nullish(),
+    })).nullable(),
+  }),
+});
+
 type Summary = NonNullable<z.infer<typeof summarySchema>['quoteSummary']['result']>[number];
 
 function text(value: string | null | undefined): string | null {
@@ -104,6 +125,55 @@ function website(value: string | null | undefined): string | null {
 
 function nonNegative(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function positive(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * Earnings per share, only when they are known to be in the share's currency.
+ *
+ * A foreign company reports in its own money while its US listing trades in
+ * dollars. EPS × P/E landing on the share price proves the unit; without a P/E
+ * the two currencies have to be the same one.
+ */
+function listedEps(input: {
+  eps: number | null;
+  pe: number | null;
+  price: number | null;
+  currency: string | null;
+  reportingCurrency: string | null;
+}): number | null {
+  const { eps, pe, price, currency, reportingCurrency } = input;
+  if (eps === null) return null;
+  if (currency !== null && currency === reportingCurrency) return eps;
+  if (pe === null || price === null) return null;
+  return Math.abs(eps * pe - price) / price <= 0.15 ? eps : null;
+}
+
+export function normalizeKeyFigures(input: unknown): StockKeyFigures {
+  const result = figuresSchema.parse(input).quoteSummary.result?.[0];
+  if (!result) throw new MarketDataError('invalid-symbol', 'No key figures found');
+  const detail = result.summaryDetail;
+  const trailingPe = positive(detail?.trailingPE?.raw);
+  const eps = result.defaultKeyStatistics?.trailingEps?.raw;
+  // A fund reports what it pays out under `yield`, a company under `dividendYield`.
+  const paid = positive(detail?.dividendYield?.raw) ?? positive(detail?.yield?.raw);
+  return {
+    yearLow: positive(detail?.fiftyTwoWeekLow?.raw),
+    yearHigh: positive(detail?.fiftyTwoWeekHigh?.raw),
+    trailingPe,
+    trailingEps: listedEps({
+      eps: typeof eps === 'number' && Number.isFinite(eps) ? eps : null,
+      pe: trailingPe,
+      price: positive(detail?.previousClose?.raw),
+      currency: text(detail?.currency),
+      reportingCurrency: text(result.financialData?.financialCurrency),
+    }),
+    averageVolume: positive(detail?.averageVolume?.raw),
+    dividendYieldPercent: paid === null ? null : paid * 100,
+  };
 }
 
 function epochDate(value: number | null | undefined): Date | null {
@@ -295,6 +365,16 @@ export class YahooProfileProvider {
     const instant = dates.length === 1 ? epochDate(dates[0]?.raw) : null;
     const date = instant ? exchangeSessionDate(instant.toISOString(), US_EQUITY_TIMEZONE) : null;
     return date ? { date, isEstimate: earnings?.isEarningsDateEstimate ?? null } : null;
+  }
+
+  async getKeyFigures(rawSymbol: string): Promise<StockKeyFigures> {
+    const { payload } = await this.readSummary(rawSymbol, FIGURE_MODULES);
+    try {
+      return normalizeKeyFigures(payload);
+    } catch (cause) {
+      if (cause instanceof MarketDataError) throw cause;
+      throw new MarketDataError('invalid-provider-response', 'Yahoo key figures did not match their contract');
+    }
   }
 
   async getCompanyProfile(rawSymbol: string): Promise<ProviderResult<CompanyProfile>> {

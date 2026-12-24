@@ -2,6 +2,7 @@ import 'server-only';
 
 import { YahooProfileProvider } from '@/src/lib/market-data/providers/yahoo/profile';
 import { SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { within } from '@/src/lib/stock-detail/within';
 
 /**
  * Whether the company has actually set its next report date.
@@ -41,20 +42,12 @@ export async function loadEarningsDateNotice(
 ): Promise<EarningsDateNotice | null> {
   const symbol = rawSymbol.trim().toUpperCase();
   const source = options.source ?? new YahooProfileProvider();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), options.waitMs ?? WAIT_MS);
-  });
-  try {
-    return await Promise.race([
-      (options.cache ?? sharedCache)
-        .resolve(`earnings-notice:${symbol}`, () => source.getEarningsDate(symbol), CACHE_POLICY)
-        .then((resolution) => resolution.value, () => null),
-      timeout,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
+  return within(
+    (options.cache ?? sharedCache)
+      .resolve(`earnings-notice:${symbol}`, () => source.getEarningsDate(symbol), CACHE_POLICY)
+      .then((resolution) => resolution.value),
+    options.waitMs ?? WAIT_MS,
+  );
 }
 
 /** Confirmed only when both calendars name the same day and one says it is final. */
