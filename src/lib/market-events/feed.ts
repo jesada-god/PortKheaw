@@ -7,6 +7,8 @@ import {
   thaiDayLabel,
   thaiShortDayLabel,
 } from './time';
+import { periodLabelTh } from './period-label';
+import { RELEASE_SERIES } from './release-figures';
 import { IMPORTANCE_LABEL_TH } from './types';
 import type { MarketEvent, MarketEventImportance } from './types';
 
@@ -35,7 +37,10 @@ export interface FeedItem {
    * events.
    */
   etNoteTh: string | null;
-  referencePeriod: string;
+  /** The headline series, "Core PCE YoY". Null for a kind that has none. */
+  metricLabel: string | null;
+  /** The period covered, short and in Thai: "พ.ย.". */
+  periodTh: string;
   source: MarketEvent['source'];
 }
 
@@ -173,7 +178,8 @@ export function toFeedItem(event: MarketEvent, dayKey: string): FeedItem {
     etNoteTh: etDay && etDay !== dayKey
       ? `ตามเวลาสหรัฐคือ ${thaiShortDayLabel(etDay)}`
       : null,
-    referencePeriod: event.referencePeriod,
+    metricLabel: RELEASE_SERIES[event.kind]?.label ?? null,
+    periodTh: periodLabelTh(event.referencePeriod),
     source: event.source,
   };
 }

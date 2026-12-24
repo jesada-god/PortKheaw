@@ -82,87 +82,89 @@ export function MonthCalendar({
   const covered = view.coverage === 'covered';
 
   return (
-    <section className="panel min-w-0 overflow-hidden" data-testid="market-events-calendar">
-      <div className="flex min-w-0 items-center gap-2 border-b border-[var(--hairline)] px-2 py-2 sm:px-3">
-        <MonthStep
-          monthKey={view.prevMonthKey}
-          direction="prev"
-          labelTh="เดือนก่อนหน้า"
-        />
-        <div className="min-w-0 flex-1 text-center">
-          <h2
-            className="truncate text-sm font-bold text-[var(--text)]"
-            data-testid="market-events-month"
+    <>
+      <section className="panel min-w-0 overflow-hidden" data-testid="market-events-calendar">
+        <div className="flex min-w-0 items-center gap-2 border-b border-[var(--hairline)] px-2 py-2 sm:px-3">
+          <MonthStep
+            monthKey={view.prevMonthKey}
+            direction="prev"
+            labelTh="เดือนก่อนหน้า"
+          />
+          <div className="min-w-0 flex-1 text-center">
+            <h2
+              className="truncate text-sm font-bold text-[var(--text)]"
+              data-testid="market-events-month"
+            >
+              {view.monthLabelTh}
+            </h2>
+            {/*
+              THE COUNT IS ONLY PRINTED WHERE IT MEANS SOMETHING. On a month the
+              file does not reach, "0 รายการ" is the exact sentence this feature
+              spends a coverage note refusing to say — a reader would take it as
+              "nothing is scheduled" rather than "this calendar stops earlier",
+              and it would be sitting directly above the note that says otherwise.
+            */}
+            {covered && (
+              <p className="text-[11px] text-[var(--text-muted)]" data-testid="market-events-month-total">
+                {view.totalInMonth} รายการ
+              </p>
+            )}
+          </div>
+          <MonthStep
+            monthKey={view.nextMonthKey}
+            direction="next"
+            labelTh="เดือนถัดไป"
+          />
+        </div>
+
+        {view.coverageNoteTh && (
+          <p
+            className="border-b border-[var(--hairline)] bg-[var(--surface-hover)] px-3.5 py-2 text-[11px] leading-5 text-[var(--text-secondary)] sm:px-4"
+            data-testid="market-events-coverage"
           >
-            {view.monthLabelTh}
-          </h2>
+            {view.coverageNoteTh}
+          </p>
+        )}
+
+        <div className={`min-w-0 px-2 py-3 sm:px-3 ${covered ? '' : 'opacity-40'}`}>
           {/*
-            THE COUNT IS ONLY PRINTED WHERE IT MEANS SOMETHING. On a month the
-            file does not reach, "0 รายการ" is the exact sentence this feature
-            spends a coverage note refusing to say — a reader would take it as
-            "nothing is scheduled" rather than "this calendar stops earlier",
-            and it would be sitting directly above the note that says otherwise.
+            The weekday row, the grid rules and the wash behind a busy day are
+            all shared with `MarketEventsCard` — see `calendar-grid.tsx` for why
+            the appearance is shared while the two view models stay apart.
           */}
-          {covered && (
-            <p className="text-[11px] text-[var(--text-muted)]" data-testid="market-events-month-total">
-              {view.totalInMonth} รายการ
-            </p>
-          )}
-        </div>
-        <MonthStep
-          monthKey={view.nextMonthKey}
-          direction="next"
-          labelTh="เดือนถัดไป"
-        />
-      </div>
-
-      {view.coverageNoteTh && (
-        <p
-          className="border-b border-[var(--hairline)] bg-[var(--surface-hover)] px-3.5 py-2 text-[11px] leading-5 text-[var(--text-secondary)] sm:px-4"
-          data-testid="market-events-coverage"
-        >
-          {view.coverageNoteTh}
-        </p>
-      )}
-
-      <div className={`min-w-0 px-2 py-3 sm:px-3 ${covered ? '' : 'opacity-40'}`}>
-        {/*
-          The weekday row, the grid rules and the wash behind a busy day are
-          all shared with `MarketEventsCard` — see `calendar-grid.tsx` for why
-          the appearance is shared while the two view models stay apart.
-        */}
-        <WeekdayHeadings headings={view.weekdayHeadingsTh} />
-        <div className={MONTH_GRID_CLASS}>
-          {view.weeks.flat().map((cell) => (
-            <DayCell
-              key={cell.dayKey}
-              cell={cell}
-              monthKey={view.monthKey}
-              interactive={covered}
-            />
-          ))}
-        </div>
-      </div>
-
-      {covered && (
-        <ul
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--hairline)] px-3.5 pb-2.5 pt-2 sm:hidden"
-          data-testid="market-events-legend"
-        >
-          {MARK_LEGEND_TH.map((entry) => (
-            <li key={entry.importance} className="flex items-center gap-1.5">
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${IMPORTANCE_MARK_STYLE[entry.importance]}`}
-                aria-hidden="true"
+          <WeekdayHeadings headings={view.weekdayHeadingsTh} />
+          <div className={MONTH_GRID_CLASS}>
+            {view.weeks.flat().map((cell) => (
+              <DayCell
+                key={cell.dayKey}
+                cell={cell}
+                monthKey={view.monthKey}
+                interactive={covered}
               />
-              <span className="text-[10px] text-[var(--text-muted)]">{entry.labelTh}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+            ))}
+          </div>
+        </div>
 
+        {covered && (
+          <ul
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--hairline)] px-3.5 pb-2.5 pt-2 sm:hidden"
+            data-testid="market-events-legend"
+          >
+            {MARK_LEGEND_TH.map((entry) => (
+              <li key={entry.importance} className="flex items-center gap-1.5">
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${IMPORTANCE_MARK_STYLE[entry.importance]}`}
+                  aria-hidden="true"
+                />
+                <span className="text-[10px] text-[var(--text-muted)]">{entry.labelTh}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+      </section>
       <SelectedDayPanel view={view} releases={releases} sameTime={sameTime} />
-    </section>
+    </>
   );
 }
 
@@ -379,15 +381,14 @@ function SelectedDayPanel({
   const day = view.selected;
   if (!day) return null;
   const shown = day.items.flatMap((item) => releases[item.id] ?? []);
-  const compared = shown.some((release) => release.comparisonTh !== null);
   const leaning = shown.some(({ outlook }) => outlook && (outlook.summary || outlook.cases.length > 0));
 
   return (
     <div
-      className="min-w-0 border-t border-[var(--hairline)]"
+      className="min-w-0 space-y-3"
       data-testid="market-events-day-panel"
     >
-      <div className="flex min-w-0 items-baseline justify-between gap-3 px-3.5 py-3 sm:px-4">
+      <div className="flex min-w-0 items-baseline justify-between gap-3">
         <div className="min-w-0">
           <h3 className="truncate text-sm font-bold text-[var(--text)]">{day.headingTh}</h3>
           {/*
@@ -410,11 +411,13 @@ function SelectedDayPanel({
       {sameTime.map(({ noteTh, overall }) => (overall ? (
         <div
           key={overall.headingTh}
-          className="mx-3.5 mb-3 rounded-lg border border-[var(--border)] px-3 py-2 sm:mx-4"
+          className="min-w-0"
           data-testid="market-events-overall"
         >
-          <h4 className="text-sm font-semibold leading-6 text-[var(--text)]">ภาพรวม</h4>
-          <LeanChips stocks={overall.stocks} gold={overall.gold} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <h4 className="text-sm font-semibold leading-6 text-[var(--text)]">ภาพรวม</h4>
+            <LeanChips stocks={overall.stocks} gold={overall.gold} />
+          </div>
           <MoreDetail testId="market-events-overall-more">
             <p className="font-semibold text-[var(--text)]">{overall.headingTh}</p>
             <p>{overall.bodyTh}</p>
@@ -423,7 +426,7 @@ function SelectedDayPanel({
       ) : (
         <p
           key={noteTh}
-          className="px-3.5 pb-3 text-xs leading-5 text-[var(--text-secondary)] sm:px-4"
+          className="text-xs leading-5 text-[var(--text-secondary)]"
           data-testid="market-events-same-time-note"
         >
           {noteTh}
@@ -432,13 +435,13 @@ function SelectedDayPanel({
 
       {day.count === 0 ? (
         <p
-          className="px-3.5 pb-3.5 text-xs leading-5 text-[var(--text-secondary)] sm:px-4"
+          className="text-xs leading-5 text-[var(--text-secondary)]"
           data-testid="market-events-panel-quiet"
         >
           ไม่มีตัวเลขเศรษฐกิจตามกำหนดในวันที่เลือก
         </p>
       ) : (
-        <ul className="divide-y divide-[var(--hairline)] border-t border-[var(--hairline)]">
+        <ul className="space-y-3">
           {day.items.map((item) => (
             <MarketEventRow
               key={item.id}
@@ -451,14 +454,13 @@ function SelectedDayPanel({
           ))}
         </ul>
       )}
-      {(compared || leaning) && (
-        <div
-          className="space-y-0.5 px-3.5 pb-3 text-[11px] leading-4 text-[var(--text-muted)] sm:px-4"
+      {leaning && (
+        <p
+          className="text-[11px] leading-4 text-[var(--text-muted)]"
           data-testid="market-events-release-note"
         >
-          {compared && <p>สีของตัวเลขจริง: เขียว = สูงกว่าคาด · แดง = ต่ำกว่าคาด</p>}
-          {leaning && <p>{OUTLOOK_DISCLAIMER_TH}</p>}
-        </div>
+          {OUTLOOK_DISCLAIMER_TH}
+        </p>
       )}
     </div>
   );
