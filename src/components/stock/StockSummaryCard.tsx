@@ -7,8 +7,8 @@ import type { StockSummaryTarget, StockSummaryView } from '@/src/lib/stock-detai
 /**
  * "สรุปหุ้นนี้" — the compact answer, above the tabs.
  *
- * Three bands, in the order the brief asks them in: what the readings say, then
- * the levels the price is standing between, then one sentence that closes.
+ * Three bands: one sentence that sums it up, then what the readings say, then the
+ * levels the price is standing between.
  *
  * Every row is a restatement of something an existing section already holds, so
  * every row is a way INTO that section rather than a place the reader has to
@@ -16,7 +16,7 @@ import type { StockSummaryTarget, StockSummaryView } from '@/src/lib/stock-detai
  * answered: an empty summary is better than an invented one.
  *
  * WHAT IS NOT HERE. No score, no confidence percentage, and no paragraph. The
- * closing line is one sentence built from the state and the nearest level —
+ * opening line is one sentence built from the state and the nearest level —
  * both already on this page — and if there is no reading to open it with, there
  * is no line.
  */
@@ -36,6 +36,15 @@ export function StockSummaryCard({
       data-testid="stock-summary-card"
       className="min-w-0 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4"
     >
+      {closing && (
+        <p
+          data-testid="stock-summary-closing"
+          className="mb-2 min-w-0 break-words border-b border-[var(--hairline)] px-2 pb-3 text-base font-semibold leading-6 text-[var(--text)]"
+        >
+          {closing}
+        </p>
+      )}
+
       {statuses.length > 0 && (
         <div className="grid min-w-0 gap-1">
           {statuses.map((row) => (
@@ -46,7 +55,7 @@ export function StockSummaryCard({
               data-testid={`stock-status-${row.id}`}
               className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[var(--radius-control)] px-2 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
-              <StatusRow name={row.name} level={row.level} label={row.label} className="min-w-0 flex-1" />
+              <StatusRow name={row.name} level={row.level} label={row.label} note={row.basis ?? undefined} className="min-w-0 flex-1" />
               <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-[var(--text-muted)]" />
             </button>
           ))}
@@ -76,14 +85,6 @@ export function StockSummaryCard({
         </ul>
       )}
 
-      {closing && (
-        <p
-          data-testid="stock-summary-closing"
-          className="mt-3 min-w-0 break-words border-t border-[var(--hairline)] pt-3 text-sm leading-6 text-[var(--text)]"
-        >
-          {closing}
-        </p>
-      )}
     </section>
   );
 }

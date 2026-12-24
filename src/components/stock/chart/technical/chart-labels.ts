@@ -42,6 +42,8 @@ export interface ChartLabelInput {
   priceLines: readonly ChartPriceLineSpec[];
   /** The chart's own price precision, so a label never invents digits. */
   pricePrecision: number;
+  /** Shown price ÷ chart price: 1, or the exchange rate. Text only. */
+  priceScale?: number;
 }
 
 function labelText(name: string, price: number, precision: number): string {
@@ -49,7 +51,7 @@ function labelText(name: string, price: number, precision: number): string {
 }
 
 /** One left-edge label per titled price line. */
-export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision: number): LineSpec[] {
+export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision: number, scale = 1): LineSpec[] {
   return lines.flatMap((line) => {
     if (!line.title || !Number.isFinite(line.price)) return [];
     return [{
@@ -57,7 +59,7 @@ export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision:
       price: line.price,
       color: line.color,
       labelColor: line.labelColor ?? line.color,
-      label: labelText(line.title, line.price, precision),
+      label: labelText(line.title, line.price * scale, precision),
       dashed: false,
       side: 'left' as const,
       drawLine: false,
@@ -66,5 +68,5 @@ export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision:
 }
 
 export function buildChartLabelLines(input: ChartLabelInput): LineSpec[] {
-  return priceLineLabels(input.priceLines, input.pricePrecision);
+  return priceLineLabels(input.priceLines, input.pricePrecision, input.priceScale);
 }

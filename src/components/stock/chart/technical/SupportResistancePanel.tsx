@@ -9,6 +9,7 @@ import { isWeakZone, type ConfluenceTag, type SRZone, type ZoneOrigin, type Zone
 import { GLOSSARY } from '@/src/lib/analytics/glossary';
 import { thaiBarDay } from '@/src/lib/analytics/trading-day';
 import { findZoneAlert } from '@/src/lib/alerts/zone-alert';
+import { money } from './price-scale';
 import type { ZoneAlertControls } from './useStockContext';
 import { ZONE_BACKTEST_FINDING, ZoneTradePlanCard, type HeldPosition } from './ZoneTradePlanCard';
 
@@ -37,6 +38,11 @@ export interface SupplyDemandRow {
   rank: number;
   low: number;
   high: number;
+  /**
+   * The same edges in the stock's own currency. `low` and `high` may have been
+   * converted for reading; a price alert is always compared with the real quote.
+   */
+  quoted: { low: number; high: number };
   /** Signed % from the edge nearest the accepted price; 0 inside the zone. */
   distancePct: number;
   isFlipped: boolean;
@@ -55,6 +61,7 @@ export function toSupplyDemandRow(zone: SRZone, contextEntitled: boolean): Suppl
     rank: zone.rank,
     low: zone.low,
     high: zone.high,
+    quoted: { low: zone.low, high: zone.high },
     distancePct: zone.distancePct,
     isFlipped: zone.isFlipped,
     context: contextEntitled ? {
@@ -96,10 +103,6 @@ export interface SupportResistancePanelProps {
   zoneAlerts?: ZoneAlertControls | null;
   /** The reader's real cost, when they hold the stock and money is not hidden. */
   position?: HeldPosition | null;
-}
-
-function money(value: number, currency: string): string {
-  return `${currency}${value.toFixed(2)}`;
 }
 
 function range(row: Pick<SupplyDemandRow, 'low' | 'high'>, currency: string): string {
@@ -339,7 +342,8 @@ function ZoneAlertNote({ alerts }: { alerts: ZoneAlertControls }) {
 function ZoneAlertToggle({ row, alerts }: { row: SupplyDemandRow; alerts: ZoneAlertControls }) {
   if (alerts.status !== 'ready') return null;
   const inside = row.role === 'active';
-  const on = findZoneAlert(alerts.alerts, row)?.enabled ?? false;
+  const zone = { id: row.id, role: row.role, ...row.quoted };
+  const on = findZoneAlert(alerts.alerts, zone)?.enabled ?? false;
   const saving = alerts.savingId === row.id;
   return (
     <div className="mt-1">
@@ -350,7 +354,7 @@ function ZoneAlertToggle({ row, alerts }: { row: SupplyDemandRow; alerts: ZoneAl
           aria-checked={on}
           aria-label={`แจ้งเตือนเมื่อราคาเข้า${zoneName(row)}`}
           disabled={inside || alerts.savingId != null}
-          onClick={() => alerts.toggle(row)}
+          onClick={() => alerts.toggle(zone)}
           className="inline-flex min-h-9 items-center gap-2 text-[11px] text-slate-300 disabled:opacity-60"
           data-testid={`sr-zone-${row.role}-${row.rank}-alert`}
         >

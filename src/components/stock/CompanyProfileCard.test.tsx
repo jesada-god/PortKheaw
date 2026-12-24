@@ -118,6 +118,46 @@ describe('Thai description handover', () => {
   });
 });
 
+describe('a long description', () => {
+  /** jsdom lays nothing out, so the two heights the card compares are supplied. */
+  const heights = (full: number, shown: number) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(full);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(shown);
+  };
+  const paragraph = () => container.querySelector('[data-testid="profile-description"]')!;
+  const toggle = () => [...container.querySelectorAll('button')].find((item) => /^(อ่านเพิ่ม|ย่อ|Read more)$/.test(item.textContent ?? ''));
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('shows three lines, then all of it, then three lines again', async () => {
+    heights(300, 84);
+    render();
+    await act(async () => { resolveTranslation(THAI); });
+    expect(paragraph().className).toContain('line-clamp-3');
+    expect(toggle()?.textContent).toBe('อ่านเพิ่ม');
+    act(() => toggle()!.click());
+    expect(paragraph().className).not.toContain('line-clamp-3');
+    expect(toggle()?.textContent).toBe('ย่อ');
+    act(() => toggle()!.click());
+    expect(paragraph().className).toContain('line-clamp-3');
+  });
+
+  it('offers no button when everything already fits', () => {
+    heights(56, 56);
+    render({ language: 'en' });
+    expect(toggle()).toBeUndefined();
+  });
+});
+
+describe('where the profile came from', () => {
+  it('is said only behind the ⓘ', () => {
+    render({ fallbackUsed: true, freshness: { ...freshness, cachedAt: '2026-08-07T13:00:00.000Z' } });
+    expect(container.textContent).not.toContain('ข้อมูลแคช');
+    expect(container.textContent).not.toContain('แหล่งข้อมูลสำรอง');
+    act(() => container.querySelector<HTMLButtonElement>('[data-testid="profile-provenance"]')!.click());
+    expect(container.textContent).toContain('ข้อมูลแคช · 7 ส.ค. 2569 20:00 · แหล่งข้อมูลสำรอง');
+  });
+});
+
 describe('instrument wording', () => {
   function heading(): string {
     return container.querySelector('h2')?.textContent ?? '';

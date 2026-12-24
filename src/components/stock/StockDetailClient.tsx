@@ -33,6 +33,11 @@ import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
 import { buildStockSummary } from '@/src/lib/stock-detail/summary';
 import { StockSummaryCard } from './StockSummaryCard';
+import { resolveYearRange, type StockKeyFigures } from '@/src/lib/stock-detail/key-figures-view';
+import { YearRangeBar } from './YearRangeBar';
+import { PriceDisplayProvider, usePagePriceDisplay, usePriceDisplay } from './price-display';
+import { endAtPrice, type MiniChartPoint } from '@/src/lib/stock-detail/mini-chart-view';
+import { MiniPriceChart } from './MiniPriceChart';
 import type { FxQuote } from '@/src/lib/market-data/fx/types';
 import {
   formatMarketCapitalization,
@@ -58,6 +63,7 @@ import {
   buildStockPriceHeaderModel,
   preserveLastKnownExtendedQuote,
   resolvePriceCurrency,
+  type PriceDisplayCurrency,
   type PriceHeaderExtendedQuote,
 } from './price-header';
 import { requestCompanyProfile } from './profile-retry';
@@ -122,6 +128,15 @@ function tabsFor(policy: { showFinancials: boolean; showOptionsAnalysis: boolean
   ];
 }
 
+/** What each tab is called on screen. The keys stay English: they are ids. */
+const TAB_LABELS: Readonly<Record<string, string>> = {
+  Overview: 'ภาพรวม',
+  Chart: 'กราฟ',
+  Financials: 'งบการเงิน',
+  News: 'ข่าว',
+  Analysis: 'บทวิเคราะห์',
+};
+
 interface StockDetailClientProps {
   symbol: string;
   quoteResource: StockDetailQuoteResource;
@@ -156,6 +171,12 @@ interface StockDetailClientProps {
   marketItem?: BoardItem | null;
   /** Next scheduled report, from the shared earnings calendar service. */
   earnings?: EarningsSchedule | null;
+  /** True only when a second calendar confirms the same report date. */
+  earningsConfirmed?: boolean;
+  /** 52-week range, P/E, EPS, average volume, dividend yield. `null`: no answer. */
+  keyFigures?: StockKeyFigures | null;
+  /** Finished daily closes of the last three months. `null`: no answer. */
+  miniChart?: MiniChartPoint[] | null;
 }
 
 function MetricCard({
@@ -248,11 +269,15 @@ export function StockDetailClient({
   analystConsensusEnabled,
   marketSignal = null,
   earnings = null,
+  earningsConfirmed = false,
+  keyFigures = null,
+  miniChart = null,
   marketItem = null,
 }: StockDetailClientProps) {
   const router = useRouter();
   const { addToast } = useToast();
   const [tab, setTab] = useState('Overview');
+  const [displayCurrency, setDisplayCurrency] = useState<PriceDisplayCurrency>('USD');
   const [watched, setWatched] = useState(initialWatched);
   const [pending, startTransition] = useTransition();
   const [profileResource, setProfileResource] = useState(initialProfileResource);
@@ -368,6 +393,7 @@ export function StockDetailClient({
     halted,
     haltReason,
     connectionState,
+    priceFetchFailed,
     refresh: refreshQuote,
   } = useMarketSource({
     symbol,
@@ -481,30 +507,31 @@ export function StockDetailClient({
     fallbackLabel: quoteResource.fallbackLabel,
   });
   /**
-   * The price the analytics panels mark against (S/R distance, options underlying).
-   *
-   * Read from the canonical snapshot so it can never disagree with the header:
-   * inside REGULAR that is the live regular price, and once the market is closed it
-   * is the official close, with a real extended print preferred during PRE/POST
-   * because that IS the most recent traded price for a marking purpose.
+   * The big price in the header, and what every tab measures from — support and
+   * resistance distances, the chart, the options chain — so a reader who checks the percentage against
+   * the number on screen gets the same answer in every session.
    */
-  const analyticalSpotPrice = marketSnapshot.session === 'REGULAR'
-    ? marketSnapshot.mainPrice
-    : marketSnapshot.extendedPrice ?? marketSnapshot.mainPrice;
+  const headlinePrice = marketSnapshot.mainPrice;
+  const miniLine = endAtPrice(miniChart, headlinePrice, marketSnapshot.tradingDate);
+  // One conversion for every price on the page, so no two can disagree.
+  const fxRate = fxQuote ? Number(fxQuote.rate) : null;
+  const priceDisplay = usePagePriceDisplay(sourceCurrency, displayCurrency, fxRate, headlinePrice);
 
   /*
    * The compact summary, built from the canonical values this page already
-   * resolved: the accepted marking price, the market-signal engine's own
+   * resolved: the header's own price, the market-signal engine's own
    * nearest support/resistance, and the earnings calendar's report date. Rows
    * whose destination tab does not exist for this instrument are dropped —
    * a crypto pair has no Financials tab to send anybody to.
    */
   const summaryView = (() => {
     const built = buildStockSummary({
-      price: analyticalSpotPrice,
-      currency: sourceCurrency,
+      price: headlinePrice,
+      formatPrice: priceDisplay.format,
       marketSignal,
       earnings,
+      earningsConfirmed,
+      now: exchangeNow,
     });
     return {
       ...built,
@@ -656,7 +683,11 @@ export function StockDetailClient({
         </div>
       </header>
 
-      <main className="page-stack px-[var(--page-gutter)] py-4 md:py-8">
+      <PriceDisplayProvider value={priceDisplay}>
+      <main className="page-stack mx-auto w-full max-w-[1200px] px-[var(--page-gutter)] py-4 md:py-8">
+        {/* One column on a phone; price and its line beside the summary from lg. */}
+        <div className="stack-lead grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-6">
+        <div className="min-w-0 space-y-4">
         <StockPriceHeader
           symbol={symbol}
           exchange={exchange}
@@ -668,7 +699,11 @@ export function StockDetailClient({
           quoteRetryAt={quoteRetryAt}
           onRetryQuote={refreshQuote}
           fxQuote={fxQuote}
+          currency={displayCurrency}
+          onCurrencyChange={setDisplayCurrency}
           evaluatedAt={exchangeNow}
+          fetchFailed={priceFetchFailed}
+          online={isOnline}
           realtime={dataLabel?.realtime ?? false}
           feed={dataLabel?.feed ?? null}
           symbolHalted={halted}
@@ -676,14 +711,15 @@ export function StockDetailClient({
           connectionState={connectionState}
           transientPriceSinkRef={transientPriceSinkRef}
         />
+        {miniLine && <MiniPriceChart line={miniLine} onOpen={() => setTab('Chart')} />}
+        </div>
 
-        <div className="stack-lead">
-          <StockSummaryCard view={summaryView} onOpenSection={setTab} />
+        <StockSummaryCard view={summaryView} onOpenSection={setTab} />
         </div>
 
         <div className="bleed-mobile sticky top-16 z-30 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-[var(--page-gutter)] pt-3 backdrop-blur md:static md:border-0 md:bg-transparent md:px-0">
           {/* A contract has no company accounts; its Financials tab holds the price signal. */}
-          <Tabs tabs={tabs} activeTab={tab} onChange={setTab} labels={commodityMarket ? { Financials: 'สัญญาณราคา' } : undefined} />
+          <Tabs tabs={tabs} activeTab={tab} onChange={setTab} labels={commodityMarket ? { ...TAB_LABELS, Financials: 'สัญญาณราคา' } : TAB_LABELS} />
         </div>
 
         <section className="min-h-[360px]">
@@ -696,6 +732,8 @@ export function StockDetailClient({
               quoteResource={quoteResource}
               profileResource={profileResource}
               marketCapitalizationCurrency={sourceCurrency}
+              price={headlinePrice}
+              keyFigures={keyFigures}
               profileLoading={profileLoading}
               profileRetryAt={profileRetryAt}
               onRetryProfile={() => void retryProfile()}
@@ -710,10 +748,8 @@ export function StockDetailClient({
               symbol={symbol}
               active={tab === 'Chart'}
               initialHistory={initialHistory}
-              // Analytics follows the session-selected spot from the same
-              // atomic source state: regular in REGULAR/CLOSED and the separate
-              // extended domain in PRE/AFTER when a verified print exists.
-              currentPrice={analyticalSpotPrice}
+              // The header's own price, so zone distances agree with it.
+              currentPrice={headlinePrice}
               marketLabel={dataLabel}
               liveCandle={liveCandle}
               liveUpdateSinkRef={liveUpdateSinkRef}
@@ -754,13 +790,12 @@ export function StockDetailClient({
                 result={marketSignal}
                 capability={presentation.technicalOutlookCapability}
                 /*
-                 * The page's accepted marking price, the same one the header
-                 * shows. The signal is computed from the last FINALIZED close,
+                 * The same price the header shows. The signal is computed from the last FINALIZED close,
                  * which on an open market is a different number — the zone bar
                  * draws both and labels which is which rather than letting a
                  * reader assume they are the same.
                  */
-                livePrice={analyticalSpotPrice}
+                livePrice={headlinePrice}
               />
               {presentation.showKeyStatistics && keyStatisticsEnabled && (
                 <KeyStatisticsSection symbol={symbol} />
@@ -783,13 +818,14 @@ export function StockDetailClient({
               />
               <OptionsChainPanel
                 symbol={symbol}
-                acceptedPrice={analyticalSpotPrice}
+                acceptedPrice={headlinePrice}
                 underlyingLabel={dataLabel}
               />
             </div>
           )}
         </section>
       </main>
+      </PriceDisplayProvider>
     </div>
   );
 }
@@ -799,6 +835,8 @@ function Overview({
   quoteResource,
   profileResource,
   marketCapitalizationCurrency,
+  price,
+  keyFigures,
   profileLoading,
   profileRetryAt,
   onRetryProfile,
@@ -811,6 +849,9 @@ function Overview({
   quoteResource: StockDetailQuoteResource;
   profileResource: StockDetailResource<CompanyProfile>;
   marketCapitalizationCurrency: string | null;
+  /** The price in the header. */
+  price: number | null;
+  keyFigures: StockKeyFigures | null;
   profileLoading: boolean;
   profileRetryAt: number;
   onRetryProfile: () => void;
@@ -823,10 +864,12 @@ function Overview({
   const quote = quoteResource.data;
   const profile = profileResource.data;
   const policy = resolveAssetPresentationPolicy(instrumentAssetType);
+  const { format, scale, currency: shownCurrency } = usePriceDisplay(marketCapitalizationCurrency);
+  const yearRange = resolveYearRange(keyFigures, price);
   const priceMetrics = [
     {
       label: 'ราคาเปิด',
-      value: numberValue(quote?.open),
+      value: format(quote?.open),
       /*
         Which day this is the first price OF. A Globex day is not a calendar
         day and not a US equity session: it starts the evening before, at 17:00
@@ -841,17 +884,17 @@ function Overview({
     },
     {
       label: 'สูงสุดวันนี้',
-      value: numberValue(quote?.high),
+      value: format(quote?.high),
       tooltip: 'ราคาสูงสุดที่ซื้อขายกันในวันนี้ (High)',
     },
     {
       label: 'ต่ำสุดวันนี้',
-      value: numberValue(quote?.low),
+      value: format(quote?.low),
       tooltip: 'ราคาต่ำสุดที่ซื้อขายกันในวันนี้ (Low)',
     },
     {
       label: 'ราคาปิดก่อนหน้า',
-      value: numberValue(quote?.previousClose) ?? '—',
+      value: format(quote?.previousClose),
       tooltip: 'ราคาปิดของวันซื้อขายก่อนหน้า (Prev Close) ใช้เป็นฐานเปรียบเทียบว่าราคาวันนี้เพิ่มขึ้นหรือลดลงเท่าไร',
     },
   ];
@@ -864,10 +907,36 @@ function Overview({
    * `resolveAssetPresentationPolicy`).
    */
   const marketCapitalizationValue = formatMarketCapitalization(
-    profile?.marketCapitalization ?? null,
-    marketCapitalizationCurrency,
+    profile?.marketCapitalization == null ? null : profile.marketCapitalization * scale,
+    shownCurrency,
   );
   const profileAsOf = profileResource.freshness.cachedAt ?? profileResource.freshness.asOf;
+  /*
+   * A cell with no value is hidden: a company that lost money has no P/E and one
+   * that pays nothing has no yield, and neither is a gap in the data.
+   */
+  const figureMetrics = [
+    {
+      label: 'P/E',
+      value: keyFigures?.trailingPe?.toFixed(2) ?? null,
+      tooltip: 'ราคาหุ้นเป็นกี่เท่าของกำไรต่อหุ้นใน 12 เดือนล่าสุด (Trailing P/E) บริษัทที่ขาดทุนจะไม่มีค่านี้',
+    },
+    {
+      label: 'EPS',
+      value: format(keyFigures?.trailingEps, { min: 2 }),
+      tooltip: 'กำไรต่อหุ้นใน 12 เดือนล่าสุด (Trailing EPS) ค่าติดลบแปลว่าขาดทุน',
+    },
+    {
+      label: 'ปริมาณเฉลี่ย 3 เดือน',
+      value: numberValue(keyFigures?.averageVolume),
+      tooltip: 'จำนวนหุ้นที่ซื้อขายเฉลี่ยต่อวันในช่วง 3 เดือนล่าสุด ใช้เทียบว่าวันนี้คึกคักกว่าปกติหรือไม่',
+    },
+    {
+      label: 'อัตราปันผล',
+      value: keyFigures?.dividendYieldPercent == null ? null : `${keyFigures.dividendYieldPercent.toFixed(2)}%`,
+      tooltip: 'เงินปันผลต่อปีเทียบกับราคา (Dividend Yield) ไม่แสดงเมื่อไม่มีการจ่ายปันผล',
+    },
+  ];
   const profileMetrics = [
     {
       label: 'ปริมาณซื้อขาย',
@@ -884,14 +953,20 @@ function Overview({
         ? `ข้อมูลพื้นฐาน · ${formatMarketDataAsOf(profileAsOf)}`
         : null,
     }] : []),
+    ...figureMetrics,
     ...(policy.showSectorAndIndustry ? [
       { label: 'กลุ่มธุรกิจ', value: profile?.sector ?? null, tooltip: 'หมวดธุรกิจหลักของบริษัท (Sector)' },
       { label: 'อุตสาหกรรม', value: profile?.industry ?? null, tooltip: 'อุตสาหกรรมย่อยของบริษัท (Industry)' },
     ] : []),
   ];
 
+  const metrics = [...priceMetrics, ...profileMetrics].filter((metric) => metric.value !== null);
+
   return (
     <div className="space-y-5">
+      {yearRange && price !== null && (
+        <YearRangeBar range={yearRange} price={price} currency={marketCapitalizationCurrency} />
+      )}
       {/*
         ONE band, not two.
 
@@ -911,7 +986,7 @@ function Overview({
         before; the base two columns give the requested 2 × 4 on mobile.
       */}
       <div className="data-strip data-strip--4">
-        {[...priceMetrics, ...profileMetrics].map((metric) => (
+        {metrics.map((metric) => (
           <MetricCard key={metric.label} {...metric} />
         ))}
       </div>

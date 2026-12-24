@@ -2,8 +2,8 @@
 -- ONE OVERVIEW OF THE MARKET'S NEWS, WRITTEN BY THE NEWS JOB, FOR EVERYBODY.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-24, by src/lib/news/ingest/overview.test.ts on a local Postgres (PGlite) only.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-24, by the owner running it in production, not read back; src/lib/news/ingest/overview.test.ts on a local Postgres (PGlite).
 --
 -- One row. The news job rewrites it when the stories behind it change, at most
 -- once an hour; pages read it. Needs `202612240003_news_articles.sql`, whose

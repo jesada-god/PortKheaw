@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DetailPopover } from '@/src/components/ui/DetailPopover';
 import type {
   CompanyProfile,
   DataFreshness,
@@ -31,17 +32,57 @@ interface TranslationResult {
 function Field({
   label,
   value,
-  missingLabel,
 }: {
   label: string;
-  value: string | null;
-  missingLabel: string;
+  value: string;
 }) {
   return (
     <div data-profile-field={label} className="min-w-0">
       <p className="text-xs text-slate-500">{label}</p>
-      <p className="mt-1 break-words text-sm text-white">{value ?? missingLabel}</p>
+      <p className="mt-1 break-words text-sm text-white">{value}</p>
     </div>
+  );
+}
+
+const useBrowserLayoutEffect = typeof window === 'undefined' ? useEffect : useLayoutEffect;
+
+/** Three lines, and a button for the rest only when there is a rest. */
+function Description({ text, language }: { text: string; language: CompanyProfileLanguage }) {
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+
+  useBrowserLayoutEffect(() => {
+    const paragraph = ref.current;
+    if (!paragraph || expanded) return;
+    const measure = () => setOverflows(paragraph.scrollHeight > paragraph.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(paragraph);
+    return () => observer.disconnect();
+  }, [expanded, text]);
+
+  return (
+    <>
+      <p
+        ref={ref}
+        data-testid="profile-description"
+        className={`whitespace-pre-line text-sm leading-7 text-slate-300 ${expanded ? '' : 'line-clamp-3'}`}
+      >
+        {text}
+      </p>
+      {overflows && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="mt-1 min-h-11 text-sm font-semibold text-[#D4FF00]"
+        >
+          {expanded ? (language === 'th' ? 'ย่อ' : 'Show less') : (language === 'th' ? 'อ่านเพิ่ม' : 'Read more')}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -187,33 +228,34 @@ export function CompanyProfileCard({
       value: profile?.employees == null ? null : profile.employees.toLocaleString('en-US'),
     }] : []),
     { label: labels.currency, value: profile?.currency ?? null },
-    ...(policy.showFiscalYearEnd ? [{
+    ...(policy.showFiscalYearEnd && profile?.fiscalYearEnd ? [{
       label: labels.fiscalYearEnd,
-      value: displayFiscalYearEnd(profile?.fiscalYearEnd ?? null, language),
+      value: displayFiscalYearEnd(profile.fiscalYearEnd, language),
     }] : []),
-  ], [labels, language, policy, profile]);
+  ].flatMap(({ label, value }) => (value === null ? [] : [{ label, value }])), [labels, language, policy, profile]);
 
   return (
     <section className="rounded-2xl border border-slate-800 bg-[#151B28] p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5">
           <h2 className="font-bold text-white">{labels.title}</h2>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] text-slate-500">
-            {/* Freshness + as-of only: the supplier is not named to the reader. */}
-            <span className="break-words">
-              {status}
-              {profileTimestamp
-                ? ` · ${formatMarketDataAsOf(profileTimestamp, {
-                    dateOnly: !freshness.cachedAt && profileTimestamp === freshness.asOf,
-                  })}`
-                : ''}
-            </span>
-            {fallbackUsed && (
-              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-amber-300">
-                {labels.fallbackSource}
-              </span>
-            )}
-          </div>
+            <DetailPopover
+              triggerLabel={language === 'th' ? `ที่มาของ${labels.title}` : `About this ${labels.title}`}
+              title={labels.title}
+              align="start"
+              testId="profile-provenance"
+            >
+              {/* Freshness + as-of only: the supplier is not named to the reader. */}
+              <p className="mt-2 break-words text-xs font-normal leading-relaxed text-[var(--text-secondary)]">
+                {status}
+                {profileTimestamp
+                  ? ` · ${formatMarketDataAsOf(profileTimestamp, {
+                      dateOnly: !freshness.cachedAt && profileTimestamp === freshness.asOf,
+                    })}`
+                  : ''}
+                {fallbackUsed && ` · ${labels.fallbackSource}`}
+              </p>
+            </DetailPopover>
         </div>
         {/*
           The toggle switches the DESCRIPTION's language, so it appears only when
@@ -280,9 +322,7 @@ export function CompanyProfileCard({
             ))}
           </div>
         ) : (
-          <p className="whitespace-pre-line text-sm leading-7 text-slate-300">
-            {description.text ?? labels.missingDescription}
-          </p>
+          <Description text={description.text ?? labels.missingDescription} language={language} />
         )}
         {loadingTranslation && <p className="mt-2 text-xs text-slate-500">{labels.loadingTranslation}</p>}
         {description.fellBackToEnglish && (
@@ -305,7 +345,6 @@ export function CompanyProfileCard({
             key={field.label}
             label={field.label}
             value={field.value}
-            missingLabel={labels.unavailable}
           />
         ))}
       </div>

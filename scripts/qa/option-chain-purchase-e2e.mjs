@@ -2,7 +2,7 @@
  * End-to-end QA for Options Chain -> Portfolio.
  *
  * Drives the real browser through the real production build: sign in, open a
- * symbol's Analysis tab, add a live contract to an Options portfolio from the
+ * symbol's บทวิเคราะห์ tab, add a live contract to an Options portfolio from the
  * chain, and then read the ledger back out of the database to prove the row that
  * landed is the row the reader was shown.
  *
@@ -246,7 +246,7 @@ async function openChain(page) {
 
   // The tab bar only answers once React has hydrated, so click until it takes.
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    await page.getByRole('button', { name: 'Analysis', exact: true }).click({ timeout: 15_000 }).catch(() => {});
+    await page.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).click({ timeout: 15_000 }).catch(() => {});
     const opened = await page.locator('[data-testid="options-chain-panel"]')
       .waitFor({ timeout: 3_000 }).then(() => true).catch(() => false);
     if (opened) break;
@@ -544,7 +544,7 @@ async function runViewportSweep(page, bought) {
     await page.goto(`${BASE_URL}/stock/${SYMBOL}`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
     await page.waitForFunction(() => typeof window.next !== 'undefined', null, { timeout: 60_000 });
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      await page.getByRole('button', { name: 'Analysis', exact: true }).click({ timeout: 15_000 }).catch(() => {});
+      await page.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).click({ timeout: 15_000 }).catch(() => {});
       if (await page.locator('[data-testid="options-chain-panel"]').count()) break;
     }
     const expirations = page.locator('select[aria-label="วันหมดอายุออปชัน"]');
@@ -630,7 +630,7 @@ async function runBasicPaywall(page) {
   await page.goto(`${BASE_URL}/stock/${SYMBOL}`, { waitUntil: 'domcontentloaded', timeout: 90_000 });
   await page.waitForFunction(() => typeof window.next !== 'undefined', null, { timeout: 60_000 });
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    await page.getByRole('button', { name: 'Analysis', exact: true }).click({ timeout: 15_000 }).catch(() => {});
+    await page.getByRole('button', { name: 'บทวิเคราะห์', exact: true }).click({ timeout: 15_000 }).catch(() => {});
     if (await page.locator('[data-testid="options-chain-panel-locked"]').count()) break;
     if (await page.locator('[data-testid="options-chain-panel"]').count()) break;
   }

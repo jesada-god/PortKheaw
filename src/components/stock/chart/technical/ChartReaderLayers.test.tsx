@@ -17,6 +17,7 @@ vi.mock('./TechnicalChartHost', () => ({
 vi.mock('@/src/hooks/usePortfolioPrivacy', () => ({ usePortfolioPrivacy: () => ({ visible: hoisted.moneyVisible }) }));
 vi.mock('@/app/alerts/actions', () => ({ createAlertAction: hoisted.create, setAlertEnabledAction: hoisted.setEnabled }));
 
+import { createPriceDisplay, PriceDisplayProvider } from '@/src/components/stock/price-display';
 import { TechnicalAnalysisChart } from './TechnicalAnalysisChart';
 
 const PRICE = 206.87;
@@ -42,17 +43,17 @@ const fetched: string[] = [];
 const at = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const flush = async () => { for (let turn = 0; turn < 6; turn += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
 
-async function mount(overrides: Partial<React.ComponentProps<typeof TechnicalAnalysisChart>> = {}) {
+async function mount(overrides: Partial<React.ComponentProps<typeof TechnicalAnalysisChart>> = {}, bahtRate: number | null = null) {
   await act(async () => root.render(
     <EntitlementProvider tier="elite" authenticated trialOffer="used">
-      <TechnicalAnalysisChart
+      <PriceDisplayProvider value={createPriceDisplay('USD', bahtRate ? 'THB' : 'USD', bahtRate)}><TechnicalAnalysisChart
         symbol="AAPL" interval="1D" range="1y" prices={prices} datasetKey="AAPL:1D" currentPrice={PRICE}
         priceAdjustment={resolvePriceAdjustment({ interval: '1D', requested: true, providerAdjusted: true, source: 'x' })}
         currency="$" preferences={{ ...DEFAULT_CHART_PREFERENCES, options: false }} usEquity adjusted
         onSelectInterval={() => undefined} onSelectRange={() => undefined} onToggleFavoriteInterval={() => undefined}
         onToggleFavoriteRange={() => undefined} onChartType={() => undefined} onToggle={() => undefined}
         {...overrides}
-      />
+      /></PriceDisplayProvider>
     </EntitlementProvider>,
   ));
   await flush();
@@ -105,6 +106,31 @@ describe('my cost on the chart', () => {
     expect(hoisted.chart!.overlaySpec.lines.some((line) => line.id === 'cost')).toBe(false);
     await mount({ currency: 'THB ' });
     expect(at('my-cost')).toBeNull();
+  });
+});
+
+describe('while the page shows baht', () => {
+  it('writes every price in baht, but saves the alert at the dollar price', async () => {
+    hoisted.create.mockImplementation(async (input: { targetValue: number }) => ({ ok: true, alert: { id: 'new', ...input } }));
+    answers.context = { signedIn: true, position: HELD, alerts: [] };
+    await mount();
+    const readout = at('chart-readout-ohlc')!.textContent;
+    const dollars = hoisted.chart!.overlaySpec.bands.filter((band) => band.id.startsWith('zone-'));
+    await mount({}, 32);
+    expect(at('chart-readout-ohlc')!.textContent).not.toBe(readout);
+    // Where things are drawn never moves; only what they say.
+    expect(hoisted.chart!.overlaySpec.bands.filter((band) => band.id.startsWith('zone-'))).toEqual(dollars);
+    expect(hoisted.chart!.overlaySpec.lines.find((line) => line.id === 'cost')).toMatchObject({ price: 180, label: 'ต้นทุน 5,760.00 (+14.9%)' });
+    expect(at('my-cost')!.textContent).toContain('฿5,760.00 · กำไร ฿8,598.40 (+14.93%)');
+    expect(at('sr-plan-holder')!.textContent).toContain('ต้นทุน ฿5,760.00');
+    const toggle = host.querySelector<HTMLButtonElement>('[data-testid="sr-zone-demand-1-alert"]')!;
+    await act(async () => toggle.click());
+    await flush();
+    const { targetValue } = hoisted.create.mock.calls[0][0];
+    expect(targetValue).toBeLessThan(PRICE);
+    expect(dollars.some((band) => targetValue >= band.low && targetValue <= band.high)).toBe(true);
+    // Still recognised as this zone's alert once saved.
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
   });
 });
 

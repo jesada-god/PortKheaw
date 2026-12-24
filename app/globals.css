@@ -760,15 +760,16 @@ html[data-reduce-motion] .kheaw-loader.kheaw-loader--leaving {
 }
 
 /*
- * Frosted glass. The tint stays at 86% so an unselected icon keeps 3:1 over
- * whatever scrolls underneath, black or white, in every theme.
+ * Frosted glass, tinted enough that text scrolling underneath is a soft shade and
+ * never competes with the icons. The rim sets the bar apart from a page of nearly
+ * the same colour.
  */
 @supports (backdrop-filter: blur(1px)) {
   .dock {
-    background: color-mix(in srgb, var(--surface-elevated) 86%, transparent);
-    backdrop-filter: blur(20px) saturate(1.8);
+    background: color-mix(in srgb, var(--surface-elevated) 95%, transparent);
+    backdrop-filter: blur(24px) saturate(1.4);
     box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent),
+      inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent),
       inset 0 1px 0 color-mix(in srgb, white 16%, transparent),
       var(--dock-shadow);
   }

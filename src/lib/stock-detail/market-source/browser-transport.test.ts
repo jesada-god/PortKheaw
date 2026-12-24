@@ -60,6 +60,30 @@ describe('Yahoo browser market transport', () => {
     });
   });
 
+  it.each([
+    ['a refresh that failed', { status: 'stale', cachedAt: '2026-07-24T18:00:00.000Z' }, true],
+    ['the ordinary short cache', { status: 'cached', cachedAt: '2026-07-24T18:00:00.000Z' }, undefined],
+    ['a price that is simply old', { status: 'stale' }, undefined],
+  ])('marks a price served from the server cache only for %s', async (_name, freshness, expected) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      data: {
+        symbol: 'NVDA', price: 140.81, open: null, high: null, low: null, previousClose: null,
+        change: null, changePercent: null, volume: null, latestTradingDay: null,
+      },
+      meta: {
+        provider: 'market-data',
+        timestamp: '2026-07-24T18:05:00.000Z',
+        freshness: { asOf: '2026-07-24T17:59:00.000Z', maxAgeSeconds: 60, ...freshness },
+      },
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+
+    const outcome = await createBrowserMarketTransport().fetchSnapshot({
+      symbol: 'NVDA', signal: new AbortController().signal,
+    });
+
+    expect(outcome.ok && outcome.value.servedFromCache).toBe(expected);
+  });
+
   it('maps the normalized Yahoo candle envelope to canonical time/open/high/low/close/volume bars', async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
       data: {

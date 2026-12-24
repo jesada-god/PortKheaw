@@ -1,5 +1,9 @@
+import { calendarDaysUntil } from '@/src/lib/analytics/earnings/normalize';
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
+import { DEFAULT_TECHNICAL_PARAMETERS } from '@/src/lib/analytics/technical/validation';
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
+import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
 import {
   MARKET_SIGNAL_STATUS,
   statusFromScore,
@@ -57,6 +61,11 @@ export interface StockStatusRow {
   name: string;
   level: StatusLevel;
   label: string;
+  /**
+   * What the reading was measured on, e.g. "EMA 20/50/200 วัน". `null` when the
+   * engine did not publish the inputs, in which case nothing is claimed.
+   */
+  basis: string | null;
   target: StockSummaryTarget;
 }
 
@@ -113,12 +122,33 @@ const MOMENTUM_LABEL: Readonly<Record<StatusLevel, string>> = {
   unknown: 'ยังไม่มีข้อมูล',
 };
 
-function formatLevel(value: number, currency: string | null): string {
-  const formatted = value.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return currency === 'USD' ? `$${formatted}` : `${formatted}${currency ? ` ${currency}` : ''}`;
+function published(value: number | null | undefined): boolean {
+  return value !== null && value !== undefined && Number.isFinite(value);
+}
+
+/**
+ * The averages the trend reading actually used. A young listing has no 200-day
+ * average, so the engine scores it without one and the row must not name it.
+ */
+function trendBasis(signal: MarketSignalResult): string | null {
+  if (signal.timeframe !== '1D') return null;
+  const { ema20, ema50, ema200 } = signal.metrics;
+  const periods = ([[20, ema20], [50, ema50], [200, ema200]] as const)
+    .filter(([, value]) => published(value))
+    .map(([period]) => period);
+  return periods.length > 0 ? `EMA ${periods.join('/')} วัน` : null;
+}
+
+function momentumBasis(signal: MarketSignalResult): string | null {
+  if (signal.timeframe !== '1D') return null;
+  const { macdFastPeriod, macdSlowPeriod, macdSignalPeriod } = DEFAULT_TECHNICAL_PARAMETERS;
+  const parts = [
+    published(signal.metrics.rsi14) ? 'RSI 14 วัน' : null,
+    published(signal.metrics.macdSignal) && published(signal.metrics.atr14)
+      ? `MACD ${macdFastPeriod}/${macdSlowPeriod}/${macdSignalPeriod} วัน`
+      : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' + ') : null;
 }
 
 function distancePercent(level: number, price: number | null): number | null {
@@ -173,19 +203,44 @@ function buildClosing(
   return direction;
 }
 
+/**
+ * Whole days to the report, counted from the date in New York right now.
+ *
+ * The schedule carries a count made when the server answered. A page left open
+ * past midnight in New York — or read from Bangkok, a calendar day ahead — needs
+ * the count made again from the exchange's own date.
+ */
+function daysToReport(
+  earnings: Extract<EarningsSchedule, { status: 'available' }>,
+  now: string | undefined,
+): number {
+  const today = now ? exchangeSessionDate(now, US_EQUITY_TIMEZONE) : null;
+  return (today ? calendarDaysUntil(today, earnings.reportDate) : null) ?? earnings.daysToEarnings;
+}
+
 export function buildStockSummary({
   price,
-  currency,
+  formatPrice,
   marketSignal,
   earnings,
+  earningsConfirmed = false,
+  now,
 }: {
   /** The accepted price the header is showing. Never a second quote read. */
   price: number | null;
-  currency: string | null;
+  /** How the page writes money right now, including the USD/THB choice. */
+  formatPrice: (value: number) => string | null;
   /** Elite-gated; `null` for a reader without it, which drops every signal row. */
   marketSignal: MarketSignalResult | null;
   /** `null` when the calendar was not asked, or answered unavailable. */
   earnings: EarningsSchedule | null;
+  /**
+   * True only when a second calendar gives the SAME date and says it is not an
+   * estimate. Anything less, including no answer, reads "(คาดการณ์)".
+   */
+  earningsConfirmed?: boolean;
+  /** The instant the page is being read at; the day count follows it. */
+  now?: string;
 }): StockSummaryView {
   const statuses: StockStatusRow[] = [];
   const available = marketSignal?.status === 'available' ? marketSignal : null;
@@ -198,16 +253,16 @@ export function buildStockSummary({
    * reader came to read.
    */
   if (available) {
-    for (const [id, name, component, labels] of [
-      ['trend', 'แนวโน้ม', available.scoreBreakdown.emaTrend, TREND_LABEL],
-      ['momentum', 'แรงส่ง', available.scoreBreakdown.momentum, MOMENTUM_LABEL],
+    for (const [id, name, component, labels, basis] of [
+      ['trend', 'แนวโน้ม', available.scoreBreakdown.emaTrend, TREND_LABEL, trendBasis(available)],
+      ['momentum', 'แรงส่ง', available.scoreBreakdown.momentum, MOMENTUM_LABEL, momentumBasis(available)],
     ] as const) {
       // A component the engine could not compute is dropped, not shown as ⚪:
       // the row is a reading, and there is no reading here to report.
       if (!component.available) continue;
       const level = componentStatus(component.normalizedScore);
       if (level === 'unknown') continue;
-      statuses.push({ id, name, level, label: labels[level], target: 'Financials' });
+      statuses.push({ id, name, level, label: labels[level], basis, target: 'Financials' });
     }
   }
 
@@ -224,23 +279,26 @@ export function buildStockSummary({
   if (support !== null && Number.isFinite(support) && (price === null || support <= price)) {
     levels.push({
       id: 'support',
-      text: `แนวรับใกล้ที่สุด ${formatLevel(support, currency)}${distanceText(support, price)}`,
+      text: `แนวรับใกล้ที่สุด ${formatPrice(support)}${distanceText(support, price)}`,
       target: 'Chart',
     });
   }
   if (resistance !== null && Number.isFinite(resistance) && (price === null || resistance >= price)) {
     levels.push({
       id: 'resistance',
-      text: `แนวต้านใกล้ที่สุด ${formatLevel(resistance, currency)}${distanceText(resistance, price)}`,
+      text: `แนวต้านใกล้ที่สุด ${formatPrice(resistance)}${distanceText(resistance, price)}`,
       target: 'Chart',
     });
   }
-  if (earnings?.status === 'available' && Number.isFinite(earnings.daysToEarnings) && earnings.daysToEarnings >= 0) {
+  const reportInDays = earnings?.status === 'available' ? daysToReport(earnings, now) : Number.NaN;
+  if (earnings?.status === 'available' && Number.isFinite(reportInDays) && reportInDays >= 0) {
+    const reportDate = formatThaiDateOnly(earnings.reportDate);
+    const estimate = earningsConfirmed ? '' : ' (คาดการณ์)';
     levels.push({
       id: 'earnings',
-      text: earnings.daysToEarnings === 0
-        ? `ประกาศผลประกอบการวันนี้ (${earnings.reportDate})`
-        : `ผลประกอบการครั้งถัดไปในอีก ${earnings.daysToEarnings} วัน (${earnings.reportDate})`,
+      text: reportInDays === 0
+        ? `ประกาศผลประกอบการวันนี้ (${reportDate})${estimate}`
+        : `ผลประกอบการครั้งถัดไปในอีก ${reportInDays} วัน (${reportDate})${estimate}`,
       target: 'Financials',
     });
   }

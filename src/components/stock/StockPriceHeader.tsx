@@ -10,7 +10,7 @@ import { currentSessionPresentation } from '@/src/lib/market-data/current-sessio
 import { formatMarketDataAsOf } from '@/src/lib/presentation/datetime';
 import { stockDetailErrorMessage } from '@/src/lib/stock-detail/error-presentation';
 import {
-  connectionStatusPresentation,
+  connectionStatusLabel,
   calculatePriceChange,
   comparisonBaseLabel,
   convertUsdForDisplay,
@@ -21,10 +21,13 @@ import {
   priceDirectionPresentation,
   priceFlashDirection,
   priceSessionLabel,
+  resolvePriceStatusBadge,
   type PriceDirection,
   type PriceDisplayCurrency,
+  type PriceStatusBadge,
   type StockPriceHeaderModel,
 } from './price-header';
+import { priceDecimals } from './price-display';
 import { classifyUsEquitySession } from '@/src/lib/market-data/session';
 import type { ConnectionStatus } from '@/src/lib/stock-detail/market-source';
 
@@ -56,8 +59,15 @@ interface StockPriceHeaderProps {
   quoteRetryAt: number;
   onRetryQuote: () => void;
   fxQuote: FxQuote | null;
+  /** The page's USD/THB choice. Kept here when no page holds it. */
+  currency?: PriceDisplayCurrency;
+  onCurrencyChange?: (currency: PriceDisplayCurrency) => void;
   evaluatedAt: string;
-  /** True only for a genuine live entitled stream; gates the Real-time badge. */
+  /** The last attempt to fetch a price failed; only the last known one is left. */
+  fetchFailed?: boolean;
+  /** The browser's own network state. */
+  online?: boolean;
+  /** True only for a genuine live entitled stream; gates the "ราคาสด" badge. */
   realtime?: boolean;
   /** Upstream provider/feed id, e.g. `finnhub`. */
   feed?: string | null;
@@ -65,9 +75,10 @@ interface StockPriceHeaderProps {
   symbolHalted?: boolean;
   haltReason?: string | null;
   /**
-   * Live-connection lifecycle from the WS coordinator. Status indicator only — it
-   * never affects the accepted price, timestamp, session or freshness. `null` on a
-   * REST-only deployment, which therefore never shows a "reconnecting" pill.
+   * Live-connection lifecycle from the WS coordinator, worded in the ⓘ detail only.
+   * A stream that is down while prices still arrive over REST is not "offline"; a
+   * connected one keeps a quiet stock's streamed price "ราคาสด" for longer.
+   * `null` on a REST-only deployment.
    */
   connectionState?: ConnectionStatus | null;
   /**
@@ -88,23 +99,18 @@ function formatNumber(value: number | null): string {
 }
 
 /**
- * The headline price, at the precision the exchange actually printed.
- *
- * Deliberately NOT the 2-decimal `compact` mode. US closes are quoted to 2–4
- * decimals — NVTS's official regular close is 9.735 — and rounding the headline to
- * 9.74 reproduces the very complaint this work exists to fix: the big number not
- * matching the official close. Trailing zeros are still dropped, so an ordinary
- * 206.87 close is unchanged and only real sub-cent precision is shown.
+ * A price beside the headline: two decimals, or more for an instrument priced
+ * under 1. The exchange's own precision (NVTS closed at 9.735) stays in the ⓘ.
  */
-function formatMainPrice(value: number | null): string {
+function formatMainPrice(value: number | null, decimals: number): string {
   return value === null || !Number.isFinite(value)
     ? 'ไม่พบข้อมูล'
-    : numberFormatter.format(value);
+    : value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-function formatSigned(value: number | null): string {
+function formatSigned(value: number | null, decimals: number): string {
   if (value === null || !Number.isFinite(value)) return 'ไม่พบข้อมูล';
-  const formatted = numberFormatter.format(Math.abs(value));
+  const formatted = formatMainPrice(Math.abs(value), decimals);
   return value > 0 ? `+${formatted}` : value < 0 ? `-${formatted}` : formatted;
 }
 
@@ -158,10 +164,11 @@ function usePriceFlash(value: number | null): { direction: PriceDirection | null
   return flash;
 }
 
-function StatusEmoji({ value }: { value: string }) {
-  return <span aria-hidden="true" className="shrink-0">{value}</span>;
-}
-
+const STATUS_BADGE_CLASS: Record<Exclude<PriceStatusBadge['kind'], 'closed'>, string> = {
+  live: 'bg-emerald-500/15 text-emerald-300',
+  delayed: 'bg-amber-500/15 text-amber-300',
+  offline: 'bg-rose-500/15 text-rose-300',
+};
 
 function Detail({ label, value }: { label: string; value: string }) {
   return <div className="grid gap-1 border-b border-border py-3 last:border-b-0 sm:grid-cols-[9rem_1fr]"><dt className="text-text-muted">{label}</dt><dd className="min-w-0 break-words text-text-main">{value}</dd></div>;
@@ -178,7 +185,11 @@ export function StockPriceHeader({
   quoteRetryAt,
   onRetryQuote,
   fxQuote,
+  currency: pageCurrency,
+  onCurrencyChange,
   evaluatedAt,
+  fetchFailed = false,
+  online = true,
   realtime = false,
   feed = null,
   symbolHalted = false,
@@ -186,7 +197,9 @@ export function StockPriceHeader({
   connectionState = null,
   transientPriceSinkRef,
 }: StockPriceHeaderProps) {
-  const [currency, setCurrency] = useState<PriceDisplayCurrency>('USD');
+  const [localCurrency, setLocalCurrency] = useState<PriceDisplayCurrency>('USD');
+  const currency = pageCurrency ?? localCurrency;
+  const setCurrency = onCurrencyChange ?? setLocalCurrency;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const priceDisplayRef = useRef<HTMLSpanElement>(null);
   const changeRowRef = useRef<HTMLDivElement>(null);
@@ -211,6 +224,7 @@ export function StockPriceHeader({
   const freshness = main.freshness;
   const fallbackLabel = main.fallbackLabel;
   const mainPrice = main.price;
+  const decimals = priceDecimals(mainPrice);
   const mainChange = main.change;
   const displayPrice = mainPrice !== null
     ? verifiedUsdSource
@@ -246,28 +260,50 @@ export function StockPriceHeader({
   const quoteCoolingDown = quoteRetryAt > 0;
   const quoteDate = freshness?.asOf ? null : main.asOf;
   const displayedQuoteAsOf = main.asOf;
-  const combinedStatus = presentation.label;
+  // After the bell the regular session IS closed. "หลังปิดตลาด" names the window
+  // the second row's price traded in, so it is said there and nowhere else.
+  const combinedStatus = phase === 'POST' ? 'ปิดตลาด' : presentation.label;
+  const statusDescription = phase === 'POST' ? 'ตลาดปิดทำการของวันนี้แล้ว' : presentation.description;
   // Exchange-local DD/MM for the trading date the MAIN price belongs to. It is a
-  // DATA date, never evidence about the current session — so outside REGULAR it is
-  // prefixed "ข้อมูลล่าสุด" to make that impossible to misread.
+  // DATA date, never evidence about the current session — so outside REGULAR it says
+  // what the number is: the close of that day, or merely the latest data.
   const priceDateLabel = formatSessionDateLabel(main.tradingDate ?? displayedQuoteAsOf);
   const sessionDateLabel = priceDateLabel === null
     ? null
-    : phase === 'REGULAR'
-      ? priceDateLabel
-      : `ข้อมูลล่าสุด ${priceDateLabel}`;
+    : main.role === 'regular-close'
+      ? `ราคาปิด ${priceDateLabel}`
+      : phase === 'REGULAR'
+        ? priceDateLabel
+        : `ข้อมูลล่าสุด ${priceDateLabel}`;
   const extendedDateLabel = formatSessionDateLabel(secondary?.tradingDate ?? secondary?.asOf);
-  // Real-time badge is gated on the truthful `realtime` flag (a genuine live feed)
-  // AND on the main row actually showing a live regular price. A finalized close is
-  // never "real-time", however healthy the socket is.
-  const feedLabel = feed ? feed.toUpperCase() : null;
-  const showRealtime = realtime
-    && main.role === 'regular'
-    && mainPrice !== null
-    && feedLabel !== null;
-  // Status-only view of the live socket. Never derives price/freshness — it is
-  // rendered ALONGSIDE the existing status, never replacing it.
-  const connectionView = connectionStatusPresentation(connectionState, phase);
+  // One status for the price. "Live" needs the truthful `realtime` flag AND a
+  // named feed behind it; the feed itself is never printed.
+  const statusBadge = resolvePriceStatusBadge({
+    model,
+    realtime: realtime && Boolean(feed),
+    // A halted stock is not merely quiet.
+    streamConnected: connectionState === 'connected' && !symbolHalted,
+    fetchFailed,
+    online,
+    evaluatedAt,
+  });
+  // Live or late describes the newest print. Outside trading hours that is the
+  // second row's, so the badge sits with it and never beside a finished close.
+  const badgeInExtendedRow = secondary !== null
+    && (statusBadge?.kind === 'live' || statusBadge?.kind === 'delayed');
+  const badge = statusBadge && statusBadge.kind !== 'closed' && <span
+    data-testid="price-status-badge"
+    data-price-status={statusBadge.kind}
+    // Losing the price feed is worth announcing; a clock ticking over
+    // every minute is not.
+    {...(statusBadge.kind === 'offline' ? { role: 'status', 'aria-live': 'polite' as const } : {})}
+    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${STATUS_BADGE_CLASS[statusBadge.kind]}`}
+  >
+    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"/>
+    {statusBadge.label}
+  </span>;
+  // The stream's own state is a technical detail, shown only behind ⓘ.
+  const connectionLabel = connectionStatusLabel(connectionState, phase);
 
   /**
    * The imperative hot path: a live trade tick writes the price/change group
@@ -299,7 +335,7 @@ export function StockPriceHeader({
       ? convertUsdForDisplay(price, selectedCurrency, fxRate)
       : price;
     const nextChange = calculatePriceChange(price, main.comparisonBase);
-    if (priceDisplayRef.current) priceDisplayRef.current.textContent = formatMainPrice(nextDisplayPrice);
+    if (priceDisplayRef.current) priceDisplayRef.current.textContent = formatMainPrice(nextDisplayPrice, decimals);
     if (
       !nextChange
       || !changeRowRef.current
@@ -312,7 +348,7 @@ export function StockPriceHeader({
       : nextChange.amount;
     // All writes are synchronous in one JS task, so the browser cannot paint a
     // fresh WS price beside the previous tick's amount or percentage.
-    changeAmountRef.current.textContent = formatSigned(nextDisplayChange);
+    changeAmountRef.current.textContent = formatSigned(nextDisplayChange, decimals);
     changePercentRef.current.textContent = formatPercent(nextChange.percent);
     changeRowRef.current.className = `inline-flex basis-full shrink-0 items-center gap-x-2 whitespace-nowrap text-base font-semibold sm:text-xl ${directionClass(nextChange.direction)}`;
     const mark = directionMark(nextChange.direction);
@@ -326,7 +362,7 @@ export function StockPriceHeader({
     } else {
       changeDirectionRef.current.removeAttribute('aria-label');
     }
-  }, [fxRate, main.comparisonBase, main.role, phase, selectedCurrency, symbol, verifiedUsdSource]);
+  }, [decimals, fxRate, main.comparisonBase, main.role, phase, selectedCurrency, symbol, verifiedUsdSource]);
 
   useEffect(() => {
     if (!transientPriceSinkRef) return;
@@ -369,7 +405,7 @@ export function StockPriceHeader({
                 className={displayPrice === null
                   ? 'font-sans text-2xl font-bold leading-tight tracking-tight text-text-main sm:text-3xl'
                   : `whitespace-nowrap rounded-md px-1.5 -mx-1.5 text-[clamp(2.25rem,10vw,3.25rem)] font-bold leading-none tracking-tight text-text-main ${flashClass(priceFlash.direction)}`}>
-                {displayPrice === null ? 'ไม่พบราคาล่าสุด' : formatMainPrice(displayPrice)}
+                {displayPrice === null ? 'ไม่พบราคาล่าสุด' : formatMainPrice(displayPrice, decimals)}
               </span>
               <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-text-muted">{displayedCurrency}</span>
             </span>
@@ -378,7 +414,7 @@ export function StockPriceHeader({
                 order price → change → session that the header specifies, while
                 remaining a sibling so no numeric token can ever split. */}
             {mainChange && <div ref={changeRowRef} data-testid="regular-change" title={comparisonBaseLabel(main.comparisonBaseKind)} className={`inline-flex basis-full shrink-0 items-center gap-x-2 whitespace-nowrap text-base font-semibold sm:text-xl ${directionClass(changeDirection)}`}>
-              <span ref={changeAmountRef} className="whitespace-nowrap">{formatSigned(displayChange)}</span>
+              <span ref={changeAmountRef} className="whitespace-nowrap">{formatSigned(displayChange, decimals)}</span>
               <span ref={changePercentRef} className="whitespace-nowrap">{formatPercent(mainChange.percent)}</span>
               <span
                 ref={changeDirectionRef}
@@ -398,96 +434,30 @@ export function StockPriceHeader({
                 the snapshot's phase and close reason. The icon carries the Thai
                 description as its accessible name and tooltip; `role="status"` is
                 deliberately NOT used here — this is a label, not a live region, and
-                the connection pills below own that role. */}
+                the offline badge below owns that role. */}
             <span
               className="inline-flex min-w-0 items-center gap-1.5 font-medium"
               data-testid="current-session-label"
               data-session-phase={phase}
               data-close-reason={model.closeReason ?? ''}
-              title={presentation.description}
+              title={statusDescription}
             >
-              <SessionIcon name={presentation.icon} tone={presentation.tone} title={presentation.description}/>
+              <SessionIcon name={presentation.icon} tone={presentation.tone} title={statusDescription}/>
               <span>{combinedStatus}</span>
             </span>
-            {sessionDateLabel && <>
+            {/* The offline badge states its own "ข้อมูลล่าสุด"; two would disagree. */}
+            {sessionDateLabel && (statusBadge?.kind !== 'offline' || main.role === 'regular-close') && <>
               <span className="text-text-muted/60" aria-hidden="true">·</span>
               <span className="whitespace-nowrap tabular-nums">{sessionDateLabel}</span>
             </>}
-            {showRealtime && <>
+            {badge && !badgeInExtendedRow && <>
               <span aria-hidden="true">·</span>
-              <span
-                // The provider name stays out of the badge (and its tooltip) — the
-                // reader is told the feed is live, not who sells it. `feedLabel`
-                // still gates `showRealtime` above, so nothing about the truth of
-                // the badge changes.
-                title="ข้อมูลสดผ่าน Railway WebSocket Gateway"
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true"/>
-                Real-time
-              </span>
+              {badge}
             </>}
             {symbolHalted && <>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300">
                 ⏸️ ระงับการซื้อขาย{haltReason ? ` · ${haltReason}` : ''}
-              </span>
-            </>}
-            {connectionView.kind === 'awaiting' && !showRealtime && <>
-              <span aria-hidden="true">·</span>
-              {/* Socket is open and subscribed but no tick has arrived yet — a calm,
-                  non-error status. The fallback price above keeps showing until the
-                  first live tick swaps in the Real-time badge. */}
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-300"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-400" aria-hidden="true"/>
-                {connectionView.label}
-              </span>
-            </>}
-            {connectionView.kind === 'reconnecting' && <>
-              <span aria-hidden="true">·</span>
-              {/* Reassures the user while the socket recovers; the last accepted
-                  price above is untouched. Reduced motion caps the spin globally. */}
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300"
-              >
-                <span
-                  className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-amber-300/40 border-t-amber-300"
-                  aria-hidden="true"
-                />
-                {connectionView.label}
-              </span>
-            </>}
-            {connectionView.kind === 'connecting' && <>
-              <span aria-hidden="true">·</span>
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-300"
-              >
-                <span
-                  className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-sky-300/40 border-t-sky-300"
-                  aria-hidden="true"
-                />
-                {connectionView.label}
-              </span>
-            </>}
-            {connectionView.kind === 'error' && <>
-              <span aria-hidden="true">·</span>
-              {/* Degraded/offline: shown next to the existing freshness badge, which
-                  continues to reflect the (delayed/cached) data honestly. */}
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300"
-              >
-                <StatusEmoji value="⚠️"/>
-                {connectionView.label}
               </span>
             </>}
           </div>
@@ -532,7 +502,7 @@ export function StockPriceHeader({
           {extendedSessionPresentation(secondary.session).label}
         </span>
         <span key={extendedFlash.nonce} data-testid="extended-hours-price" className={`shrink-0 whitespace-nowrap rounded px-1 -mx-1 text-base font-bold text-text-main ${flashClass(extendedFlash.direction)}`}>
-          {formatNumber(renderedExtendedPrice)}
+          {formatMainPrice(renderedExtendedPrice, decimals)}
           {displayExtendedPrice === null && normalizedSourceCurrency ? ` ${normalizedSourceCurrency}` : ''}
         </span>
         {extendedChange && displayExtendedChange !== null && <span
@@ -540,15 +510,17 @@ export function StockPriceHeader({
           title={comparisonBaseLabel(secondary.comparisonBaseKind)}
           className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold ${directionClass(extendedDirection)}`}
         >
-          <span>{formatSigned(displayExtendedChange)}</span>
+          <span>{formatSigned(displayExtendedChange, decimals)}</span>
           <span>{formatPercent(extendedChange.percent)}</span>
           {directionMark(extendedDirection) && <span className="text-[0.7em]" aria-label={extendedDirection === 'up' ? 'ราคาเพิ่มขึ้น' : 'ราคาลดลง'}>{directionMark(extendedDirection)}</span>}
         </span>}
         {extendedDateLabel && <span data-testid="extended-hours-date" className="ml-auto shrink-0 whitespace-nowrap text-xs text-text-muted">{extendedDateLabel}</span>}
-        {extendedDataStatusView && <span data-testid="extended-hours-status" className="basis-full font-sans text-[11px] text-text-muted">
-          {extendedDataStatusView.label}
-          {` · ${formatProviderTimestamp(secondary.asOf)}`}
-        </span>}
+        <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 font-sans">
+          <span data-testid="extended-hours-status" className="text-[11px] text-text-muted">
+            {formatProviderTimestamp(secondary.asOf)}
+          </span>
+          {badgeInExtendedRow && badge}
+        </span>
       </div>}
 
       {mainPrice === null && <div className="mt-5 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg bg-bg-base/60 p-3 text-sm text-amber-300"><p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{stockDetailErrorMessage(quoteError, 'quote', providerConfigured)}</p><button type="button" disabled={quoteLoading || quoteCoolingDown} onClick={onRetryQuote} className="min-h-11 shrink-0 rounded-lg border border-amber-400/30 px-3 text-xs disabled:opacity-50">{quoteLoading ? 'กำลังโหลด…' : quoteCoolingDown ? 'รอตามระยะเวลาที่กำหนดแล้วลองอีกครั้ง' : 'ลองโหลดราคาอีกครั้ง'}</button></div>}
@@ -561,7 +533,7 @@ export function StockPriceHeader({
         {/* Market Session provenance: WHICH session, WHY it is closed, and WHEN it
             was evaluated. Kept strictly separate from the price
             timestamps below so the two can never be read as the same fact. */}
-        <Detail label="สถานะตลาด" value={`${combinedStatus} (${presentation.fullName})`}/>
+        <Detail label="สถานะตลาด" value={`${presentation.label} (${presentation.fullName})`}/>
         <Detail label="Session Phase" value={`${phase}${model.closeReason ? ` · ${model.closeReason}` : ''} (${currentSessionPresentation(model.sessionLabel).fullName})`}/>
         <Detail
           label="Session Evaluated At"
@@ -597,6 +569,7 @@ export function StockPriceHeader({
         <Detail label="Trading Date" value={snapshot.tradingDate ?? 'ไม่พบข้อมูล'}/>
         <Detail label="Display Timezone" value="Asia/Bangkok; วันซื้อขายอ้างอิงเวลาตลาด (America/New_York)"/>
         <Detail label="Data Status" value={dataStatusView.label}/>
+        {connectionLabel && <Detail label="สัญญาณราคาสด" value={connectionLabel}/>}
         {/* Validation outcomes. A rejected value never silently disappears: the flag
             that rejected it is listed here. */}
         {snapshot.flags.length > 0 && <Detail label="Data Validation" value={snapshot.flags.join(', ')}/>}

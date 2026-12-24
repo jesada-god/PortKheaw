@@ -39,6 +39,8 @@ import { mergeLiveCandleIntoBars } from '../../live-candle-bridge';
 import type { CanonicalLiveUpdateSink } from '../../useMarketSource';
 import { useOptionsSupportResistance } from '../useOptionsSupportResistance';
 import { useChartThemeColors } from '../useChartThemeColors';
+import { usePriceDisplay } from '../../price-display';
+import { formatPrice } from '@/src/utils/format';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { buildPriceLineSpecs } from './level-lines';
 import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
@@ -59,7 +61,7 @@ import { chartSummary } from '@/src/lib/analytics/chart-summary';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
 import { pinNear, pinNews } from '@/src/lib/news/chart-days';
 import { resultAt } from '@/src/lib/portfolio/cost-line';
-import { formatPrice } from '@/src/utils/format';
+import { scalePlan, scaleRow } from './price-scale';
 
 const chartTracer = new MarketTracer();
 
@@ -170,6 +172,11 @@ export function TechnicalAnalysisChart({
   liveUpdateSinkRef,
 }: TechnicalAnalysisChartProps) {
   const { can } = useEntitlement();
+  // The page's USD/THB choice. Everything is still calculated in the bars' own
+  // currency; only what is written on screen is converted.
+  const { scale: priceScale } = usePriceDisplay(null);
+  const shownCurrency = priceScale === 1 ? currency : '฿';
+  const shown = (value: number) => formatPrice(value * priceScale, { precision: pricePrecision });
   const [visibleRange, setVisibleRange] = useState<VisibleLogicalRange | null>(null);
   const [pointedTime, setPointedTime] = useState<number | null>(null);
   const [highlightedZone, setHighlightedZone] = useState<string | null>(null);
@@ -225,13 +232,15 @@ export function TechnicalAnalysisChart({
   // Every study's value belongs to the bar being read, so all of them are printed
   // in the strip above the chart and none of them over the candles.
   const studies = useMemo<ReadoutStudy[]>(() => [
-    ...emaLines.map((line) => ({ ...line, precision: pricePrecision })),
+    ...emaLines.map((line) => ({
+      ...line, precision: pricePrecision, points: line.points.map((point) => ({ time: point.time, value: point.value * priceScale })),
+    })),
     ...(rsi ? [{ id: 'rsi', label: 'RSI 14', color: '#2dd4bf', precision: 1, points: rsi.points }] : []),
     ...(macd ? [
       { id: 'macd', label: 'MACD', color: '#fb7185', precision: 2, points: macd.points.map((point) => ({ time: point.time, value: point.macd })) },
       { id: 'macd-signal', label: 'Signal', color: '#facc15', precision: 2, points: macd.points.flatMap((point) => (point.signal == null ? [] : [{ time: point.time, value: point.signal }])) },
     ] : []),
-  ], [emaLines, rsi, macd, pricePrecision]);
+  ], [emaLines, rsi, macd, pricePrecision, priceScale]);
 
   const summary = useMemo(() => chartSummary(bars, acceptedPrice), [bars, acceptedPrice]);
 
@@ -356,12 +365,12 @@ export function TechnicalAnalysisChart({
   // needs literal values, and the light tokens are much darker than the dark ones.
   const themeColors = useChartThemeColors();
   const zoneOverlay = useMemo(() => (preferences.supportResistance
-    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, colors: themeColors, showWeakness: contextEntitled })
-    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, themeColors, contextEntitled]);
+    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, scale: priceScale, colors: themeColors, showWeakness: contextEntitled })
+    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, priceScale, themeColors, contextEntitled]);
 
   const planLines = useMemo(
-    () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, colors: themeColors }) : []),
-    [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, themeColors],
+    () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, scale: priceScale, colors: themeColors }) : []),
+    [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, priceScale, themeColors],
   );
   const costLines = useMemo(() => {
     if (!heldCost) return [];
@@ -369,9 +378,9 @@ export function TechnicalAnalysisChart({
     const change = percent == null ? '' : ` (${percent > 0 ? '+' : ''}${percent.toFixed(1)}%)`;
     return [{
       id: 'cost', price: heldCost.averageCost, color: COST_LINE_COLOR, dashed: false, side: 'left' as const,
-      label: `ต้นทุน ${formatPrice(heldCost.averageCost, { precision: pricePrecision })}${change}`,
+      label: `ต้นทุน ${formatPrice(heldCost.averageCost * priceScale, { precision: pricePrecision })}${change}`,
     }];
-  }, [heldCost, acceptedPrice, pricePrecision]);
+  }, [heldCost, acceptedPrice, pricePrecision, priceScale]);
   const overlaySpec = useMemo(() => {
     const base = buildInstitutionalOverlaySpec({
       showZones: false,
@@ -486,6 +495,7 @@ export function TechnicalAnalysisChart({
         time={pointedTime}
         interval={interval}
         precision={pricePrecision}
+        scale={priceScale}
         studies={studies}
         transformed={preferences.chartType === 'heikin-ashi'}
       />
@@ -495,8 +505,8 @@ export function TechnicalAnalysisChart({
       <MyCostLine
         position={position}
         price={acceptedPrice}
-        currency={currency}
-        precision={pricePrecision}
+        currency={shownCurrency}
+        scale={priceScale}
         visible={moneyVisible}
         adjusted={priceAdjustment.mode === 'adjusted'}
       />
@@ -523,6 +533,7 @@ export function TechnicalAnalysisChart({
           overlaySpec={overlaySpec}
           datasetKey={datasetKey}
           pricePrecision={pricePrecision}
+          priceScale={priceScale}
           onVisibleRangeChange={onVisibleRangeChange}
           onPointBar={onPointBar}
           onTapBar={onTapBar}
@@ -557,7 +568,7 @@ export function TechnicalAnalysisChart({
       {showVpvr && visibleProfile && (
         <p className="border-t border-[#242733] px-3 py-1.5 text-[11px] text-slate-500" data-testid="vpvr-summary">
           {visibleProfile.status === 'available'
-            ? `VPVR (ช่วงที่มองเห็น ${visibleProfile.candleCount} แท่ง): POC ${currency}${visibleProfile.poc.toFixed(2)} · VAH ${currency}${visibleProfile.vah.toFixed(2)} · VAL ${currency}${visibleProfile.val.toFixed(2)}`
+            ? `VPVR (ช่วงที่มองเห็น ${visibleProfile.candleCount} แท่ง): POC ${shownCurrency}${shown(visibleProfile.poc)} · VAH ${shownCurrency}${shown(visibleProfile.vah)} · VAL ${shownCurrency}${shown(visibleProfile.val)}`
             : `VPVR ยังใช้ไม่ได้: ${visibleProfile.reason}`}
         </p>
       )}
@@ -588,22 +599,22 @@ export function TechnicalAnalysisChart({
       />}
 
       <SupportResistancePanel
-        rows={srRows}
-        atr={zoneResult.status === 'available' ? zoneResult.atr : null}
-        acceptedPrice={acceptedPrice}
+        rows={srRows.map((row) => scaleRow(row, priceScale))}
+        atr={zoneResult.status === 'available' ? zoneResult.atr * priceScale : null}
+        acceptedPrice={acceptedPrice === null ? null : acceptedPrice * priceScale}
         priceLabel={priceProvenance ?? null}
         basisLabel={zoneBasisLabel(interval)}
         unavailableReason={zoneResult.status === 'unavailable' ? zoneResult.reason : null}
         methodology={zoneResult.status === 'available' ? zoneResult.methodology : null}
-        currency={currency}
+        currency={shownCurrency}
         contextEntitled={contextEntitled}
         highlightedId={highlightedZoneId}
         onSelectZone={setHighlightedZone}
-        plan={zonePlan}
+        plan={zonePlan && scalePlan(zonePlan, priceScale)}
         planOnChart={planOnChart}
         onTogglePlanOnChart={setPlanOnChart}
         zoneAlerts={zoneAlerts}
-        position={heldCost}
+        position={heldCost && { quantity: heldCost.quantity, averageCost: heldCost.averageCost * priceScale }}
       />
     </section>
   );

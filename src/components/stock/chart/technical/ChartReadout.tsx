@@ -29,12 +29,14 @@ function when(time: number, interval: CandleInterval): string {
  * the plot, in flow, so no number ever covers a candle. Every row is always
  * present: a strip that grew mid-hover would move the chart under the finger.
  */
-export function ChartReadout({ bars, time, interval, precision, studies, transformed }: {
+export function ChartReadout({ bars, time, interval, precision, scale = 1, studies, transformed }: {
   bars: readonly CanonicalBar[];
   /** Epoch seconds of the bar pointed at; `null` shows the newest. */
   time: number | null;
   interval: CandleInterval;
   precision: number;
+  /** Shown price ÷ bar price; the studies arrive already converted. */
+  scale?: number;
   studies: readonly ReadoutStudy[];
   /** True while the candles are drawn as Heikin-Ashi: these stay the real prices. */
   transformed: boolean;
@@ -42,7 +44,7 @@ export function ChartReadout({ bars, time, interval, precision, studies, transfo
   const readout = readBar(bars, time);
   if (!readout) return null;
   const { bar, changePct, volumeRatio } = readout;
-  const price = (value: number) => formatPrice(value, { precision });
+  const price = (value: number) => formatPrice(value * scale, { precision });
   const change = changePct == null ? '—' : `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`;
   const tone = changePct == null || changePct === 0 ? 'text-slate-300' : changePct > 0 ? 'text-emerald-300' : 'text-rose-300';
   const newest = bar.time === bars.at(-1)?.time;

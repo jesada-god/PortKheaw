@@ -298,7 +298,7 @@ describe('Stock Detail hydration regression', () => {
     }
   });
 
-  it('shows an em dash when accepted quote data has no previous close', () => {
+  it('hides the previous close when accepted quote data has none', () => {
     const markup = renderToString(
       <StockDetailClient
         {...props}
@@ -312,8 +312,8 @@ describe('Stock Detail hydration regression', () => {
     );
     const host = document.createElement('div');
     host.innerHTML = markup;
-    const card = host.querySelector('[data-metric="ราคาปิดก่อนหน้า"]');
-    expect(card?.textContent).toContain('—');
+    expect(host.querySelector('[data-metric="ราคาเปิด"]')).not.toBeNull();
+    expect(host.querySelector('[data-metric="ราคาปิดก่อนหน้า"]')).toBeNull();
   });
 
   it('hydrates RKLB without a React mismatch and hides unavailable provider internals', async () => {
@@ -340,7 +340,7 @@ describe('Stock Detail hydration regression', () => {
       );
     });
     const financials = [...container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Financials');
+      .find((button) => button.textContent === 'งบการเงิน');
     await act(async () => financials?.click());
     await vi.waitFor(() => {
       expect(container.textContent).toContain('ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้');
@@ -373,7 +373,7 @@ describe('Stock Detail hydration regression', () => {
       root = hydrateRoot(container, stockDetailTree());
     });
     const financials = [...container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Financials');
+      .find((button) => button.textContent === 'งบการเงิน');
     await act(async () => financials?.click());
     await vi.waitFor(() => {
       expect(container.textContent).toContain('$55.00');
@@ -427,8 +427,9 @@ describe('Stock Detail overview provenance and metric hints', () => {
     expect(markup).not.toContain('Alpha Vantage');
     expect(markup).not.toContain('Financial Modeling Prep');
     expect(markup).not.toContain('ไม่ทราบแหล่งข้อมูล');
-    // The company card keeps its freshness word and as-of, minus the vendor.
-    expect(markup).toContain('ข้อมูลแคช');
+    // The company card's freshness word and as-of wait behind its ⓘ.
+    expect(markup).not.toContain('ข้อมูลแคช');
+    expect(markup).toContain('data-testid="profile-provenance"');
     expect(markup).not.toContain('ไม่ทราบผู้ให้บริการ');
     expect(markup).not.toMatch(/alpha-vantage|finnhub/i);
   });
@@ -471,6 +472,90 @@ describe('Stock Detail overview provenance and metric hints', () => {
     });
     expect(trigger?.getAttribute('aria-expanded')).toBe('false');
 
+    await act(async () => root?.unmount());
+    container.remove();
+  });
+});
+
+describe('Stock Detail yearly and per-share figures', () => {
+  const figures = {
+    yearLow: 40, yearHigh: 80, trailingPe: 15.857, trailingEps: 8.88,
+    averageVolume: 230_298_619, dividendYieldPercent: 0.73,
+  };
+  const markup = (keyFigures: typeof props.keyFigures) => {
+    const host = document.createElement('div');
+    host.innerHTML = renderToString(
+      <EntitlementProvider tier="elite" authenticated trialOffer="used">
+        <StockDetailClient {...props} keyFigures={keyFigures} />
+      </EntitlementProvider>,
+    );
+    return host;
+  };
+  const cell = (host: HTMLElement, label: string) => host.querySelector(`[data-metric="${label}"] > p`)?.textContent ?? null;
+
+  it('shows the range with the price on it, and each figure', () => {
+    const host = markup(figures);
+    expect(host.querySelector('[data-testid="year-range-summary"]')?.textContent).toBe('ต่ำกว่าจุดสูงสุด 36.0%');
+    expect(cell(host, 'P/E')).toBe('15.86');
+    expect(cell(host, 'EPS')).toBe('8.88 USD');
+    expect(cell(host, 'ปริมาณเฉลี่ย 3 เดือน')).toBe('230,298,619');
+    expect(cell(host, 'อัตราปันผล')).toBe('0.73%');
+  });
+
+  it('hides each figure a loss-making company does not have', () => {
+    const host = markup({ ...figures, trailingPe: null, trailingEps: -2.14, dividendYieldPercent: null });
+    expect(cell(host, 'P/E')).toBeNull();
+    expect(cell(host, 'อัตราปันผล')).toBeNull();
+    expect(cell(host, 'EPS')).toBe('-2.14 USD');
+  });
+
+  it('still opens with none of them', () => {
+    const host = markup(null);
+    expect(host.querySelector('[data-testid="year-range"]')).toBeNull();
+    for (const label of ['P/E', 'EPS', 'ปริมาณเฉลี่ย 3 เดือน', 'อัตราปันผล']) expect(cell(host, label)).toBeNull();
+    expect(host.querySelector('[data-testid="stock-last-price"]')?.textContent).toContain('51.23');
+  });
+});
+
+describe('Stock Detail USD/THB switch', () => {
+  it('converts every price, level and per-share figure, and nothing else', async () => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const tree = (
+      <EntitlementProvider tier="elite" authenticated trialOffer="used">
+        <StockDetailClient
+          {...props}
+          fxQuote={{
+            base: 'USD', quote: 'THB', rate: '32', asOf: '2026-07-20T00:00:00.000Z',
+            fetchedAt: '2026-07-20T00:00:00.000Z', source: 'market-data', cached: false, stale: false,
+          }}
+          keyFigures={{
+            yearLow: 40, yearHigh: 80, trailingPe: 15.857, trailingEps: 2,
+            averageVolume: 230_298_619, dividendYieldPercent: 0.73,
+          }}
+        />
+      </EntitlementProvider>
+    );
+    container.innerHTML = renderToString(tree);
+    let root: Root | undefined;
+    await act(async () => { root = hydrateRoot(container, tree); });
+    const cell = (label: string) => container.querySelector(`[data-metric="${label}"] > p`)?.textContent;
+    const same = ['P/E', 'อัตราปันผล', 'ปริมาณซื้อขาย', 'ปริมาณเฉลี่ย 3 เดือน'];
+    const before = same.map(cell);
+    const thb = [...container.querySelectorAll('button')].find((button) => button.textContent === 'THB')!;
+    await act(async () => thb.click());
+
+    expect(container.querySelector('[data-testid="stock-last-price"]')?.textContent).toBe('1,639.36');
+    expect(container.querySelector('[data-testid="stock-summary-support"]')?.textContent)
+      .toBe('แนวรับใกล้ที่สุด 1,536.00 THB · ห่างจากราคาปัจจุบัน 6.3%');
+    expect(container.querySelector('[data-testid="stock-summary-resistance"]')?.textContent).toContain('1,760.00 THB');
+    expect(cell('ราคาเปิด')).toBe('1,600.00 THB');
+    expect(cell('ราคาปิดก่อนหน้า')).toBe('1,616.00 THB');
+    expect(cell('EPS')).toBe('64.00 THB');
+    expect(cell('มูลค่าตลาด')).toBe('฿640.0B');
+    expect(container.querySelector('[data-testid="year-range"]')?.textContent).toContain('2,560.00 THB');
+    expect(container.querySelector('[data-testid="year-range-summary"]')?.textContent).toBe('ต่ำกว่าจุดสูงสุด 36.0%');
+    expect(same.map(cell)).toEqual(before);
     await act(async () => root?.unmount());
     container.remove();
   });

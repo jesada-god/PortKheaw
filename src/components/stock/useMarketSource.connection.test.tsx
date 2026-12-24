@@ -286,4 +286,77 @@ describe('useMarketSource connection state', () => {
     // No dangling listener → a late emission can never setState after unmount.
     expect(rec.listener).toBeNull();
   });
+
+  describe('whether prices can be fetched', () => {
+    const rest = (overrides: Partial<MarketUpdate>): MarketUpdate => ({
+      ...update('degraded'),
+      price: 11.41,
+      quote: INITIAL_REGULAR_QUOTE.data,
+      label: {
+        ...update().label, mode: 'DELAYED', source: 'snapshot', exchangeTimestamp: '2026-07-27T18:00:00.000Z',
+      },
+      ...overrides,
+    });
+    const send = (value: MarketUpdate) => act(() => { rec.listener?.(value); });
+    const down = { code: 'upstream-unavailable' as const, message: 'down', retryable: true };
+
+    it('is fine while REST answers behind a dead stream', async () => {
+      const view = mount(await loadHook(WS_URL), baseOptions());
+      send({ ...update('reconnecting'), streamStatus: 'closed' });
+      send(rest({}));
+      expect(latest?.connectionState).toBe('degraded');
+      expect(latest?.priceFetchFailed).toBe(false);
+      view.unmount();
+    });
+
+    it('has failed once REST fails, keeps the last price, and recovers', async () => {
+      const view = mount(await loadHook(WS_URL), baseOptions());
+      send(rest({}));
+      send(rest({ price: null, quote: null, error: down }));
+      expect(latest?.priceFetchFailed).toBe(true);
+      expect(latest?.quoteResource.data?.price).toBe(11.41);
+      // The socket retrying is not evidence that prices are back.
+      send({ ...update('reconnecting'), streamStatus: 'connecting' });
+      expect(latest?.priceFetchFailed).toBe(true);
+      send(rest({}));
+      expect(latest?.priceFetchFailed).toBe(false);
+      view.unmount();
+    });
+
+    it('has failed when the server could only serve its own cache', async () => {
+      const stale = rest({ servedFromCache: true });
+      stale.label = { ...stale.label, mode: 'STALE' };
+      const view = mount(await loadHook(WS_URL), baseOptions({ session: 'closed' }));
+      send(stale);
+      expect(latest?.priceFetchFailed).toBe(true);
+      // The ordinary sixty-second cache is a healthy answer.
+      const cached = rest({});
+      cached.label = { ...cached.label, mode: 'CACHED' };
+      send(cached);
+      expect(latest?.priceFetchFailed).toBe(false);
+      view.unmount();
+    });
+
+    it('reads a merely old price as a failure only while the market is open', async () => {
+      const aged = rest({});
+      aged.label = { ...aged.label, mode: 'STALE' };
+      const useHook = await loadHook(WS_URL);
+      const open = mount(useHook, baseOptions());
+      send(aged);
+      expect(latest?.priceFetchFailed).toBe(true);
+      open.unmount();
+      const closed = mount(useHook, baseOptions({ session: 'closed' }));
+      send(aged);
+      expect(latest?.priceFetchFailed).toBe(false);
+      closed.unmount();
+    });
+
+    it('ignores a selection that has nothing to fetch', async () => {
+      const view = mount(await loadHook(WS_URL), baseOptions());
+      send(rest({}));
+      send(rest({ price: null, quote: null, error: { code: 'unsupported', message: 'x', retryable: false } }));
+      expect(latest?.priceFetchFailed).toBe(false);
+      view.unmount();
+    });
+  });
 });

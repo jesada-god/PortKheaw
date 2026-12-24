@@ -100,9 +100,10 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-1. `202612240005_news_market_overview.sql`
+None known.
 
-The news list works without it; only the overview card waits for it.
+`202612240005_news_market_overview.sql` was run in production by the owner on
+2026-12-24, as reported by them; it has not been read back from the catalogue.
 
 `202612240003` and `202612240004` (the news job) were run in the production SQL
 editor on 2026-12-23 and read back: four tables with row-level security, no

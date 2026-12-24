@@ -174,8 +174,7 @@ describe('Stock price header — current market session integrity', () => {
     // …and it is the ONLY row.
     expect(container.querySelector('[data-testid="extended-hours-row"]')).toBeNull();
     expect(container.textContent).not.toContain('206.7995');
-    // The main line dates the DATA, never the session.
-    expect(container.querySelector('[data-testid="session-line"]')?.textContent).toContain('ข้อมูลล่าสุด 24/07');
+    expect(container.querySelector('[data-testid="session-line"]')?.textContent).toContain('ราคาปิด 24/07');
   });
 
   /** The same print, inside the window it belongs to: row shown, close untouched. */
@@ -186,12 +185,13 @@ describe('Stock price header — current market session integrity', () => {
     });
 
     expect(currentSession).toBe('AFTER_HOURS');
-    expect(sessionLabel()).toContain('หลังปิดตลาด');
+    expect(sessionLabel()).toContain('ปิดตลาด');
+    expect(sessionLabel()).not.toContain('หลังปิดตลาด');
     expect(container.querySelector('[data-testid="stock-last-price"]')?.textContent).toBe('206.87');
     const extended = container.querySelector('[data-testid="extended-hours-row"]');
     expect(extended?.textContent).toContain('หลังปิดตลาด');
-    expect(extended?.textContent).toContain('206.7995');
-    expect(extended?.textContent).toContain('-0.0705');
+    expect(extended?.textContent).toContain('206.80');
+    expect(extended?.textContent).toContain('-0.07');
     expect(container.querySelector('[data-testid="extended-hours-date"]')?.textContent).toBe('24/07');
   });
 

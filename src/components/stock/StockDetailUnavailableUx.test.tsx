@@ -47,7 +47,8 @@ describe('Stock Detail unavailable UX', () => {
       'The data provider rate limit was reached. Please try again later.',
     )).toBe(1);
     expect(occurrences(html, 'ยังไม่มีรายละเอียดบริษัทสำหรับแปล')).toBe(1);
-    expect(occurrences(html, 'Unavailable')).toBeGreaterThanOrEqual(4);
+    // Fields no source filled are not drawn.
+    expect(html).not.toContain('data-profile-field');
     expect(html).not.toContain('rate-limited');
     expect(html).not.toContain('Profile quota exceeded');
   });
@@ -123,16 +124,15 @@ describe('Stock Detail unavailable UX', () => {
     );
 
     expect(html).toContain('Rocket Lab provides launch services.');
-    // Freshness and as-of are the reader's business; the vendor is not, and it
-    // is not in the markup either.
-    expect(html).toContain('Stale');
+    // Freshness and as-of wait behind the ⓘ; the vendor is nowhere in the markup.
+    expect(html).toContain('data-testid="profile-provenance"');
+    expect(html).not.toContain('Stale');
     expect(html).not.toContain('Alpha Vantage');
     expect(html).not.toContain('data-profile-provider');
-    expect(html).toContain('19 ก.ค. 2569 15:30');
     expect(html).not.toContain('Company profile is temporarily unavailable');
   });
 
-  it('shows secondary Profile data normally with a fallback-source badge', () => {
+  it('shows secondary Profile data normally, with no fallback badge in the way', () => {
     const fallbackProfile: CompanyProfile = {
       symbol: 'RKLB',
       name: 'Rocket Lab USA, Inc.',
@@ -168,7 +168,7 @@ describe('Stock Detail unavailable UX', () => {
     );
 
     expect(html).toContain('Rocket Lab provides launch services.');
-    expect(html).toContain('Fallback source');
+    expect(html).not.toContain('Fallback source');
     expect(html).not.toContain('data-profile-provider');
     expect(html).not.toContain('Company profile is temporarily unavailable');
   });
@@ -210,12 +210,22 @@ describe('Stock Detail unavailable UX', () => {
       <CompanyProfileCard {...baseProps} language="en" />,
     );
 
-    for (const label of ['ข้อมูลบริษัท', 'ประเทศ', 'จำนวนพนักงาน', 'สกุลเงิน', 'สิ้นสุดปีบัญชี', 'ไม่พร้อมใช้งาน']) {
+    for (const label of ['ข้อมูลบริษัท', 'ประเทศ', 'สกุลเงิน']) {
       expect(thai).toContain(label);
     }
-    for (const label of ['Company Profile', 'Country', 'Employees', 'Currency', 'Fiscal year end', 'Unavailable']) {
+    for (const label of ['Company Profile', 'Country', 'Currency']) {
       expect(english).toContain(label);
     }
+    // No source gave a headcount or a fiscal year end, so neither field is drawn.
+    expect(thai).not.toContain('จำนวนพนักงาน');
+    expect(english).not.toContain('Employees');
+    expect(thai).not.toContain('สิ้นสุดปีบัญชี');
+    expect(english).not.toContain('Fiscal year end');
+    const withYearEnd = renderToStaticMarkup(
+      <CompanyProfileCard {...baseProps} profile={{ ...baseProps.profile, fiscalYearEnd: 'January' }} language="th" />,
+    );
+    expect(withYearEnd).toContain('สิ้นสุดปีบัญชี');
+    expect(withYearEnd).toContain('มกราคม');
     for (const thaiLabel of ['ข้อมูลบริษัท', 'ประเทศ', 'จำนวนพนักงาน', 'สกุลเงิน', 'สิ้นสุดปีบัญชี']) {
       expect(english).not.toContain(thaiLabel);
     }

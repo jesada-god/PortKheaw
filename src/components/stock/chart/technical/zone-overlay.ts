@@ -31,16 +31,18 @@ export const ZONE_OPACITY = 0.14;
 export const WEAK_ZONE_OPACITY = 0.05;
 
 /** Short one-line label: `ต้าน 1 · 144.85–150.59`. The card carries the rest. */
-export function zoneChartLabel(zone: SRZone, options: { precision: number }): string {
+export function zoneChartLabel(zone: SRZone, options: { precision: number; scale?: number }): string {
   const name = zone.role === 'supply' ? `ต้าน ${zone.rank}` : zone.role === 'demand' ? `รับ ${zone.rank}` : 'ในโซน';
-  const range = `${formatPrice(zone.low, { precision: options.precision })}–${formatPrice(zone.high, { precision: options.precision })}`;
-  return `${name} · ${range}`;
+  const price = (value: number) => formatPrice(value * (options.scale ?? 1), { precision: options.precision });
+  return `${name} · ${price(zone.low)}–${price(zone.high)}`;
 }
 
 export interface ZoneOverlayInput {
   zones: readonly SRZone[];
   highlightedId: string | null;
   precision: number;
+  /** Shown price ÷ chart price. Changes the text, never where anything is drawn. */
+  scale?: number;
   colors: { negative: string; positive: string };
   /** Whether the reader may see test results at all; without it nothing is paler. */
   showWeakness: boolean;
@@ -72,7 +74,7 @@ export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; 
       id: `zone-label-${zone.id}`,
       price: zone.mid,
       color: labelColor,
-      label: zoneChartLabel(zone, { precision: input.precision }),
+      label: zoneChartLabel(zone, { precision: input.precision, scale: input.scale }),
       dashed: false,
       side: 'left',
       drawLine: false,
@@ -84,10 +86,10 @@ export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; 
 /** Entry / stop / target lines for the zone trade plan: dashed, unlike a zone edge. */
 export function buildPlanOverlay(
   plan: ZoneTradePlan | null,
-  options: { precision: number; colors: { negative: string; positive: string } },
+  options: { precision: number; scale?: number; colors: { negative: string; positive: string } },
 ): LineSpec[] {
   if (!plan || plan.status !== 'ready') return [];
-  const price = (value: number) => formatPrice(value, { precision: options.precision });
+  const price = (value: number) => formatPrice(value * (options.scale ?? 1), { precision: options.precision });
   return [
     { id: 'plan-entry', price: plan.entry, color: ACTIVE_LABEL_COLOR, label: `จุดเข้า ${price(plan.entry)}`, dashed: true, side: 'left' },
     { id: 'plan-stop', price: plan.stop, color: options.colors.negative, label: `ตัดขาดทุน ${price(plan.stop)}`, dashed: true, side: 'left' },

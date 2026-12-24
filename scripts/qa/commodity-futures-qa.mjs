@@ -322,7 +322,7 @@ async function openTab(page, name) {
  */
 async function tabNames(page) {
   return page.evaluate(() => {
-    const names = ['Overview', 'Chart', 'Financials', 'News', 'Analysis'];
+    const names = ['ภาพรวม', 'กราฟ', 'งบการเงิน', 'สัญญาณราคา', 'ข่าว', 'บทวิเคราะห์'];
     return [...document.querySelectorAll('button')]
       .map((node) => (node.textContent || '').trim())
       .filter((text) => names.includes(text));
@@ -345,8 +345,8 @@ async function auditContract(page, contract, viewport, tier) {
 
   // ── The tab rail ──────────────────────────────────────────────────────────
   const tabs = await tabNames(page);
-  check(`${tag}: keeps Financials for the signal`, tabs.includes('Financials'), `tabs=${tabs.join(',')}`);
-  check(`${tag}: has no Analysis tab`, !tabs.includes('Analysis'), `tabs=${tabs.join(',')}`);
+  check(`${tag}: keeps Financials for the signal`, tabs.includes('สัญญาณราคา'), `tabs=${tabs.join(',')}`);
+  check(`${tag}: has no Analysis tab`, !tabs.includes('บทวิเคราะห์'), `tabs=${tabs.join(',')}`);
 
   // ── Overview: no company furniture ────────────────────────────────────────
   const overviewText = await pageText(page);
@@ -359,7 +359,7 @@ async function auditContract(page, contract, viewport, tier) {
   await page.screenshot({ path: `${OUT_DIR}/${contract.symbol}-overview-${viewport.name}-${tier}.png`, fullPage: true });
 
   // ── Chart: no options anywhere ────────────────────────────────────────────
-  await openTab(page, 'Chart');
+  await openTab(page, 'กราฟ');
   await page.waitForTimeout(3_000);
   for (const selector of OPTIONS_SELECTORS) {
     const count = await page.locator(selector).count();
@@ -373,7 +373,7 @@ async function auditContract(page, contract, viewport, tier) {
   await page.screenshot({ path: `${OUT_DIR}/${contract.symbol}-chart-${viewport.name}-${tier}.png`, fullPage: true });
 
   // ── Financials: the signal, and nothing an issuer would have ─────────────
-  await openTab(page, 'Financials');
+  await openTab(page, 'สัญญาณราคา');
   const financialsText = await pageText(page);
   const financialsLeaks = EQUITY_ONLY_TEXT.filter((term) => financialsText.includes(term));
   check(`${tag}: Financials shows no equity fundamentals`, financialsLeaks.length === 0, financialsLeaks.join(', '));
@@ -419,7 +419,7 @@ async function auditContract(page, contract, viewport, tier) {
   await page.screenshot({ path: `${OUT_DIR}/${contract.symbol}-financials-${viewport.name}-${tier}.png`, fullPage: true });
 
   // ── News: whatever is real, and no crash ─────────────────────────────────
-  await openTab(page, 'News');
+  await openTab(page, 'ข่าว');
   const newsArticles = await page.locator('[data-testid="news-article"], article').count();
   report.notes.push({ where: `${tag}/news`, articles: newsArticles });
   const newsOverflow = await page.evaluate(OVERFLOW_PROBE);
@@ -434,15 +434,15 @@ async function auditEquityControl(page, viewport, tier) {
   await page.waitForSelector('[data-testid="stock-last-price"]', { timeout: 45_000 }).catch(() => undefined);
   await dismissOverlays(page);
   const tabs = await tabNames(page);
-  check(`${tag}: equity keeps its Analysis tab`, tabs.includes('Analysis'), `tabs=${tabs.join(',')}`);
-  check(`${tag}: equity keeps its Financials tab`, tabs.includes('Financials'), `tabs=${tabs.join(',')}`);
+  check(`${tag}: equity keeps its Analysis tab`, tabs.includes('บทวิเคราะห์'), `tabs=${tabs.join(',')}`);
+  check(`${tag}: equity keeps its Financials tab`, tabs.includes('งบการเงิน'), `tabs=${tabs.join(',')}`);
 
-  await openTab(page, 'Chart');
+  await openTab(page, 'กราฟ');
   await page.waitForTimeout(3_000);
   const toggle = await page.locator('[data-testid="toggle-options"]').count();
   check(`${tag}: equity keeps the chart Options toggle`, toggle > 0, `count=${toggle}`);
 
-  await openTab(page, 'Financials');
+  await openTab(page, 'งบการเงิน');
   /*
    * The analyst panel by its own identity, not by its words.
    *
@@ -498,7 +498,7 @@ async function auditOptionsEntitlement(page, viewport, tier) {
   await page.goto(`${BASE_URL}/stock/AAPL`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
   await page.waitForSelector('[data-testid="stock-last-price"]', { timeout: 45_000 }).catch(() => undefined);
   await dismissOverlays(page);
-  await openTab(page, 'Analysis');
+  await openTab(page, 'บทวิเคราะห์');
   await page.waitForTimeout(3_500);
 
   const signalLocked = await page.locator('[data-testid="options-signal-locked"]').count();

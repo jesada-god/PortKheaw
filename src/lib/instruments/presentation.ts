@@ -123,10 +123,10 @@ export function resolveInstrumentPresentationMetadata(
  * logo. Told apart here, because the two mean opposite things: one is "this
  * company has no logo" and the other is "nobody could tell us right now".
  * `SECONDARY_LOGO_MISSING` is the former; every other `SECONDARY_*` the latter,
- * and so is a profile from the last-resort source, which never carries a logo.
+ * and so is a stored profile whose logo source was never reached.
  */
 function logoSourceUnavailable(reasonCode: string | null | undefined): boolean {
-  return /SECONDARY_(?!LOGO_MISSING)|LOGO_SOURCE_NOT_ASKED|LAST_RESORT_USED/.test(reasonCode ?? '');
+  return /SECONDARY_(?!LOGO_MISSING)|LOGO_SOURCE_NOT_ASKED/.test(reasonCode ?? '');
 }
 
 async function resolveFromProvider(

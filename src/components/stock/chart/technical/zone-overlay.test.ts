@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
+import { money, scalePlan, scaleRow } from './price-scale';
 import { WEAK_ZONE_OPACITY, ZONE_OPACITY, buildPlanOverlay, buildZoneOverlay, zoneChartLabel } from './zone-overlay';
 
 function zone(overrides: Partial<SRZone>): SRZone {
@@ -13,6 +14,37 @@ function zone(overrides: Partial<SRZone>): SRZone {
 }
 
 const colors = { negative: '#f87171', positive: '#34d399' };
+
+describe('prices written in baht', () => {
+  it('converts what a zone label says, never where the zone is drawn', () => {
+    const { bands, labels } = buildZoneOverlay({ zones: [zone({})], highlightedId: null, precision: 2, scale: 32, colors, showWeakness: true });
+    expect(labels[0]!.label).toContain('4,635.20–4,818.88');
+    expect(labels[0]!.price).toBe(147.72);
+    expect(bands[0]).toMatchObject({ low: 144.85, high: 150.59 });
+  });
+
+  it('converts a plan\'s prices and leaves its percentages and reward-to-risk alone', () => {
+    const plan = buildZoneTradePlan([
+      zone({ id: 'd', role: 'demand', origin: 'demand', low: 95, high: 100, mid: 97.5 }),
+      zone({ id: 's', low: 130, high: 135, mid: 132.5 }),
+    ], 105, 2);
+    if (plan.status !== 'ready') throw new Error(plan.reason);
+    const baht = scalePlan(plan, 32);
+    if (baht.status !== 'ready') throw new Error(baht.reason);
+    expect(baht.entry).toBe(plan.entry * 32);
+    expect(baht.stop).toBe(plan.stop * 32);
+    expect(baht.targets[0]).toEqual({ ...plan.targets[0], price: plan.targets[0]!.price * 32 });
+    expect(baht).toMatchObject({ rr: plan.rr, riskPct: plan.riskPct, minRr: plan.minRr });
+    expect(baht.holder.takeProfitPct).toBe(plan.holder.takeProfitPct);
+    expect(scalePlan(plan, 1)).toBe(plan);
+    expect(scaleRow({ low: 1, high: 2, distancePct: 5 }, 10)).toEqual({ low: 10, high: 20, distancePct: 5 });
+  });
+
+  it('writes money with commas, and four decimals under one', () => {
+    expect(money(4635.2, '฿')).toBe('฿4,635.20');
+    expect(money(0.4512, '$')).toBe('$0.4512');
+  });
+});
 
 describe('zone overlay', () => {
   it('strokes only the edge facing price, colours by role, and never shades by score', () => {

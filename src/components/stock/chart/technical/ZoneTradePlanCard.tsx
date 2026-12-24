@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import { resultAt } from '@/src/lib/portfolio/cost-line';
 import { sizeZonePosition, type PositionSize, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { money } from './price-scale';
 
 /**
  * What the backtest behind the zones found: 50 US stocks, five sectors,
@@ -19,10 +20,6 @@ export const ZONE_PLAN_LIMITS =
   'ราคาอาจกระโดดข้าม stop ทำให้ขาดทุนเกินที่คำนวณ และตัวเลขด้านล่างยังไม่รวมค่าธรรมเนียม';
 
 const RISK_CHOICES = [0.5, 1, 2] as const;
-
-function money(value: number, currency: string): string {
-  return `${currency}${value.toFixed(2)}`;
-}
 
 function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
@@ -125,7 +122,7 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart, posi
 
       <div className="mt-3" data-testid="sr-plan-size">
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-          <label htmlFor={capitalId}>ทุน</label>
+          <label htmlFor={capitalId}>ทุน ({currency.trim()})</label>
           <input
             id={capitalId}
             type="number"
