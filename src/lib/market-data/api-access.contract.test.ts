@@ -34,6 +34,7 @@ const GOVERNED_PREFIXES = ['market', 'analytics', 'news'];
 const PUBLIC_ROUTES: Readonly<Record<string, string>> = {
   'market/profile/[symbol]': '/stock/{symbol} — the company profile card',
   'market/quote/[symbol]': '/stock/{symbol} header price, and /search result rows',
+  'market/quotes': '/stock/{symbol} and /search — the recently viewed bubbles',
   'market/search': '/search — the symbol lookup',
   'market/candles': '/stock/{symbol} — the price chart',
   'market/history/[symbol]': '/stock/{symbol} — the historical series',

@@ -4,6 +4,7 @@ import { IBM_Plex_Sans_Thai } from 'next/font/google';
 import './globals.css';
 import { NavigationRuntime } from '@/src/components/layout/NavigationRuntime';
 import MainLayout from '@/src/components/layout/MainLayout';
+import { StockBubblesRuntime } from '@/src/components/stock-bubbles/StockBubblesRuntime';
 import { Toaster } from '@/src/components/ui/Toast';
 import { appConfig } from '@/src/config/app';
 import { ThemeProvider } from '@/src/themes/ThemeProvider';
@@ -163,6 +164,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
               {children}
             </MainLayout>
             <NavigationRuntime />
+            <StockBubblesRuntime authenticated={entitlement.authenticated} />
             <Toaster />
           </EntitlementProvider>
         </ThemeProvider>

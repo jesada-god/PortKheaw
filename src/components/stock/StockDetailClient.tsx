@@ -71,7 +71,8 @@ import {
 } from './price-header';
 import { requestCompanyProfile } from './profile-retry';
 import { StockPriceHeader, type TransientPriceSink } from './StockPriceHeader';
-import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
+import { InstrumentLogo, normalizeInstrumentLogoUrl } from '@/src/components/instruments/InstrumentLogo';
+import { useViewedStock } from '@/src/components/stock-bubbles/useViewedStock';
 import { PlanThisStockCta } from '@/src/components/stock/PlanThisStockCta';
 import {
   isCommodityAssetType,
@@ -513,6 +514,13 @@ export function StockDetailClient({
    * the number on screen gets the same answer in every session.
    */
   const headlinePrice = marketSnapshot.mainPrice;
+  useViewedStock({
+    symbol,
+    name: identity.name,
+    logo: normalizeInstrumentLogoUrl(instrumentLogoUrl ?? profileResource.data?.logoUrl),
+    price: priceHeaderModel.main.price,
+    prevClose: priceHeaderModel.main.comparisonBase,
+  });
   const miniLine = endAtPrice(miniChart, headlinePrice, marketSnapshot.tradingDate);
   // One conversion for every price on the page, so no two can disagree.
   const fxRate = fxQuote ? Number(fxQuote.rate) : null;
