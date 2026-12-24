@@ -1,0 +1,57 @@
+/* Two greys the palette has no token for; everything else is a theme token. */
+.root {
+  --fin-bar: #343c3d;
+  --fin-sheet: #161a1a;
+}
+
+/* These three pages are as light as the sheet, which would vanish on them. */
+:global(html[data-theme="cosmic"]) .root,
+:global(html[data-theme="dokturek"]) .root,
+:global(html[data-theme="orchid"]) .root {
+  --fin-sheet: var(--surface);
+}
+
+:global(html[data-appearance="light"]) .root {
+  --fin-bar: color-mix(in srgb, var(--text-muted) 45%, var(--bg));
+  --fin-sheet: var(--surface);
+}
+
+.readout {
+  container-type: inline-size;
+}
+
+/* 66px, or less when the digits and their unit would not fit on one line. */
+.number {
+  font-size: min(66px, calc((100cqw - 7.25rem) / var(--number-em)));
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.bar {
+  transition: top 0.3s ease, height 0.3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar { transition: none; }
+}
+
+/*
+ * On a phone the sheet runs to both edges and on to the end of the page: it
+ * takes back the page's bottom padding and the dock's, then pads by the same
+ * amount so its last line still clears the dock.
+ */
+.sheet {
+  margin: 1.75rem calc(var(--page-gutter) * -1) calc((1rem + var(--dock-clearance)) * -1);
+  padding: 14px 20px calc(2rem + var(--dock-clearance));
+  border-radius: 30px 30px 0 0;
+  background: var(--fin-sheet);
+}
+
+@media (min-width: 640px) {
+  .sheet {
+    margin: 1.75rem 0 0;
+    padding: 14px 28px 32px;
+    border-radius: 30px;
+  }
+}

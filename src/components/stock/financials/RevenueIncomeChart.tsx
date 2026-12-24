@@ -72,7 +72,7 @@ export function RevenueIncomeChart({ periods, currency }: { periods: StatementPe
         </p>
       </figcaption>
       <div className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
-        <div aria-hidden="true" className="relative w-[4.75rem] text-right text-[11px] tabular-nums text-[var(--text-muted)]" style={{ height: HEIGHT }}>
+        <div aria-hidden="true" className="relative w-[4.75rem] text-right text-[13px] tabular-nums text-[var(--text-muted)]" style={{ height: HEIGHT }}>
           {ticks.map((tick) => (
             <span key={tick} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: y(tick) }}>
               {tick === 0 ? '0' : formatAmount(tick, null, step / 1e9 % 1 === 0 || step < 1e9 ? 0 : 1)}
@@ -106,7 +106,7 @@ export function RevenueIncomeChart({ periods, currency }: { periods: StatementPe
                     {bar(period.values.revenue, 'var(--financials-revenue)')}
                     {bar(period.values.netIncome, 'var(--accent)')}
                   </span>
-                  <span className={`mt-1.5 block text-[11px] leading-4 tabular-nums ${active ? 'font-semibold text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
+                  <span className={`mt-1.5 block text-[13px] leading-4 tabular-nums ${active ? 'font-semibold text-[var(--text)]' : 'text-[var(--text-muted)]'}`}>
                     {period.fiscalQuarter !== null && <span className="block">Q{period.fiscalQuarter}</span>}
                     FY{String(period.fiscalYear).slice(-2)}
                   </span>

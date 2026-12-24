@@ -37,16 +37,16 @@ export function StatementTable({ statement, periods, currency, defaultOpen = fal
       <div id={panelId} hidden={!open} className="pb-4">
         {rows.length === 0 ? <p className="text-sm text-[var(--text-muted)]">ไม่มีข้อมูล</p> : (
           <>
-            <p className="mb-2 text-xs text-[var(--text-muted)]">
+            <p className="mb-2 text-[13px] text-[var(--text-muted)]">
               หน่วย: ล้าน {currency}{statement.id === 'income' ? ` ยกเว้น EPS เป็น ${currency} ต่อหุ้น และจำนวนหุ้นเป็นล้านหุ้น` : ''}
             </p>
             <div className="overflow-x-auto overscroll-x-contain" tabIndex={0} role="region" aria-label={`ตาราง${statement.title}`}>
               <table className="w-max min-w-full border-collapse text-sm">
                 <thead>
                   <tr>
-                    <th scope="col" className="sticky left-0 z-10 w-36 min-w-36 bg-[var(--bg)] py-2 pr-3 text-left text-xs font-medium text-[var(--text-muted)] sm:w-56 sm:min-w-56">รายการ</th>
+                    <th scope="col" className="sticky left-0 z-10 w-36 min-w-36 bg-[var(--bg)] py-2 pr-3 text-left text-[13px] font-medium text-[var(--text-muted)] sm:w-56 sm:min-w-56">รายการ</th>
                     {columns.map((period) => (
-                      <th key={period.periodEnd} scope="col" className="whitespace-nowrap px-3 py-2 text-right text-xs font-semibold text-[var(--text-secondary)]">
+                      <th key={period.periodEnd} scope="col" className="whitespace-nowrap px-3 py-2 text-right text-[13px] font-semibold text-[var(--text-secondary)]">
                         {shortPeriodName(period)}
                         <span className="block font-normal text-[var(--text-muted)]">{formatThaiDateOnly(period.periodEnd)}</span>
                       </th>
@@ -62,7 +62,7 @@ export function StatementTable({ statement, periods, currency, defaultOpen = fal
                       {columns.map((period) => {
                         const value = period.values[row.id];
                         return (
-                          <td key={period.periodEnd} className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${value === undefined ? 'text-xs text-[var(--text-muted)]' : 'text-[var(--text)]'} ${row.strong ? 'font-semibold' : ''}`}>
+                          <td key={period.periodEnd} className={`whitespace-nowrap px-3 py-2.5 text-right tabular-nums ${value === undefined ? 'text-[13px] text-[var(--text-muted)]' : 'text-[var(--text)]'} ${row.strong ? 'font-semibold' : ''}`}>
                             {formatStatementValue(row, value)}
                             {period.derived.includes(row.id) && <span className="text-[var(--text-muted)]" aria-label="คำนวณจากยอดสะสม">*</span>}
                           </td>
@@ -74,7 +74,7 @@ export function StatementTable({ statement, periods, currency, defaultOpen = fal
               </table>
             </div>
             {hasDerived && (
-              <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+              <p className="mt-2 text-[13px] leading-5 text-[var(--text-muted)]">
                 * บริษัทรายงานเป็นยอดสะสม จึงลบงวดก่อนหน้าออก เช่น ไตรมาส 4 = ทั้งปี ลบ 9 เดือนแรก · EPS ไม่ใช้วิธีนี้
               </p>
             )}

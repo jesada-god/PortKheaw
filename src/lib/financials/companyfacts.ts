@@ -499,11 +499,13 @@ function borrowings(
   if (combined !== undefined) return combined;
   const currentParts = [at(series.currentLongTerm), at(series.shortTerm)].filter((part): part is number => part !== undefined);
   const current = at(series.currentTotal) ?? (currentParts.length ? currentParts.reduce((sum, part) => sum + part, 0) : undefined);
+  // A zero beside an unreported part does not show that the company owes nothing.
+  const total = (part: number, other: number | undefined) => part === 0 && other === undefined ? null : part + (other ?? 0);
   const noncurrent = at(series.noncurrent);
-  if (noncurrent !== undefined) return noncurrent + (current ?? 0);
+  if (noncurrent !== undefined) return total(noncurrent, current);
   const longTerm = at(series.longTermTotal);
-  if (longTerm !== undefined) return longTerm + (at(series.shortTerm) ?? 0);
-  return current ?? null;
+  if (longTerm !== undefined) return total(longTerm, at(series.shortTerm));
+  return current === undefined ? null : total(current, undefined);
 }
 
 /** The latest four quarters in a row, or `null` when one is missing. */
