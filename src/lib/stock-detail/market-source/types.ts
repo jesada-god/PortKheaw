@@ -110,6 +110,11 @@ export interface MarketUpdate {
   candle: LiveCandle | null;
   label: MarketDataLabel;
   error: MarketDataApiError | null;
+  /**
+   * True when the server could not refresh this REST price and answered with the
+   * last one it had. Absent when it is not known to be the case.
+   */
+  servedFromCache?: boolean;
   /** Timing of the accepted last trade through the pipeline. Exchange time stays provider-owned. */
   observation?: {
     exchangeTimestampMs: number;
@@ -191,6 +196,8 @@ export interface SnapshotValue {
   provider: string | null;
   status: TransportFreshness;
   asOf: string | null;
+  /** The server could not refresh this price and served its last known one. */
+  servedFromCache?: boolean;
 }
 
 export interface AggregateValue {

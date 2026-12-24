@@ -6,6 +6,7 @@ import { createClient } from '@/src/lib/supabase/server';
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
 import { StockDetailClient } from '@/src/components/stock/StockDetailClient';
 import { loadEntitledMarketSignal } from '@/src/lib/analytics/market-signal/entitled-service';
+import { isEarningsDateConfirmed, loadEarningsDateNotice } from '@/src/lib/analytics/earnings/confirmation';
 import { loadEarningsSchedule } from '@/src/lib/analytics/earnings/service';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
@@ -75,6 +76,7 @@ export default async function StockDetailPage({
     instrumentMetadataResult,
     earningsResult,
     marketItemResult,
+    earningsNoticeResult,
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
@@ -89,6 +91,8 @@ export default async function StockDetailPage({
      */
     loadEarningsSchedule(symbol),
     market ? loadBoardItem(market) : null,
+    // Only decides whether the date above is labelled "(คาดการณ์)".
+    market ? null : loadEarningsDateNotice(symbol),
   ]);
 
   if (marketResult.status === 'rejected') {
@@ -136,6 +140,12 @@ export default async function StockDetailPage({
       analystConsensusEnabled={analystConsensusEnabled()}
       marketSignal={signalResult.status === 'fulfilled' ? hideDataSources(signalResult.value) : null}
       marketItem={marketItemResult.status === 'fulfilled' ? hideDataSources(marketItemResult.value) : null}
+      earningsConfirmed={earningsResult.status === 'fulfilled'
+        && earningsResult.value.status === 'available'
+        && isEarningsDateConfirmed(
+          earningsResult.value.reportDate,
+          earningsNoticeResult.status === 'fulfilled' ? earningsNoticeResult.value : null,
+        )}
       earnings={earningsResult.status === 'fulfilled' ? hideDataSources(earningsResult.value) : null}
     />
   );

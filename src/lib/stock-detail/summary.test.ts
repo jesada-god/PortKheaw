@@ -99,6 +99,70 @@ describe('the level rows', () => {
   });
 });
 
+describe('distance from the headline price', () => {
+  it.each([
+    [140.81, 135.56, 141.82, '3.7%', '0.7%'],
+    [13.08, 12.5, 14, '4.4%', '7.0%'],
+    [0.8, 0.76, 0.9, '5.0%', '12.5%'],
+  ])('measures from %p', (price, support, resistance, below, above) => {
+    const { levels } = buildStockSummary({ ...base, price, marketSignal: signal(support, resistance) });
+    expect(levels[0]!.text).toContain(`ห่างจากราคาปัจจุบัน ${below}`);
+    expect(levels[1]!.text).toContain(`ห่างจากราคาปัจจุบัน ${above}`);
+  });
+});
+
+describe('the report date', () => {
+  const text = (input: Partial<Parameters<typeof buildStockSummary>[0]>) => (
+    buildStockSummary({ ...base, marketSignal: null, earnings, ...input }).levels[0]?.text
+  );
+
+  it('reads as an estimate unless it was confirmed', () => {
+    expect(text({})).toContain('(คาดการณ์)');
+    expect(text({ earningsConfirmed: false })).toContain('(คาดการณ์)');
+    expect(text({ earningsConfirmed: true })).not.toContain('คาดการณ์');
+  });
+
+  it('counts days from the date in New York, not in Bangkok or UTC', () => {
+    // 27 Aug, 10:00 in Bangkok and 03:00 UTC — still 26 Aug in New York.
+    expect(text({ now: '2026-08-27T03:00:00.000Z' })).toContain('อีก 2 วัน');
+    // One minute either side of midnight in New York (UTC-4 in August).
+    expect(text({ now: '2026-08-27T03:59:00.000Z' })).toContain('อีก 2 วัน');
+    expect(text({ now: '2026-08-27T04:01:00.000Z' })).toContain('อีก 1 วัน');
+    expect(text({ now: '2026-08-28T15:00:00.000Z' })).toContain('ประกาศผลประกอบการวันนี้');
+    // Already reported: a page left open drops the row instead of counting down.
+    expect(text({ now: '2026-08-29T15:00:00.000Z' })).toBeUndefined();
+  });
+
+  it('is not thrown off by the winter clock change', () => {
+    // 04:30 UTC on 1 Dec is 23:30 on 30 Nov in New York (UTC-5).
+    const winter = { ...earnings, reportDate: '2026-12-02' } as EarningsSchedule;
+    expect(text({ earnings: winter, now: '2026-12-01T04:30:00.000Z' })).toContain('อีก 2 วัน');
+    expect(text({ earnings: winter, now: '2026-10-31T16:00:00.000Z' })).toContain('อีก 32 วัน');
+  });
+});
+
+describe('what a reading was measured on', () => {
+  const basis = (metrics: Partial<Extract<MarketSignalResult, { status: 'available' }>['metrics']>) => {
+    const value = signal(null, null);
+    Object.assign(value.metrics, metrics);
+    return buildStockSummary({ ...base, marketSignal: value }).statuses.map((row) => row.basis);
+  };
+
+  it('names the periods the engine used', () => {
+    expect(basis({ ema20: 1, ema50: 1, ema200: 1, rsi14: 50, macdSignal: 0, atr14: 1 }))
+      .toEqual(['EMA 20/50/200 วัน', 'RSI 14 วัน + MACD 12/26/9 วัน']);
+  });
+
+  it('leaves out an average a young listing does not have', () => {
+    expect(basis({ ema20: 1, ema50: 1, ema200: null, rsi14: 50, macdSignal: null, atr14: 1 }))
+      .toEqual(['EMA 20/50 วัน', 'RSI 14 วัน']);
+  });
+
+  it('claims nothing when the inputs were not published', () => {
+    expect(basis({})).toEqual([null, null]);
+  });
+});
+
 describe('the status rows', () => {
   /*
    * The engine clamps each component to −1…+1 and the cut points sit at ±0.4,

@@ -12,8 +12,8 @@ describe('StockPriceHeader integration contract', () => {
     expect(header).toContain('onClick={() => setDetailsOpen(true)}');
   });
 
-  it('uses accessible, labelled status emoji and a shared modal', () => {
-    expect(header).toContain('<StatusEmoji');
+  it('uses one labelled status badge and a shared modal', () => {
+    expect(header.match(/data-testid="price-status-badge"/g)).toHaveLength(1);
     expect(header).toContain('aria-hidden="true"');
     expect(header).toContain('<Modal');
     expect(header).toContain('aria-haspopup="dialog"');

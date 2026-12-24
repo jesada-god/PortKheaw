@@ -210,12 +210,20 @@ describe('Stock Detail unavailable UX', () => {
       <CompanyProfileCard {...baseProps} language="en" />,
     );
 
-    for (const label of ['ข้อมูลบริษัท', 'ประเทศ', 'จำนวนพนักงาน', 'สกุลเงิน', 'สิ้นสุดปีบัญชี', 'ไม่พร้อมใช้งาน']) {
+    for (const label of ['ข้อมูลบริษัท', 'ประเทศ', 'จำนวนพนักงาน', 'สกุลเงิน', 'ไม่พร้อมใช้งาน']) {
       expect(thai).toContain(label);
     }
-    for (const label of ['Company Profile', 'Country', 'Employees', 'Currency', 'Fiscal year end', 'Unavailable']) {
+    for (const label of ['Company Profile', 'Country', 'Employees', 'Currency', 'Unavailable']) {
       expect(english).toContain(label);
     }
+    // No source gave a fiscal year end, so the field is absent rather than empty.
+    expect(thai).not.toContain('สิ้นสุดปีบัญชี');
+    expect(english).not.toContain('Fiscal year end');
+    const withYearEnd = renderToStaticMarkup(
+      <CompanyProfileCard {...baseProps} profile={{ ...baseProps.profile, fiscalYearEnd: 'January' }} language="th" />,
+    );
+    expect(withYearEnd).toContain('สิ้นสุดปีบัญชี');
+    expect(withYearEnd).toContain('มกราคม');
     for (const thaiLabel of ['ข้อมูลบริษัท', 'ประเทศ', 'จำนวนพนักงาน', 'สกุลเงิน', 'สิ้นสุดปีบัญชี']) {
       expect(english).not.toContain(thaiLabel);
     }

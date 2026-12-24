@@ -12,7 +12,9 @@ import type {
   MainPriceRole,
 } from '@/src/lib/market-data/market-snapshot';
 import { classifyUsEquitySession, exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
+import { LIVE_FEED_ID } from '@/src/lib/market-data/realtime/events';
 import type { DataFreshness } from '@/src/lib/market-data/types';
+import { BANGKOK_TIME_ZONE, formatBangkokTimeOnly, isDateOnlyValue } from '@/src/lib/presentation/datetime';
 import type { ConnectionStatus } from '@/src/lib/stock-detail/market-source';
 import type { StockDetailQuoteResource } from '@/src/lib/stock-detail/types';
 
@@ -436,56 +438,119 @@ export function priceDirectionPresentation(direction: PriceDirection) {
 }
 
 /**
- * Presentation-only view of the live-connection lifecycle.
+ * The live-stream lifecycle, worded for the ⓘ detail only.
  *
- * - `none`         — nothing to show. `connected` relies on the existing
- *   Real-time badge; `connecting` and a REST-only (`null`) deployment stay
- *   neutral, showing only the untouched freshness status.
- * - `awaiting`     — a calm "เชื่อมต่อแล้ว · รอข้อมูลสด" pill for a genuinely open
- *   socket that has not yet received its first tick (a quiet/low-volume market).
- *   It is NOT an error tone: the socket is healthy and the fallback price keeps
- *   showing until the first live tick flips the header to Real-time.
- * - `reconnecting` — a concise pill ("กำลังเชื่อมต่อใหม่…") with a spinner while
- *   the socket is being restored; the last accepted price keeps showing.
- * - `error`        — "การเชื่อมต่อขัดข้อง" for a degraded/offline connection,
- *   shown alongside (never instead of) the existing freshness badge.
+ * It is NOT the price status. The stream being down says nothing about whether a
+ * price can be fetched: with the Gateway unreachable the page keeps pricing over
+ * REST, and calling that "ออฟไลน์" beside a correct price is the defect this split
+ * exists to prevent. The one status a reader sees beside the price is
+ * {@link resolvePriceStatusBadge}.
  *
- * This maps status → label only. It never derives price, timestamp, session or
- * freshness, so the connection indicator can never alter the displayed value.
- * Critically, a REST quote failure (e.g. an unentitled provider 403) never
- * produces `error` here — only a genuinely down socket (`degraded`/`disconnected`)
- * does, so a working WebSocket is never mislabelled as a broken connection.
+ * `null` — nothing worth saying: a closed market has no ticks to wait for, and a
+ * REST-only deployment has no stream.
  */
-export type ConnectionStatusView =
-  | { kind: 'none' }
-  | { kind: 'awaiting'; label: string }
-  | { kind: 'connecting'; label: string }
-  | { kind: 'reconnecting'; label: string }
-  | { kind: 'error'; label: string };
-
-export function connectionStatusPresentation(
+export function connectionStatusLabel(
   status: ConnectionStatus | null | undefined,
   session?: MarketSessionPhase | null,
-): ConnectionStatusView {
-  // A closed market has no live ticks to wait for, so a quiet/closed socket is
-  // expected — never label it "ออฟไลน์" or show a connecting pill.
-  if (session === 'CLOSED') return { kind: 'none' };
+): string | null {
+  if (session === 'CLOSED') return null;
   switch (status) {
-    case 'awaiting-data':
-      return { kind: 'awaiting', label: 'เชื่อมต่อแล้ว · รอข้อมูลสด' };
-    case 'reconnecting':
-      return { kind: 'reconnecting', label: 'กำลังเชื่อมต่อใหม่' };
-    case 'degraded':
-    case 'disconnected':
-      return { kind: 'error', label: 'ออฟไลน์' };
-    case 'connecting':
-      return { kind: 'connecting', label: 'กำลังเชื่อมต่อ' };
-    case 'connected':
-    case null:
-    case undefined:
-    default:
-      return { kind: 'none' };
+    case 'connected': return 'เชื่อมต่ออยู่';
+    case 'awaiting-data': return 'เชื่อมต่อแล้ว · รอข้อมูลสด';
+    case 'connecting': return 'กำลังเชื่อมต่อ';
+    case 'reconnecting': return 'กำลังเชื่อมต่อใหม่';
+    case 'degraded': return 'สัญญาณสดใช้ไม่ได้ · ใช้ราคาที่ดึงเป็นรอบแทน';
+    case 'disconnected': return 'หยุดรับสัญญาณสด';
+    default: return null;
   }
+}
+
+/**
+ * How old a streamed print may be and still be called "ราคาสด".
+ *
+ * The stream already refuses to label a tick live once it is 30 seconds old at
+ * arrival; this bounds the other half — a page that simply stops receiving —
+ * with room for the 30-second clock the header is evaluated on.
+ */
+export const LIVE_PRICE_MAX_AGE_MS = 120_000;
+
+/**
+ * The same bound for a thinly traded stock whose stream is still connected.
+ *
+ * With nobody trading, the last streamed deal IS the current price, so two quiet
+ * minutes are not lateness. The connection has to be proven, though: the socket
+ * is dropped after 30 silent seconds without a heartbeat answer. Past ten
+ * minutes the reader is better served by the time of the deal than by the word.
+ */
+export const QUIET_STREAM_MAX_AGE_MS = 10 * 60_000;
+
+export type PriceStatusBadge =
+  | { kind: 'live'; label: string }
+  | { kind: 'delayed'; label: string }
+  | { kind: 'offline'; label: string }
+  /** The session label already reads "ปิดตลาด"; the badge adds nothing to it. */
+  | { kind: 'closed'; label: string };
+
+/** `HH:mm` in Thai time, with the day in front once it is not today's. */
+function badgeTime(asOf: string | null, tradingDate: string | null, nowMs: number): string | null {
+  const instant = asOf && !isDateOnlyValue(asOf) ? Date.parse(asOf) : Number.NaN;
+  if (!Number.isFinite(instant)) return formatSessionDateLabel(asOf ?? tradingDate);
+  const time = formatBangkokTimeOnly(new Date(instant));
+  const day = exchangeSessionDate(new Date(instant).toISOString(), BANGKOK_TIME_ZONE);
+  const today = Number.isFinite(nowMs)
+    ? exchangeSessionDate(new Date(nowMs).toISOString(), BANGKOK_TIME_ZONE)
+    : null;
+  return day === today ? time : `${formatSessionDateLabel(day)} ${time}`;
+}
+
+/**
+ * The ONE status shown beside the price. First match wins:
+ *
+ *  1. **offline** — the browser has no network, or prices cannot be fetched and
+ *     only the last known one is left. True in every session.
+ *  2. **closed** — the last close is final, so it is neither live nor late.
+ *  3. **live** — a genuine streamed print, young enough to deserve the word: two
+ *     minutes on its own, ten while the stream that delivered it is still
+ *     connected. A stream that says "live" about an older print does not get it.
+ *  4. **delayed** — everything else, dated by the newest print on screen.
+ *
+ * `null` when there is no price and no failure (still loading): the empty-price
+ * notice already covers that.
+ */
+export function resolvePriceStatusBadge(input: {
+  model: StockPriceHeaderModel;
+  /** True only for a genuine live entitled stream. */
+  realtime: boolean;
+  /** The live stream is connected right now and answering heartbeats. */
+  streamConnected?: boolean;
+  /** The last attempt to fetch a price failed, or was answered from a dead cache. */
+  fetchFailed: boolean;
+  /** The browser's own network state. */
+  online: boolean;
+  evaluatedAt: string;
+}): PriceStatusBadge | null {
+  const { main, secondary, session } = input.model;
+  const nowMs = Date.parse(input.evaluatedAt);
+  const newest = secondary ?? main;
+  const time = newest.price === null ? null : badgeTime(newest.asOf, newest.tradingDate, nowMs);
+
+  if (!input.online || input.fetchFailed) {
+    return { kind: 'offline', label: time ? `ออฟไลน์ · ข้อมูลล่าสุด ${time}` : 'ออฟไลน์' };
+  }
+  if (newest.price === null) return null;
+  if (session === 'CLOSED') return { kind: 'closed', label: 'ปิดตลาด' };
+
+  const ageMs = newest.asOf ? nowMs - Date.parse(newest.asOf) : Number.NaN;
+  // A completed close is never live, however healthy the stream is.
+  const tradeable = secondary !== null || main.role === 'regular';
+  const streamed = input.realtime
+    && tradeable
+    && (secondary === null || secondary.freshness.status === 'realtime');
+  // The stream stops calling a tick live after 30 seconds, so a quiet stock is
+  // recognised by who delivered the price, not by that flag.
+  const quiet = input.streamConnected === true && tradeable && newest.provider === LIVE_FEED_ID;
+  if ((streamed && ageMs <= LIVE_PRICE_MAX_AGE_MS) || (quiet && ageMs <= QUIET_STREAM_MAX_AGE_MS)) return { kind: 'live', label: 'ราคาสด' };
+  return { kind: 'delayed', label: time ? `ราคาล่าช้า · ${time}` : 'ราคาล่าช้า' };
 }
 
 function normalizedCurrency(value: string | null | undefined): string | null {

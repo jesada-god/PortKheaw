@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
 
 /**
- * Behavioural guard for the WebSocket connection indicator in
- * {@link StockPriceHeader}. The indicator is status-only: it must never alter,
- * clear or replace the accepted price/timestamp/session/freshness. It reflects
- * the typed {@link ConnectionStatus} handed down from the market coordinator.
+ * The one status badge beside the price.
  *
- * Covered here:
- *  - `reconnecting` shows the "กำลังเชื่อมต่อใหม่" pill AND keeps the last price.
- *  - a `connected`/`null` transition hides the pill (recovery clears it).
- *  - `degraded`/`disconnected` show "ออฟไลน์" alongside the existing
- *    freshness badge.
- * The pure status→view mapping is unit-tested in `price-header.test.ts`.
+ * "ออฟไลน์" means prices cannot be fetched. The live stream being down is a
+ * different fact: with the Gateway unreachable and REST still answering, the
+ * price is current to the minute and the badge must say how late it is instead.
  */
 
 import React, { act } from 'react';
@@ -53,7 +47,21 @@ const FRESHNESS: DataFreshness = {
   maxAgeSeconds: 900,
 };
 
-function baseProps(connectionState: ConnectionStatus | null) {
+type Session = Parameters<typeof sessionResult>[0];
+
+interface Scenario {
+  session?: Session;
+  /** Server-anchored clock. 14:31Z is 10:31 in New York and 21:31 in Bangkok. */
+  now?: string;
+  quote?: Quote | null;
+  extendedAt?: string;
+  extendedStatus?: DataFreshness['status'];
+  provider?: string;
+  props?: Partial<React.ComponentProps<typeof StockPriceHeader>>;
+}
+
+function propsFor({ session = 'REGULAR', now = EVALUATED_AT, quote = QUOTE, extendedAt, extendedStatus = 'delayed', provider = 'alpaca', props }: Scenario) {
+  const asOf = quote?.quoteTimestamp ?? null;
   return {
     symbol: 'AAPL',
     exchange: 'NASDAQ',
@@ -61,10 +69,19 @@ function baseProps(connectionState: ConnectionStatus | null) {
     model: buildStockPriceHeaderModel({
       snapshot: snapshotOf({
         symbol: 'AAPL',
-        session: sessionResult('REGULAR', { evaluatedAt: EVALUATED_AT, exchangeDate: '2026-07-23' }),
-        quote: quoteResource(QUOTE, FRESHNESS, 'alpaca'),
+        session: sessionResult(session, { evaluatedAt: now, exchangeDate: '2026-07-23' }),
+        quote: quoteResource(quote, { ...FRESHNESS, asOf }, provider),
+        now,
+        extended: extendedAt ? {
+          session: session === 'PREMARKET' ? 'premarket' : 'after-hours',
+          price: 188.1,
+          asOf: extendedAt,
+          tradingDate: '2026-07-23',
+          freshness: { status: extendedStatus, asOf: extendedAt, maxAgeSeconds: 60 },
+          provider,
+        } : null,
       }),
-      evaluatedAt: EVALUATED_AT,
+      evaluatedAt: now,
     }),
     providerConfigured: true,
     quoteError: null,
@@ -72,8 +89,8 @@ function baseProps(connectionState: ConnectionStatus | null) {
     quoteRetryAt: 0,
     onRetryQuote: () => {},
     fxQuote: null,
-    evaluatedAt: '2026-07-23T14:31:00.000Z',
-    connectionState,
+    evaluatedAt: now,
+    ...props,
   };
 }
 
@@ -91,61 +108,136 @@ afterEach(() => {
   container.remove();
 });
 
-function render(connectionState: ConnectionStatus | null) {
-  act(() => { root.render(React.createElement(StockPriceHeader, baseProps(connectionState))); });
+function render(scenario: Scenario = {}) {
+  act(() => { root.render(React.createElement(StockPriceHeader, propsFor(scenario))); });
 }
 
-describe('StockPriceHeader connection indicator', () => {
-  it('shows the Thai connecting status without clearing the accepted price', () => {
-    render('connecting');
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('กำลังเชื่อมต่อ');
+const badges = () => [...container.querySelectorAll('[data-testid="price-status-badge"]')];
+const badge = () => {
+  expect(badges().length).toBeLessThanOrEqual(1);
+  return badges()[0]?.textContent ?? null;
+};
+const LIVE = { realtime: true, feed: 'iex', connectionState: 'connected' as ConnectionStatus };
+const CLOSE_QUOTE: Quote = { ...QUOTE, quoteTimestamp: '2026-07-23T20:00:00.000Z' };
+
+describe('the price status badge while the live stream is down', () => {
+  it.each(['degraded', 'disconnected', 'reconnecting', 'connecting', 'awaiting-data', null] as const)(
+    'says how late the price is, not "ออฟไลน์", when the stream is %s but prices still arrive',
+    (connectionState) => {
+      render({ props: { connectionState } });
+      expect(badge()).toBe('ราคาล่าช้า · 21:30');
+      expect(container.textContent).not.toContain('ออฟไลน์');
+      expect(container.textContent).toContain('187.42');
+    },
+  );
+});
+
+describe('the price status badge when prices cannot be fetched', () => {
+  it('reads offline with the time of the last price, and keeps that price', () => {
+    render({ props: { fetchFailed: true, connectionState: 'degraded' } });
+    expect(badge()).toBe('ออฟไลน์ · ข้อมูลล่าสุด 21:30');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('ออฟไลน์');
     expect(container.textContent).toContain('187.42');
   });
 
-  it('shows the reconnecting pill while keeping the last accepted price visible', () => {
-    render('reconnecting');
-    const status = container.querySelector('[role="status"]');
-    expect(status?.textContent).toContain('กำลังเชื่อมต่อใหม่');
-    // The reconnecting state must NOT wipe the price — the last value still shows.
-    expect(container.textContent).toContain('187.42');
-    // A spinner is present and marked decorative (screen readers read the label).
-    expect(container.querySelector('.animate-spin')).not.toBeNull();
+  it('reads offline when the browser has no network, whatever the stream last said', () => {
+    render({ props: { ...LIVE, online: false } });
+    expect(badge()).toBe('ออฟไลน์ · ข้อมูลล่าสุด 21:30');
   });
 
-  it('hides the pill once the connection recovers (connected / null)', () => {
-    render('reconnecting');
-    expect(container.textContent).toContain('กำลังเชื่อมต่อใหม่');
-    // Recovery — the same price stays, the pill disappears on its own.
-    render('connected');
-    expect(container.textContent).not.toContain('กำลังเชื่อมต่อใหม่');
-    expect(container.textContent).toContain('187.42');
-    render(null);
-    expect(container.textContent).not.toContain('กำลังเชื่อมต่อใหม่');
+  it('still reads offline while the market is closed, and says "ข้อมูลล่าสุด" once', () => {
+    render({ session: 'CLOSED', quote: CLOSE_QUOTE, now: '2026-07-24T02:00:00.000Z', props: { fetchFailed: true } });
+    expect(badge()).toBe('ออฟไลน์ · ข้อมูลล่าสุด 03:00');
+    expect(container.textContent).toContain('ปิดตลาด');
+    expect(container.textContent?.match(/ข้อมูลล่าสุด/g)).toHaveLength(1);
   });
 
-  it('shows a calm "connected · awaiting live data" pill (never a connection error) when the socket is open but no tick has arrived', () => {
-    render('awaiting-data');
-    // The healthy waiting state, NOT the error text — this is the regression the
-    // production incident was about (WS open + REST 403 → falsely "ขัดข้อง").
-    expect(container.textContent).toContain('เชื่อมต่อแล้ว · รอข้อมูลสด');
-    expect(container.textContent).not.toContain('ออฟไลน์');
-    // The fallback price above is untouched.
-    expect(container.textContent).toContain('187.42');
-    // Calm status, no spinner (a spinner would imply an unhealthy reconnect).
-    expect(container.querySelector('.animate-spin')).toBeNull();
+  it('claims no time when there has never been a price', () => {
+    render({ quote: null, props: { fetchFailed: true } });
+    expect(badge()).toBe('ออฟไลน์');
+  });
+});
+
+describe('the price status badge while prices arrive', () => {
+  it('says "ราคาสด" for a young streamed price in an open market', () => {
+    render({ props: LIVE });
+    expect(badge()).toBe('ราคาสด');
   });
 
-  it('shows a connection-problem badge for degraded/disconnected without dropping the price', () => {
-    render('degraded');
-    expect(container.textContent).toContain('ออฟไลน์');
-    expect(container.textContent).toContain('187.42');
-    render('disconnected');
-    expect(container.textContent).toContain('ออฟไลน์');
+  it('never says "ราคาสด" about an abnormally old price, even if the stream does', () => {
+    render({ now: '2026-07-23T14:45:00.000Z', props: LIVE });
+    expect(badge()).toBe('ราคาล่าช้า · 21:30');
   });
 
-  it('renders no connection indicator for a REST-only header (null)', () => {
-    render(null);
-    expect(container.textContent).not.toContain('กำลังเชื่อมต่อใหม่');
-    expect(container.textContent).not.toContain('ออฟไลน์');
+  describe('for a stock that trades rarely', () => {
+    // 14:30 is the last deal; the stream has said nothing since because nobody traded.
+    const QUIET = { realtime: false, feed: 'live-feed', connectionState: 'connected' as ConnectionStatus };
+    const SIX_MINUTES_ON = '2026-07-23T14:36:00.000Z';
+
+    it('stays "ราคาสด" past two minutes while the stream that delivered it is connected', () => {
+      render({ now: SIX_MINUTES_ON, provider: 'live-feed', props: QUIET });
+      expect(badge()).toBe('ราคาสด');
+    });
+
+    it.each(['awaiting-data', 'reconnecting', 'connecting', 'degraded', 'disconnected', null] as const)(
+      'says how late it is once the stream is %s',
+      (connectionState) => {
+        render({ now: SIX_MINUTES_ON, provider: 'live-feed', props: { ...QUIET, connectionState } });
+        expect(badge()).toBe('ราคาล่าช้า · 21:30');
+      },
+    );
+
+    it('does not lend the stream\'s word to a price the stream did not deliver', () => {
+      render({ now: SIX_MINUTES_ON, provider: 'alpaca', props: QUIET });
+      expect(badge()).toBe('ราคาล่าช้า · 21:30');
+    });
+
+    it('gives up after ten minutes, and at once for a halted stock', () => {
+      render({ now: '2026-07-23T14:40:30.000Z', provider: 'live-feed', props: QUIET });
+      expect(badge()).toBe('ราคาล่าช้า · 21:30');
+      render({ now: SIX_MINUTES_ON, provider: 'live-feed', props: { ...QUIET, symbolHalted: true } });
+      expect(badge()).toBe('ราคาล่าช้า · 21:30');
+    });
+
+    it('covers a quiet after-hours print too, but never the completed close', () => {
+      const at = { session: 'AFTER_HOURS' as const, quote: CLOSE_QUOTE, provider: 'live-feed', props: QUIET };
+      render({ ...at, now: '2026-07-23T21:14:00.000Z', extendedAt: '2026-07-23T21:09:00.000Z', extendedStatus: 'realtime' });
+      expect(badge()).toBe('ราคาสด');
+      render({ ...at, now: '2026-07-23T20:03:00.000Z' });
+      expect(badge()).toBe('ราคาล่าช้า · 03:00');
+    });
+  });
+
+  it('dates a price that is not from today', () => {
+    // 15:30 in New York on the 23rd is already the 24th in Bangkok.
+    render({ quote: { ...QUOTE, quoteTimestamp: '2026-07-23T14:30:00.000Z' }, now: '2026-07-23T19:30:00.000Z' });
+    expect(badge()).toBe('ราคาล่าช้า · 23/07 21:30');
+  });
+
+  it.each(['CLOSED', 'HOLIDAY'] as const)('says only "ปิดตลาด", never late or live, when %s', (session) => {
+    render({ session, quote: CLOSE_QUOTE, now: '2026-07-24T02:00:00.000Z', props: LIVE });
+    expect(badge()).toBeNull();
+    expect(container.querySelector('[data-testid="current-session-label"]')?.textContent).toContain('ปิด');
+    expect(container.textContent).not.toContain('ราคาล่าช้า');
+    expect(container.textContent).not.toContain('ราคาสด');
+  });
+
+  it('uses the extended print, the newest price on screen, before and after hours', () => {
+    render({ session: 'AFTER_HOURS', quote: CLOSE_QUOTE, now: '2026-07-23T21:10:00.000Z', extendedAt: '2026-07-23T21:09:00.000Z' });
+    expect(badge()).toBe('ราคาล่าช้า · 04:09');
+    render({
+      session: 'AFTER_HOURS',
+      quote: CLOSE_QUOTE,
+      now: '2026-07-23T21:10:00.000Z',
+      extendedAt: '2026-07-23T21:09:30.000Z',
+      extendedStatus: 'realtime',
+      props: LIVE,
+    });
+    expect(badge()).toBe('ราคาสด');
+  });
+
+  it('never calls a completed close live after hours', () => {
+    render({ session: 'AFTER_HOURS', quote: CLOSE_QUOTE, now: '2026-07-23T20:01:00.000Z', props: LIVE });
+    expect(badge()).toBe('ราคาล่าช้า · 03:00');
   });
 });

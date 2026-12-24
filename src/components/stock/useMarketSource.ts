@@ -119,7 +119,39 @@ export interface UseMarketSourceResult {
    */
   connectionState: ConnectionStatus | null;
   liveSession: string | null;
+  /**
+   * The last attempt to fetch a price genuinely failed, or was answered only from
+   * a server cache that could not be refreshed. Independent of the live stream:
+   * a dead socket with working REST prices is `false`.
+   */
+  priceFetchFailed: boolean;
   refresh: () => void;
+}
+
+/**
+ * What the last REST answer says about whether prices can still be fetched.
+ *
+ *  - `aged`   — a value the server marked stale without saying it was served from
+ *    a dead cache. In an open market that is a failure to get a current price; in
+ *    a closed one it is just the last close getting older.
+ */
+type PriceFetchOutcome = 'ok' | 'failed' | 'aged';
+
+/** `null` for an update that is not evidence either way. */
+function priceFetchOutcome(update: MarketUpdate): PriceFetchOutcome | null {
+  if (update.label.realtime || update.streamStatus === 'open') return 'ok';
+  // Any other stream emission describes the socket, not whether prices arrive.
+  if (update.streamStatus !== undefined) return null;
+  if (update.error) return update.error.code === 'unsupported' ? null : 'failed';
+  if (update.price === null) return null;
+  if (update.label.mode !== 'STALE') return 'ok';
+  return update.servedFromCache ? 'failed' : 'aged';
+}
+
+function initialFetchOutcome(quote: StockDetailQuoteResource): PriceFetchOutcome {
+  if (quote.data === null) return quote.error ? 'failed' : 'ok';
+  if (quote.freshness.status !== 'stale') return 'ok';
+  return quote.freshness.cachedAt ? 'failed' : 'aged';
 }
 
 export interface CanonicalPriceState {
@@ -215,6 +247,8 @@ export function useMarketSource(options: UseMarketSourceOptions): UseMarketSourc
   // it to an unchanged value is a React no-op, so quiet ticks stay quiet.
   const [connectionState, setConnectionState] = useState<ConnectionStatus | null>(null);
 
+  const [fetchState, setFetchState] = useState<{ symbol: string; outcome: PriceFetchOutcome } | null>(null);
+
   const sourceRef = useRef<ManagedMarketSource | null>(null);
   const symUpper = symbol.toUpperCase();
   const transport = useMemo(() => createBrowserMarketTransport(), []);
@@ -279,6 +313,15 @@ export function useMarketSource(options: UseMarketSourceOptions): UseMarketSourc
       // instrument can never surface for the current one.
       const updateSymbol = update.symbol.toUpperCase();
       setLastError(update.error);
+      const outcome = priceFetchOutcome(update);
+      if (outcome) {
+        // Same object when nothing changed, so a quiet tick stays a React no-op.
+        setFetchState((current) => (
+          current?.symbol === updateSymbol && current.outcome === outcome
+            ? current
+            : { symbol: updateSymbol, outcome }
+        ));
+      }
       const candidate = candidateFromUpdate(update, marketKind);
       const policy = realtimeUpdatePolicy(update, hasCommittedLivePriceRef.current);
       if (update.candle && update.label.realtime) options.liveUpdateSinkRef?.current?.(update);
@@ -475,6 +518,10 @@ export function useMarketSource(options: UseMarketSourceOptions): UseMarketSourc
     ? candleState.candle
     : null;
 
+  const fetchOutcome = fetchState?.symbol === symUpper
+    ? fetchState.outcome
+    : initialFetchOutcome(initialQuote);
+
   // Live meta is symbol-scoped; a stale instrument's book never leaks through.
   const meta = liveMeta.symbol === symUpper ? liveMeta : EMPTY_META;
 
@@ -497,6 +544,7 @@ export function useMarketSource(options: UseMarketSourceOptions): UseMarketSourc
     // header can never show a "reconnecting" pill without a real socket.
     connectionState: wsUrl ? connectionState : null,
     liveSession: meta.session,
+    priceFetchFailed: fetchOutcome === 'failed' || (fetchOutcome === 'aged' && session !== 'closed'),
     refresh,
   };
 }

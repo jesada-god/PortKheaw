@@ -411,6 +411,7 @@ export class PollingMarketSource implements MarketSource {
           receivedAt,
         }),
         error: null,
+        ...(snapshot.servedFromCache ? { servedFromCache: true } : {}),
       };
     } else if (aggregate && aggregateBar) {
       // Explicit, clearly-labelled fallback: newest verified aggregate close.

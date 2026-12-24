@@ -187,9 +187,10 @@ export function CompanyProfileCard({
       value: profile?.employees == null ? null : profile.employees.toLocaleString('en-US'),
     }] : []),
     { label: labels.currency, value: profile?.currency ?? null },
-    ...(policy.showFiscalYearEnd ? [{
+    // Hidden, not "unavailable", when no source gives one.
+    ...(policy.showFiscalYearEnd && profile?.fiscalYearEnd ? [{
       label: labels.fiscalYearEnd,
-      value: displayFiscalYearEnd(profile?.fiscalYearEnd ?? null, language),
+      value: displayFiscalYearEnd(profile.fiscalYearEnd, language),
     }] : []),
   ], [labels, language, policy, profile]);
 

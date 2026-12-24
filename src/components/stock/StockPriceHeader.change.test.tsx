@@ -333,22 +333,19 @@ describe('StockPriceHeader daily change display', () => {
     expect(row?.textContent).toContain('+1.00');
     expect(row?.querySelector('[data-session-icon]')).not.toBeNull();
     // A completed close is never "real-time", however healthy the socket is.
-    expect(container.textContent).not.toContain('Real-time');
+    expect(container.textContent).not.toContain('ราคาสด');
   });
 
-  it('labels a genuine live regular price "Real-time" without naming the feed', () => {
-    render(baseProps(BASE_QUOTE, { realtime: true, feed: 'iex' }, { currentSession: 'REGULAR' }));
+  it('labels a genuine live regular price "ราคาสด" without naming the feed', () => {
+    render(baseProps(BASE_QUOTE, { realtime: true, feed: 'iex', evaluatedAt: BASE_QUOTE.quoteTimestamp! }, { currentSession: 'REGULAR' }));
     const line = container.querySelector('[data-testid="session-line"]');
-    expect(line?.textContent).toContain('Real-time');
+    expect(line?.textContent).toContain('ราคาสด');
     // The provider still gates the badge internally; it is simply not printed.
     expect(line?.textContent).not.toContain('IEX');
     expect(container.innerHTML).not.toContain('ข้อมูลสดจาก');
   });
 
-  it.each([
-    ['delayed', 'ราคาล่าช้า'],
-    ['cached', 'ข้อมูลที่บันทึกไว้'],
-  ] as const)('keeps the extended row visible with the %s Thai status', (status, label) => {
+  it.each(['delayed', 'cached'] as const)('keeps the extended row visible for a %s print, with its time and no second status', (status) => {
     render(baseProps(BASE_QUOTE, {}, {
       currentSession: 'AFTER_HOURS',
       extendedQuote: {
@@ -362,8 +359,9 @@ describe('StockPriceHeader daily change display', () => {
     }));
     expect(container.querySelector('[data-testid="extended-hours-row"]')).not.toBeNull();
     const statusLine = container.querySelector('[data-testid="extended-hours-status"]');
-    expect(statusLine?.textContent).toContain(label);
-    expect(statusLine?.textContent).not.toContain('polygon');
+    expect(statusLine?.textContent).toContain('03:05:45');
+    expect(statusLine?.textContent).not.toMatch(/ราคาล่าช้า|ข้อมูลที่บันทึกไว้|polygon/);
+    expect(container.querySelectorAll('[data-testid="price-status-badge"]')).toHaveLength(1);
   });
 
   /**
@@ -401,7 +399,7 @@ describe('StockPriceHeader daily change display', () => {
     }));
     const row = container.querySelector('[data-testid="extended-hours-row"]');
     expect(row?.textContent).toContain('70.75');
-    expect(row?.textContent).toContain('ข้อมูลที่บันทึกไว้');
+    expect(row?.textContent).toContain('03:05:45');
   });
 
   it('keeps the extended row through reconnect and an unrelated React rerender', () => {

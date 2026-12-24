@@ -156,6 +156,8 @@ interface StockDetailClientProps {
   marketItem?: BoardItem | null;
   /** Next scheduled report, from the shared earnings calendar service. */
   earnings?: EarningsSchedule | null;
+  /** True only when a second calendar confirms the same report date. */
+  earningsConfirmed?: boolean;
 }
 
 function MetricCard({
@@ -248,6 +250,7 @@ export function StockDetailClient({
   analystConsensusEnabled,
   marketSignal = null,
   earnings = null,
+  earningsConfirmed = false,
   marketItem = null,
 }: StockDetailClientProps) {
   const router = useRouter();
@@ -368,6 +371,7 @@ export function StockDetailClient({
     halted,
     haltReason,
     connectionState,
+    priceFetchFailed,
     refresh: refreshQuote,
   } = useMarketSource({
     symbol,
@@ -481,30 +485,27 @@ export function StockDetailClient({
     fallbackLabel: quoteResource.fallbackLabel,
   });
   /**
-   * The price the analytics panels mark against (S/R distance, options underlying).
-   *
-   * Read from the canonical snapshot so it can never disagree with the header:
-   * inside REGULAR that is the live regular price, and once the market is closed it
-   * is the official close, with a real extended print preferred during PRE/POST
-   * because that IS the most recent traded price for a marking purpose.
+   * The big price in the header, and what every tab measures from — support and
+   * resistance distances, the chart, the options chain — so a reader who checks the percentage against
+   * the number on screen gets the same answer in every session.
    */
-  const analyticalSpotPrice = marketSnapshot.session === 'REGULAR'
-    ? marketSnapshot.mainPrice
-    : marketSnapshot.extendedPrice ?? marketSnapshot.mainPrice;
+  const headlinePrice = marketSnapshot.mainPrice;
 
   /*
    * The compact summary, built from the canonical values this page already
-   * resolved: the accepted marking price, the market-signal engine's own
+   * resolved: the header's own price, the market-signal engine's own
    * nearest support/resistance, and the earnings calendar's report date. Rows
    * whose destination tab does not exist for this instrument are dropped —
    * a crypto pair has no Financials tab to send anybody to.
    */
   const summaryView = (() => {
     const built = buildStockSummary({
-      price: analyticalSpotPrice,
+      price: headlinePrice,
       currency: sourceCurrency,
       marketSignal,
       earnings,
+      earningsConfirmed,
+      now: exchangeNow,
     });
     return {
       ...built,
@@ -669,6 +670,8 @@ export function StockDetailClient({
           onRetryQuote={refreshQuote}
           fxQuote={fxQuote}
           evaluatedAt={exchangeNow}
+          fetchFailed={priceFetchFailed}
+          online={isOnline}
           realtime={dataLabel?.realtime ?? false}
           feed={dataLabel?.feed ?? null}
           symbolHalted={halted}
@@ -710,10 +713,8 @@ export function StockDetailClient({
               symbol={symbol}
               active={tab === 'Chart'}
               initialHistory={initialHistory}
-              // Analytics follows the session-selected spot from the same
-              // atomic source state: regular in REGULAR/CLOSED and the separate
-              // extended domain in PRE/AFTER when a verified print exists.
-              currentPrice={analyticalSpotPrice}
+              // The header's own price, so zone distances agree with it.
+              currentPrice={headlinePrice}
               marketLabel={dataLabel}
               liveCandle={liveCandle}
               liveUpdateSinkRef={liveUpdateSinkRef}
@@ -754,13 +755,12 @@ export function StockDetailClient({
                 result={marketSignal}
                 capability={presentation.technicalOutlookCapability}
                 /*
-                 * The page's accepted marking price, the same one the header
-                 * shows. The signal is computed from the last FINALIZED close,
+                 * The same price the header shows. The signal is computed from the last FINALIZED close,
                  * which on an open market is a different number — the zone bar
                  * draws both and labels which is which rather than letting a
                  * reader assume they are the same.
                  */
-                livePrice={analyticalSpotPrice}
+                livePrice={headlinePrice}
               />
               {presentation.showKeyStatistics && keyStatisticsEnabled && (
                 <KeyStatisticsSection symbol={symbol} />
@@ -783,7 +783,7 @@ export function StockDetailClient({
               />
               <OptionsChainPanel
                 symbol={symbol}
-                acceptedPrice={analyticalSpotPrice}
+                acceptedPrice={headlinePrice}
                 underlyingLabel={dataLabel}
               />
             </div>

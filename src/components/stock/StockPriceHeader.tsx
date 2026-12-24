@@ -10,7 +10,7 @@ import { currentSessionPresentation } from '@/src/lib/market-data/current-sessio
 import { formatMarketDataAsOf } from '@/src/lib/presentation/datetime';
 import { stockDetailErrorMessage } from '@/src/lib/stock-detail/error-presentation';
 import {
-  connectionStatusPresentation,
+  connectionStatusLabel,
   calculatePriceChange,
   comparisonBaseLabel,
   convertUsdForDisplay,
@@ -21,8 +21,10 @@ import {
   priceDirectionPresentation,
   priceFlashDirection,
   priceSessionLabel,
+  resolvePriceStatusBadge,
   type PriceDirection,
   type PriceDisplayCurrency,
+  type PriceStatusBadge,
   type StockPriceHeaderModel,
 } from './price-header';
 import { classifyUsEquitySession } from '@/src/lib/market-data/session';
@@ -57,7 +59,11 @@ interface StockPriceHeaderProps {
   onRetryQuote: () => void;
   fxQuote: FxQuote | null;
   evaluatedAt: string;
-  /** True only for a genuine live entitled stream; gates the Real-time badge. */
+  /** The last attempt to fetch a price failed; only the last known one is left. */
+  fetchFailed?: boolean;
+  /** The browser's own network state. */
+  online?: boolean;
+  /** True only for a genuine live entitled stream; gates the "ราคาสด" badge. */
   realtime?: boolean;
   /** Upstream provider/feed id, e.g. `finnhub`. */
   feed?: string | null;
@@ -65,9 +71,10 @@ interface StockPriceHeaderProps {
   symbolHalted?: boolean;
   haltReason?: string | null;
   /**
-   * Live-connection lifecycle from the WS coordinator. Status indicator only — it
-   * never affects the accepted price, timestamp, session or freshness. `null` on a
-   * REST-only deployment, which therefore never shows a "reconnecting" pill.
+   * Live-connection lifecycle from the WS coordinator, worded in the ⓘ detail only.
+   * A stream that is down while prices still arrive over REST is not "offline"; a
+   * connected one keeps a quiet stock's streamed price "ราคาสด" for longer.
+   * `null` on a REST-only deployment.
    */
   connectionState?: ConnectionStatus | null;
   /**
@@ -158,10 +165,11 @@ function usePriceFlash(value: number | null): { direction: PriceDirection | null
   return flash;
 }
 
-function StatusEmoji({ value }: { value: string }) {
-  return <span aria-hidden="true" className="shrink-0">{value}</span>;
-}
-
+const STATUS_BADGE_CLASS: Record<Exclude<PriceStatusBadge['kind'], 'closed'>, string> = {
+  live: 'bg-emerald-500/15 text-emerald-300',
+  delayed: 'bg-amber-500/15 text-amber-300',
+  offline: 'bg-rose-500/15 text-rose-300',
+};
 
 function Detail({ label, value }: { label: string; value: string }) {
   return <div className="grid gap-1 border-b border-border py-3 last:border-b-0 sm:grid-cols-[9rem_1fr]"><dt className="text-text-muted">{label}</dt><dd className="min-w-0 break-words text-text-main">{value}</dd></div>;
@@ -179,6 +187,8 @@ export function StockPriceHeader({
   onRetryQuote,
   fxQuote,
   evaluatedAt,
+  fetchFailed = false,
+  online = true,
   realtime = false,
   feed = null,
   symbolHalted = false,
@@ -257,17 +267,19 @@ export function StockPriceHeader({
       ? priceDateLabel
       : `ข้อมูลล่าสุด ${priceDateLabel}`;
   const extendedDateLabel = formatSessionDateLabel(secondary?.tradingDate ?? secondary?.asOf);
-  // Real-time badge is gated on the truthful `realtime` flag (a genuine live feed)
-  // AND on the main row actually showing a live regular price. A finalized close is
-  // never "real-time", however healthy the socket is.
-  const feedLabel = feed ? feed.toUpperCase() : null;
-  const showRealtime = realtime
-    && main.role === 'regular'
-    && mainPrice !== null
-    && feedLabel !== null;
-  // Status-only view of the live socket. Never derives price/freshness — it is
-  // rendered ALONGSIDE the existing status, never replacing it.
-  const connectionView = connectionStatusPresentation(connectionState, phase);
+  // One status for the price. "Live" needs the truthful `realtime` flag AND a
+  // named feed behind it; the feed itself is never printed.
+  const statusBadge = resolvePriceStatusBadge({
+    model,
+    realtime: realtime && Boolean(feed),
+    // A halted stock is not merely quiet.
+    streamConnected: connectionState === 'connected' && !symbolHalted,
+    fetchFailed,
+    online,
+    evaluatedAt,
+  });
+  // The stream's own state is a technical detail, shown only behind ⓘ.
+  const connectionLabel = connectionStatusLabel(connectionState, phase);
 
   /**
    * The imperative hot path: a live trade tick writes the price/change group
@@ -398,7 +410,7 @@ export function StockPriceHeader({
                 the snapshot's phase and close reason. The icon carries the Thai
                 description as its accessible name and tooltip; `role="status"` is
                 deliberately NOT used here — this is a label, not a live region, and
-                the connection pills below own that role. */}
+                the offline badge below owns that role. */}
             <span
               className="inline-flex min-w-0 items-center gap-1.5 font-medium"
               data-testid="current-session-label"
@@ -409,85 +421,29 @@ export function StockPriceHeader({
               <SessionIcon name={presentation.icon} tone={presentation.tone} title={presentation.description}/>
               <span>{combinedStatus}</span>
             </span>
-            {sessionDateLabel && <>
+            {/* The offline badge states its own "ข้อมูลล่าสุด"; two would disagree. */}
+            {sessionDateLabel && statusBadge?.kind !== 'offline' && <>
               <span className="text-text-muted/60" aria-hidden="true">·</span>
               <span className="whitespace-nowrap tabular-nums">{sessionDateLabel}</span>
             </>}
-            {showRealtime && <>
+            {statusBadge && statusBadge.kind !== 'closed' && <>
               <span aria-hidden="true">·</span>
               <span
-                // The provider name stays out of the badge (and its tooltip) — the
-                // reader is told the feed is live, not who sells it. `feedLabel`
-                // still gates `showRealtime` above, so nothing about the truth of
-                // the badge changes.
-                title="ข้อมูลสดผ่าน Railway WebSocket Gateway"
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-semibold text-emerald-300"
+                data-testid="price-status-badge"
+                data-price-status={statusBadge.kind}
+                // Losing the price feed is worth announcing; a clock ticking over
+                // every minute is not.
+                {...(statusBadge.kind === 'offline' ? { role: 'status', 'aria-live': 'polite' as const } : {})}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${STATUS_BADGE_CLASS[statusBadge.kind]}`}
               >
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true"/>
-                Real-time
+                <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"/>
+                {statusBadge.label}
               </span>
             </>}
             {symbolHalted && <>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300">
                 ⏸️ ระงับการซื้อขาย{haltReason ? ` · ${haltReason}` : ''}
-              </span>
-            </>}
-            {connectionView.kind === 'awaiting' && !showRealtime && <>
-              <span aria-hidden="true">·</span>
-              {/* Socket is open and subscribed but no tick has arrived yet — a calm,
-                  non-error status. The fallback price above keeps showing until the
-                  first live tick swaps in the Real-time badge. */}
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-300"
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-400" aria-hidden="true"/>
-                {connectionView.label}
-              </span>
-            </>}
-            {connectionView.kind === 'reconnecting' && <>
-              <span aria-hidden="true">·</span>
-              {/* Reassures the user while the socket recovers; the last accepted
-                  price above is untouched. Reduced motion caps the spin globally. */}
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300"
-              >
-                <span
-                  className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-amber-300/40 border-t-amber-300"
-                  aria-hidden="true"
-                />
-                {connectionView.label}
-              </span>
-            </>}
-            {connectionView.kind === 'connecting' && <>
-              <span aria-hidden="true">·</span>
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-semibold text-sky-300"
-              >
-                <span
-                  className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-sky-300/40 border-t-sky-300"
-                  aria-hidden="true"
-                />
-                {connectionView.label}
-              </span>
-            </>}
-            {connectionView.kind === 'error' && <>
-              <span aria-hidden="true">·</span>
-              {/* Degraded/offline: shown next to the existing freshness badge, which
-                  continues to reflect the (delayed/cached) data honestly. */}
-              <span
-                role="status"
-                aria-live="polite"
-                className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-xs font-semibold text-rose-300"
-              >
-                <StatusEmoji value="⚠️"/>
-                {connectionView.label}
               </span>
             </>}
           </div>
@@ -545,10 +501,10 @@ export function StockPriceHeader({
           {directionMark(extendedDirection) && <span className="text-[0.7em]" aria-label={extendedDirection === 'up' ? 'ราคาเพิ่มขึ้น' : 'ราคาลดลง'}>{directionMark(extendedDirection)}</span>}
         </span>}
         {extendedDateLabel && <span data-testid="extended-hours-date" className="ml-auto shrink-0 whitespace-nowrap text-xs text-text-muted">{extendedDateLabel}</span>}
-        {extendedDataStatusView && <span data-testid="extended-hours-status" className="basis-full font-sans text-[11px] text-text-muted">
-          {extendedDataStatusView.label}
-          {` · ${formatProviderTimestamp(secondary.asOf)}`}
-        </span>}
+        {/* Its time only: the one status badge above already covers this print. */}
+        <span data-testid="extended-hours-status" className="basis-full font-sans text-[11px] text-text-muted">
+          {formatProviderTimestamp(secondary.asOf)}
+        </span>
       </div>}
 
       {mainPrice === null && <div className="mt-5 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg bg-bg-base/60 p-3 text-sm text-amber-300"><p className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{stockDetailErrorMessage(quoteError, 'quote', providerConfigured)}</p><button type="button" disabled={quoteLoading || quoteCoolingDown} onClick={onRetryQuote} className="min-h-11 shrink-0 rounded-lg border border-amber-400/30 px-3 text-xs disabled:opacity-50">{quoteLoading ? 'กำลังโหลด…' : quoteCoolingDown ? 'รอตามระยะเวลาที่กำหนดแล้วลองอีกครั้ง' : 'ลองโหลดราคาอีกครั้ง'}</button></div>}
@@ -597,6 +553,7 @@ export function StockPriceHeader({
         <Detail label="Trading Date" value={snapshot.tradingDate ?? 'ไม่พบข้อมูล'}/>
         <Detail label="Display Timezone" value="Asia/Bangkok; วันซื้อขายอ้างอิงเวลาตลาด (America/New_York)"/>
         <Detail label="Data Status" value={dataStatusView.label}/>
+        {connectionLabel && <Detail label="สัญญาณราคาสด" value={connectionLabel}/>}
         {/* Validation outcomes. A rejected value never silently disappears: the flag
             that rejected it is listed here. */}
         {snapshot.flags.length > 0 && <Detail label="Data Validation" value={snapshot.flags.join(', ')}/>}

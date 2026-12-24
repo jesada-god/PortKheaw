@@ -339,82 +339,140 @@ describe('Company Profile database snapshot', () => {
   });
 });
 
-describe('Company Profile last-resort provider', () => {
+describe('Company Profile preferred provider', () => {
+  const HOUR = 60 * 60_000;
+
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-24T00:00:00.000Z'));
     vi.spyOn(console, 'info').mockImplementation(() => undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  it('serves the keyless profile when every keyed provider fails', async () => {
-    const primary = provider('alpha-vantage', async () => {
-      throw new MarketDataError('rate-limited', 'quota', 45);
+  function setup(options: { alphaFails?: 'forbidden' | 'rate-limited' } = {}) {
+    const state = { yahooDown: false, fmpDown: false, fmpLogo: true, text: 'Yahoo text.' };
+    const store = sharedSnapshotStore();
+    const alpha = provider('alpha-vantage', async () => {
+      throw new MarketDataError(options.alphaFails ?? 'forbidden', 'refused');
     });
-    const lastResort = provider('yahoo-finance-profile', async (symbol) => result(symbol, 'yahoo-finance-profile'));
-    const service = new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, null, lastResort);
-
-    const resolved = await service.getCompanyProfile('AAPL');
-
-    expect(resolved.providerUsed).toBe('yahoo-finance-profile');
-    expect(resolved.data.name).toBe('AAPL Company');
-    expect(resolved.reasonCode).toContain('LAST_RESORT_USED');
-  });
-
-  it('does not call the last resort while the keyed chain succeeds', async () => {
-    const primary = provider('alpha-vantage', async (symbol) => result(symbol, 'alpha-vantage'));
-    const lastResort = provider('yahoo-finance-profile', async (symbol) => result(symbol, 'yahoo-finance-profile'));
-    const service = new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, null, lastResort);
-
-    await service.getCompanyProfile('AAPL');
-
-    expect(lastResort.getCompanyProfile).not.toHaveBeenCalled();
-  });
-
-  it('asks the keyed providers again an hour after storing a last-resort profile without a logo', async () => {
-    let stored: CompanyProfileSnapshot | null = null;
-    const snapshots: CompanyProfileSnapshotRepository = {
-      get: vi.fn(async () => stored),
-      upsert: vi.fn(async (next: CompanyProfileSnapshot) => { stored = next; }),
-    } as unknown as CompanyProfileSnapshotRepository;
-    let keyedIsDown = true;
-    const primary = provider('financial-modeling-prep', async (symbol) => {
-      if (keyedIsDown) throw new MarketDataError('upstream-unavailable', 'down');
-      return result(symbol, 'financial-modeling-prep');
+    const fmp = provider('financial-modeling-prep', async (symbol) => {
+      if (state.fmpDown) throw new MarketDataError('upstream-unavailable', 'down');
+      const answer = result(symbol, 'financial-modeling-prep');
+      return {
+        ...answer,
+        data: { ...answer.data, description: 'Old FMP text.', ...(state.fmpLogo ? {} : { logoUrl: null }) },
+      };
     });
-    const lastResort = provider('yahoo-finance-profile', async (symbol) => {
+    const yahoo = provider('yahoo-finance-profile', async (symbol) => {
+      if (state.yahooDown) throw new MarketDataError('upstream-unavailable', 'down');
       const answer = result(symbol, 'yahoo-finance-profile');
-      return { ...answer, data: { ...answer.data, logoUrl: null } };
+      return { ...answer, data: { ...answer.data, description: state.text, logoUrl: null, fiscalYearEnd: 'January' } };
     });
     // A new service each time: every serverless instance starts with no memory.
-    const read = () => new CompanyProfileService(
-      primary, null, new SharedRequestCache(), Date.now, snapshots, lastResort,
-    ).getCompanyProfile('NVDA');
+    const read = (repository: CompanyProfileSnapshotRepository | null = store.repository) => (
+      new CompanyProfileService(alpha, fmp, new SharedRequestCache(), Date.now, repository, yahoo)
+        .getCompanyProfile('NVDA')
+    );
+    return { state, store, alpha, fmp, yahoo, read };
+  }
 
-    await read();
-    keyedIsDown = false;
-    vi.setSystemTime(Date.now() + 30 * 60_000);
-    // Inside the hour it is served as is, but never as proof there is no logo.
-    expect((await read()).reasonCode).toBe('LOGO_SOURCE_NOT_ASKED');
-    expect(primary.getCompanyProfile).toHaveBeenCalledTimes(1);
+  it('uses its text first and asks the keyed provider for the logo alone', async () => {
+    const { read, alpha, store } = setup();
 
-    vi.setSystemTime(Date.now() + 31 * 60_000);
-    expect((await read()).reasonCode).toContain('SNAPSHOT_STALE_REFRESHING');
-    await vi.waitFor(() => expect(stored?.profile.logoUrl).toContain('NVDA.png'));
-    expect((await read()).data.logoUrl).toContain('NVDA.png');
+    const resolved = await read();
+
+    expect(resolved.data.description).toBe('Yahoo text.');
+    expect(resolved.data.fiscalYearEnd).toBe('January');
+    expect(resolved.data.logoUrl).toContain('NVDA.png');
+    // A logo from elsewhere does not make the company text a fallback.
+    expect(resolved.fallbackUsed).toBe(false);
+    expect(resolved.reasonCode).toBeNull();
+    expect(alpha.getCompanyProfile).not.toHaveBeenCalled();
+    expect(store.rows.get('NVDA')?.provider).toBe('yahoo-finance-profile+financial-modeling-prep');
   });
 
-  it('keeps the original error when the last resort also fails', async () => {
-    const primary = provider('alpha-vantage', async () => {
-      throw new MarketDataError('rate-limited', 'quota', 45);
-    });
-    const lastResort = provider('yahoo-finance-profile', async () => {
-      throw new MarketDataError('upstream-unavailable', 'down');
-    });
-    const service = new CompanyProfileService(primary, null, new SharedRequestCache(), Date.now, null, lastResort);
+  it('falls through Alpha Vantage refusing the plan to FMP', async () => {
+    const { read, state } = setup({ alphaFails: 'forbidden' });
+    state.yahooDown = true;
 
-    await expect(service.getCompanyProfile('AAPL')).rejects.toMatchObject({ code: 'upstream-unavailable' });
+    const resolved = await read();
+
+    expect(resolved.data.description).toBe('Old FMP text.');
+    expect(resolved.fallbackUsed).toBe(true);
+    expect(resolved.reasonCode).toBe('PREFERRED_UPSTREAM_UNAVAILABLE; PRIMARY_FORBIDDEN');
+  });
+
+  it.each([
+    ['a day', 25 * HOUR],
+    ['a month', 30 * 24 * HOUR],
+  ])('never lets fallback text replace its stored profile, even one %s old', async (_name, age) => {
+    const { read, state, store, fmp } = setup();
+    await read();
+    const before = store.rows.get('NVDA');
+    vi.mocked(fmp.getCompanyProfile).mockClear();
+    state.yahooDown = true;
+    vi.setSystemTime(Date.now() + age);
+
+    const resolved = await read();
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(resolved.data.description).toBe('Yahoo text.');
+    expect(resolved.profileStatus).toBe('stale');
+    expect(store.rows.get('NVDA')).toBe(before);
+    expect(fmp.getCompanyProfile).not.toHaveBeenCalled();
+  });
+
+  it('does not write fallback text when the store could not be read', async () => {
+    const { read, state, store } = setup();
+    state.yahooDown = true;
+    store.repository.get.mockRejectedValue(new Error('read failed'));
+
+    expect((await read()).data.description).toBe('Old FMP text.');
+    expect(store.repository.upsert).not.toHaveBeenCalled();
+  });
+
+  it('replaces a stored fallback profile within the hour and keeps its logo without asking again', async () => {
+    const { read, state, store, fmp } = setup();
+    state.yahooDown = true;
+    await read();
+    expect(store.rows.get('NVDA')?.provider).toBe('financial-modeling-prep');
+    vi.mocked(fmp.getCompanyProfile).mockClear();
+    state.yahooDown = false;
+
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    await read();
+    await vi.waitFor(() => expect(store.rows.get('NVDA')?.profile.description).toBe('Yahoo text.'));
+
+    expect(store.rows.get('NVDA')?.profile.logoUrl).toContain('NVDA.png');
+    expect(fmp.getCompanyProfile).not.toHaveBeenCalled();
+  });
+
+  it('tells "no logo" apart from "the logo source did not answer"', async () => {
+    const none = setup();
+    none.state.fmpLogo = false;
+    expect((await none.read()).reasonCode).toBe('SECONDARY_LOGO_MISSING');
+    expect((await none.read()).reasonCode).toBeNull();
+
+    const { read, state, store } = setup();
+    state.fmpDown = true;
+    expect((await read()).reasonCode).toBe('SECONDARY_UPSTREAM_UNAVAILABLE');
+    expect((await read()).reasonCode).toBe('LOGO_SOURCE_NOT_ASKED');
+    state.fmpDown = false;
+    vi.setSystemTime(Date.now() + 61 * 60_000);
+    await read();
+    await vi.waitFor(() => expect(store.rows.get('NVDA')?.profile.logoUrl).toContain('NVDA.png'));
+  });
+
+  it('reports the keyed failure when nobody can answer and nothing is stored', async () => {
+    const { read, state } = setup();
+    state.yahooDown = true;
+    state.fmpDown = true;
+
+    await expect(read()).rejects.toMatchObject({ code: 'upstream-unavailable' });
   });
 });

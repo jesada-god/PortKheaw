@@ -40,7 +40,8 @@ describe('Yahoo company profile', () => {
       symbol: 'AAPL',
       name: 'Apple Inc.',
       description: 'Apple Inc. designs, manufactures, and markets smartphones.',
-      exchange: 'NasdaqGS',
+      // The product's own name for the venue, not Yahoo's listing tier.
+      exchange: 'NASDAQ',
       currency: 'USD',
       country: 'United States',
       sector: 'Technology',
@@ -84,5 +85,27 @@ describe('Yahoo company profile', () => {
     });
     const provider = new YahooProfileProvider(fetchImpl as unknown as typeof fetch);
     await expect(provider.getCompanyProfile('ZZZZQ')).rejects.toMatchObject({ code: 'invalid-symbol' });
+  });
+
+  it('reads the report date as a New York day, with its estimate flag', async () => {
+    const calendar = (earnings: unknown) => {
+      const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url.startsWith('https://fc.yahoo.com')) return response('', { status: 404, cookie: 'A3=abc' });
+        if (url.includes('getcrumb')) return new Response('crumb123', { status: 200 });
+        return response({ quoteSummary: { result: [{ calendarEvents: { earnings } }], error: null } });
+      });
+      return new YahooProfileProvider(fetchImpl as unknown as typeof fetch).getEarningsDate('NVDA');
+    };
+    // 2027-02-25T01:00Z is still the evening of the 24th in New York.
+    const evening = Date.parse('2027-02-25T01:00:00.000Z') / 1_000;
+    await expect(calendar({ earningsDate: [{ raw: evening }], isEarningsDateEstimate: true }))
+      .resolves.toEqual({ date: '2027-02-24', isEstimate: true });
+    await expect(calendar({ earningsDate: [{ raw: evening }] }))
+      .resolves.toEqual({ date: '2027-02-24', isEstimate: null });
+    // Two dates are a window, not a day.
+    await expect(calendar({ earningsDate: [{ raw: evening }, { raw: evening + 400_000 }], isEarningsDateEstimate: false }))
+      .resolves.toBeNull();
+    await expect(calendar(null)).resolves.toBeNull();
   });
 });

@@ -86,6 +86,11 @@ export function createBrowserMarketTransport(): MarketSourceTransport {
           provider: parsed.data.meta.provider,
           status: freshnessFromQuote(parsed.data.meta.freshness.status),
           asOf: parsed.data.meta.freshness.asOf,
+          // `stale` alone can mean "old"; with a cache time it means the refresh
+          // failed and this is what was left.
+          ...(parsed.data.meta.freshness.status === 'stale' && parsed.data.meta.freshness.cachedAt
+            ? { servedFromCache: true }
+            : {}),
         },
       };
     },

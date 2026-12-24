@@ -46,7 +46,7 @@ export function StockSummaryCard({
               data-testid={`stock-status-${row.id}`}
               className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-[var(--radius-control)] px-2 text-left transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
             >
-              <StatusRow name={row.name} level={row.level} label={row.label} className="min-w-0 flex-1" />
+              <StatusRow name={row.name} level={row.level} label={row.label} note={row.basis ?? undefined} className="min-w-0 flex-1" />
               <ChevronRight aria-hidden="true" size={16} className="shrink-0 text-[var(--text-muted)]" />
             </button>
           ))}

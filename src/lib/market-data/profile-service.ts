@@ -5,6 +5,7 @@ import { MarketDataError } from './errors';
 import {
   companyProfileSourceHash,
   createCompanyProfileSnapshotRepository,
+  type CompanyProfileSnapshot,
   type CompanyProfileSnapshotRepository,
 } from './profile-snapshot-repository';
 import type { CompanyProfile, ProviderResult } from './types';
@@ -65,13 +66,13 @@ function memoPolicyFor(snapshots: CompanyProfileSnapshotRepository | null) {
 }
 
 /**
- * How long a last-resort profile counts as fresh.
+ * How long an answer we expect to improve on counts as fresh.
  *
- * That source never carries a logo, so holding its answer for the usual day
- * would report "no logo" for a company the keyed providers have one for, long
- * after they recovered. An hour serves it meanwhile and then asks them again.
+ * Two of them: a fallback provider's text, held only until the preferred source
+ * answers, and a preferred profile whose logo nobody could be asked for. Either
+ * one kept for the usual day would outlive the outage that caused it.
  */
-const LAST_RESORT_FRESH_MS = 60 * 60_000;
+const PROVISIONAL_FRESH_MS = 60 * 60_000;
 
 const DEFAULT_COOLDOWN_SECONDS = 60;
 
@@ -113,6 +114,20 @@ interface ProviderLoadResult extends ProviderChainResult {
   servedFrom: 'provider' | 'db-snapshot';
 }
 
+/** What the store said. `failed` is "could not look", which is not "no row". */
+interface SnapshotRead {
+  stored: CompanyProfileSnapshot | null;
+  failed: boolean;
+}
+
+const NO_STORED_ROW: SnapshotRead = { stored: null, failed: false };
+
+/** The preferred source could not answer, and its stored profile stands. */
+interface KeptSnapshot {
+  kept: CompanyProfileSnapshot;
+  reasonCode: string;
+}
+
 function marketError(cause: unknown): MarketDataError {
   return cause instanceof MarketDataError
     ? cause
@@ -122,7 +137,7 @@ function marketError(cause: unknown): MarketDataError {
     );
 }
 
-function providerReason(prefix: 'PRIMARY' | 'SECONDARY', error: MarketDataError): string {
+function providerReason(prefix: 'PREFERRED' | 'PRIMARY' | 'SECONDARY', error: MarketDataError): string {
   const suffix = error.code.toUpperCase().replaceAll('-', '_');
   return `${prefix}_${suffix === 'UPSTREAM_UNAVAILABLE' ? 'UPSTREAM_UNAVAILABLE' : suffix}`;
 }
@@ -130,6 +145,8 @@ function providerReason(prefix: 'PRIMARY' | 'SECONDARY', error: MarketDataError)
 function canFallback(error: MarketDataError): boolean {
   return new Set([
     'provider-not-configured',
+    // One provider refusing our plan says nothing about the next one's.
+    'forbidden',
     'rate-limited',
     'timeout',
     'upstream-unavailable',
@@ -226,12 +243,17 @@ export class CompanyProfileService {
     private readonly snapshots: CompanyProfileSnapshotRepository | null
       = createCompanyProfileSnapshotRepository(),
     /**
-     * A keyless source tried only after the keyed chain has failed outright.
-     * It is never asked for a logo, so it costs nothing while the keyed
-     * providers are healthy.
+     * The source whose text is wanted first. It carries no logo, so `secondary`
+     * is asked for that alone, and only while none is known. `primary` and then
+     * `secondary` supply the whole profile when this one cannot.
      */
-    private readonly lastResort: CompanyProfileProvider | null = null,
+    private readonly preferred: CompanyProfileProvider | null = null,
   ) {}
+
+  /** Whether a provider label names the preferred source, with or without a logo from another. */
+  private isPreferred(provider: string | null | undefined): boolean {
+    return this.preferred !== null && provider?.split('+')[0] === this.preferred.id;
+  }
 
   async getCompanyProfile(symbol: string): Promise<CompanyProfileResult> {
     const key = `profile:${symbol}`;
@@ -246,7 +268,9 @@ export class CompanyProfileService {
       const cachedAt = resolution.value.resolvedAt;
       const failedRefresh = resolution.error ? marketError(resolution.error) : null;
       const providerUsed = resolution.value.provider ?? this.primary.id;
-      const fallbackUsed = providerUsed !== this.primary.id;
+      const fallbackUsed = this.preferred
+        ? !this.isPreferred(providerUsed)
+        : providerUsed !== this.primary.id;
       const reasonCode = failedRefresh?.context?.reason
         ?? resolution.value.reasonCode;
       const primaryCooldownUntil = this.cooldowns.get(this.primary.id) ?? 0;
@@ -356,10 +380,9 @@ export class CompanyProfileService {
    * ==========================================================================
    * WHAT IS NOT HERE
    * ==========================================================================
-   * The provider fallback chain. `loadProviders` — FMP primary, secondary for a
-   * missing logo, cooldowns, the reason codes — is called unchanged and is not
-   * reimplemented, re-ordered or second-guessed by this method. This layer only
-   * decides WHETHER to call it.
+   * The provider chain itself, which is `loadProviders`. This layer decides
+   * WHETHER to call it, and hands it the stored row so that it can keep a
+   * preferred profile it is unable to refresh.
    *
    * Every database interaction fails open. A missing table, a revoked key, a
    * network blip: each is caught, logged, and leaves the product doing exactly
@@ -379,14 +402,16 @@ export class CompanyProfileService {
      * provider invoked in the same tick, exactly as it was before this layer
      * existed.
      */
-    if (!this.snapshots) return this.loadFromProvidersAndStore(symbol);
+    if (!this.snapshots) return this.loadFromProvidersAndStore(symbol, NO_STORED_ROW);
 
-    const stored = await this.readSnapshot(symbol);
+    const read = await this.readSnapshot(symbol);
+    const { stored } = read;
     if (stored) {
       const age = this.now() - Date.parse(stored.fetchedAt);
-      const logoNotAsked = stored.provider === this.lastResort?.id && !stored.profile.logoUrl;
+      const logoNotAsked = stored.provider === this.preferred?.id && !stored.profile.logoUrl;
+      const provisional = logoNotAsked || (this.preferred !== null && !this.isPreferred(stored.provider));
       const withinFresh = Number.isFinite(age)
-        && age <= (logoNotAsked ? LAST_RESORT_FRESH_MS : PROFILE_CACHE_POLICY.freshMs);
+        && age <= (provisional ? PROVISIONAL_FRESH_MS : PROFILE_CACHE_POLICY.freshMs);
       const withinStale = Number.isFinite(age)
         && age <= PROFILE_CACHE_POLICY.freshMs + PROFILE_CACHE_POLICY.staleMs;
 
@@ -397,7 +422,7 @@ export class CompanyProfileService {
           source: 'db-snapshot',
           outcome: 'success',
         });
-        if (!withinFresh) this.refreshInBackground(symbol);
+        if (!withinFresh) this.refreshInBackground(symbol, read);
         return {
           data: stored.profile,
           provider: stored.provider,
@@ -418,15 +443,15 @@ export class CompanyProfileService {
       }
     }
 
-    return this.loadFromProvidersAndStore(symbol);
+    return this.loadFromProvidersAndStore(symbol, read);
   }
 
   /** The provider chain, metered, with the answer written back. */
-  private async loadFromProvidersAndStore(symbol: string): Promise<ProviderLoadResult> {
+  private async loadFromProvidersAndStore(symbol: string, read: SnapshotRead): Promise<ProviderLoadResult> {
     const startedAt = this.now();
     let loaded: Awaited<ReturnType<CompanyProfileService['loadProviders']>>;
     try {
-      loaded = await this.loadProviders(symbol);
+      loaded = await this.loadProviders(symbol, read.stored);
     } catch (cause) {
       recordProviderCall({
         provider: this.primary.id,
@@ -437,6 +462,29 @@ export class CompanyProfileService {
       });
       throw cause;
     }
+    if ('kept' in loaded) {
+      const { kept, reasonCode } = loaded;
+      recordProviderCall({
+        provider: this.preferred?.id ?? this.primary.id,
+        operation: 'company-profile',
+        source: 'provider',
+        outcome: 'error',
+        durationMs: this.now() - startedAt,
+      });
+      return {
+        data: kept.profile,
+        provider: kept.provider,
+        reasonCode,
+        resolvedAt: kept.fetchedAt,
+        servedFrom: 'db-snapshot',
+        freshness: {
+          status: 'stale',
+          asOf: kept.fetchedAt,
+          maxAgeSeconds: DEFAULT_COOLDOWN_SECONDS,
+          cachedAt: kept.fetchedAt,
+        },
+      };
+    }
     recordProviderCall({
       provider: loaded.provider ?? this.primary.id,
       operation: 'company-profile',
@@ -446,7 +494,12 @@ export class CompanyProfileService {
     });
 
     const resolvedAt = new Date(this.now()).toISOString();
-    await this.writeSnapshot({
+    /*
+     * A row that could not be read may be a preferred profile. Fallback text is
+     * shown to this reader but never written over something nobody has seen.
+     */
+    const mayReplace = !read.failed || !this.preferred || this.isPreferred(loaded.provider);
+    if (mayReplace) await this.writeSnapshot({
       symbol,
       profile: loaded.data,
       provider: loaded.provider ?? this.primary.id,
@@ -464,25 +517,25 @@ export class CompanyProfileService {
    * is deliberately swallowed: the reader has already been served the stale
    * profile, and the row stays stale so the next request tries again.
    */
-  private refreshInBackground(symbol: string): void {
+  private refreshInBackground(symbol: string, read: SnapshotRead): void {
     if (this.refreshing.has(symbol)) return;
     this.refreshing.add(symbol);
-    void this.loadFromProvidersAndStore(symbol)
+    void this.loadFromProvidersAndStore(symbol, read)
       .catch(() => undefined)
       .finally(() => this.refreshing.delete(symbol));
   }
 
-  private async readSnapshot(symbol: string) {
-    if (!this.snapshots) return null;
+  private async readSnapshot(symbol: string): Promise<SnapshotRead> {
+    if (!this.snapshots) return NO_STORED_ROW;
     try {
-      return await this.snapshots.get(symbol);
+      return { stored: await this.snapshots.get(symbol), failed: false };
     } catch (cause) {
       console.warn(JSON.stringify({
         event: 'company_profile_snapshot_read_failed',
         symbol,
         message: cause instanceof Error ? cause.message : 'unknown',
       }));
-      return null;
+      return { stored: null, failed: true };
     }
   }
 
@@ -501,23 +554,70 @@ export class CompanyProfileService {
     }
   }
 
-  private async loadProviders(symbol: string): Promise<ProviderChainResult> {
+  /**
+   * Preferred source first, then the keyed chain — except that a stored profile
+   * from the preferred source outranks fresh text from anywhere else. However old
+   * it is, it is the better description, and replacing it would also buy a new
+   * translation of worse text.
+   */
+  private async loadProviders(
+    symbol: string,
+    stored: CompanyProfileSnapshot | null,
+  ): Promise<ProviderChainResult | KeptSnapshot> {
+    if (!this.preferred) return this.loadKeyedProviders(symbol);
+    let result: ProviderResult<CompanyProfile>;
     try {
-      return await this.loadKeyedProviders(symbol);
+      result = await this.requestProvider(this.preferred, symbol);
     } catch (cause) {
-      const chainError = marketError(cause);
-      if (!this.lastResort || chainError.code === 'invalid-request') throw chainError;
-      const chainReason = chainError.context?.reason ?? providerReason('PRIMARY', chainError);
-      try {
-        const result = await this.requestProvider(this.lastResort, symbol);
-        return {
-          ...result,
-          provider: result.provider ?? this.lastResort.id,
-          reasonCode: `${chainReason}; LAST_RESORT_USED`,
-        };
-      } catch {
-        throw chainError;
+      const preferredReason = providerReason('PREFERRED', marketError(cause));
+      if (stored && this.isPreferred(stored.provider)) {
+        return { kept: stored, reasonCode: `${preferredReason}; SNAPSHOT_KEPT` };
       }
+      const fallback = await this.loadKeyedProviders(symbol);
+      return {
+        ...fallback,
+        reasonCode: [preferredReason, fallback.reasonCode].filter(Boolean).join('; '),
+      };
+    }
+    return this.withLogo(symbol, result, stored);
+  }
+
+  /**
+   * Adds the logo the preferred source does not carry: the one already stored,
+   * or else one request to the provider that has them.
+   *
+   * The provider label records that a logo source ANSWERED, even with "none".
+   * Without that, "this company has no logo" and "nobody could tell us" would be
+   * the same row.
+   */
+  private async withLogo(
+    symbol: string,
+    result: ProviderResult<CompanyProfile>,
+    stored: CompanyProfileSnapshot | null,
+  ): Promise<ProviderChainResult> {
+    const provider = result.provider ?? this.preferred!.id;
+    if (result.data.logoUrl) return { ...result, provider, reasonCode: null };
+    if (stored?.profile.logoUrl) {
+      return {
+        ...result,
+        data: { ...result.data, logoUrl: stored.profile.logoUrl },
+        provider,
+        reasonCode: null,
+      };
+    }
+    if (!this.secondary) {
+      return { ...result, provider, reasonCode: 'SECONDARY_PROVIDER_NOT_CONFIGURED' };
+    }
+    try {
+      const { data, provider: logoProvider } = await this.requestProvider(this.secondary, symbol);
+      return {
+        ...result,
+        data: { ...result.data, logoUrl: data.logoUrl },
+        provider: `${provider}+${logoProvider ?? this.secondary.id}`,
+        reasonCode: data.logoUrl ? null : 'SECONDARY_LOGO_MISSING',
+      };
+    } catch (cause) {
+      return { ...result, provider, reasonCode: providerReason('SECONDARY', marketError(cause)) };
     }
   }
 

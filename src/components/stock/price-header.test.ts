@@ -5,7 +5,7 @@ import { quoteResource, sessionResult, snapshotOf } from '@/src/test/fixtures/ma
 import {
   calculatePriceChange,
   comparisonBaseLabel,
-  connectionStatusPresentation,
+  connectionStatusLabel,
   convertUsdForDisplay,
   dataStatusPresentation,
   extendedSessionPresentation,
@@ -327,48 +327,23 @@ describe('stock price header currency resolution', () => {
   });
 });
 
-describe('connection status presentation mapping', () => {
-  it('maps every typed connection state to the right indicator', () => {
-    expect(connectionStatusPresentation('connecting')).toEqual({
-      kind: 'connecting',
-      label: 'กำลังเชื่อมต่อ',
-    });
-    expect(connectionStatusPresentation('connected')).toEqual({ kind: 'none' });
-    // awaiting-data → a calm "connected, waiting for live data" pill (NOT an error):
-    // the socket is open, just no tick yet. This is the state that used to be
-    // mislabelled "การเชื่อมต่อขัดข้อง" while the WS was actually connected.
-    expect(connectionStatusPresentation('awaiting-data')).toEqual({
-      kind: 'awaiting',
-      label: 'เชื่อมต่อแล้ว · รอข้อมูลสด',
-    });
-    // reconnecting → concise pill with the Thai "reconnecting" label.
-    expect(connectionStatusPresentation('reconnecting')).toEqual({
-      kind: 'reconnecting',
-      label: 'กำลังเชื่อมต่อใหม่',
-    });
-    // degraded and disconnected both surface the same explicit offline text.
-    expect(connectionStatusPresentation('degraded')).toEqual({
-      kind: 'error',
-      label: 'ออฟไลน์',
-    });
-    expect(connectionStatusPresentation('disconnected')).toEqual({
-      kind: 'error',
-      label: 'ออฟไลน์',
-    });
+describe('live-stream wording for the detail dialog', () => {
+  it('describes the stream, and never calls a dead stream "ออฟไลน์"', () => {
+    expect(connectionStatusLabel('connected')).toBe('เชื่อมต่ออยู่');
+    expect(connectionStatusLabel('connecting')).toBe('กำลังเชื่อมต่อ');
+    expect(connectionStatusLabel('awaiting-data')).toBe('เชื่อมต่อแล้ว · รอข้อมูลสด');
+    expect(connectionStatusLabel('reconnecting')).toBe('กำลังเชื่อมต่อใหม่');
+    // The Gateway is down but REST still prices the page: not offline.
+    expect(connectionStatusLabel('degraded')).not.toContain('ออฟไลน์');
+    expect(connectionStatusLabel('disconnected')).not.toContain('ออฟไลน์');
   });
 
-  it('renders no indicator for a REST-only deployment (null/undefined)', () => {
-    expect(connectionStatusPresentation(null)).toEqual({ kind: 'none' });
-    expect(connectionStatusPresentation(undefined)).toEqual({ kind: 'none' });
-  });
-
-  it('never shows "ออฟไลน์" (or any connection pill) while the market is CLOSED', () => {
+  it('says nothing for a REST-only deployment or a closed market', () => {
+    expect(connectionStatusLabel(null)).toBeNull();
+    expect(connectionStatusLabel(undefined)).toBeNull();
     for (const status of ['degraded', 'disconnected', 'reconnecting', 'connecting', 'awaiting-data'] as const) {
-      expect(connectionStatusPresentation(status, 'CLOSED')).toEqual({ kind: 'none' });
+      expect(connectionStatusLabel(status, 'CLOSED')).toBeNull();
     }
-    // Open sessions keep the real connection problem visible.
-    expect(connectionStatusPresentation('disconnected', 'REGULAR')).toEqual({ kind: 'error', label: 'ออฟไลน์' });
-    expect(connectionStatusPresentation('degraded', 'POST')).toEqual({ kind: 'error', label: 'ออฟไลน์' });
   });
 });
 

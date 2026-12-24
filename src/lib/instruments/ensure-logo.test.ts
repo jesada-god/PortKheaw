@@ -242,9 +242,9 @@ describe('ensureInstrumentLogo', () => {
     });
   });
 
-  it('does not take a last-resort profile for proof that there is no logo', async () => {
+  it('does not take a profile whose logo source never answered for proof that there is no logo', async () => {
     // NVDA, IREN and ASTS on 2026-12-23: a stored Yahoo profile, which never has one.
-    for (const reasonCode of ['LOGO_SOURCE_NOT_ASKED', 'PRIMARY_RATE_LIMITED; LAST_RESORT_USED']) {
+    for (const reasonCode of ['LOGO_SOURCE_NOT_ASKED', 'SECONDARY_RATE_LIMITED', 'SECONDARY_PROVIDER_NOT_CONFIGURED']) {
       resetInstrumentLogoMemory();
       mocks.getCompanyProfile.mockResolvedValue({ data: profile('AEVA', null), reasonCode });
       expect((await ensureInstrumentLogo('AEVA')).status).toBe('deferred');
