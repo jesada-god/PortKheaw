@@ -188,7 +188,7 @@ describe('AnalystTargetSection', () => {
     expect(dialog.textContent).toContain('-$20.00');
   });
 
-  it('shows the no-target state without provider coverage details', async () => {
+  it('takes no space when there is no target, and names no provider', async () => {
     await render({
       ...alpha,
       targetPrice: null,
@@ -198,7 +198,7 @@ describe('AnalystTargetSection', () => {
       providerLabel: null,
       status: 'not-entitled',
     });
-    expect(container.textContent).toContain('ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้');
+    expect(container.querySelector('section')).toBeNull();
     expect(container.textContent).not.toMatch(/Finnhub|API plan|not-entitled|403/);
   });
 
@@ -212,7 +212,8 @@ describe('AnalystTargetSection', () => {
     })));
     await act(async () => root.render(<AnalystTargetSection symbol="AAPL" enabled />));
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้');
+      expect(fetch).toHaveBeenCalled();
+      expect(container.querySelector('section')).toBeNull();
     });
     expect(container.textContent).not.toMatch(/429|Finnhub|not-entitled|provider error/i);
   });

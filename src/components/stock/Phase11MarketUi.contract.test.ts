@@ -67,8 +67,8 @@ describe('Phase 11 market UI production contract', () => {
     expect(optionsCoordinator).toContain('AbortController');
     expect(optionsCoordinator).toContain('state.inflight');
     expect(optionsClient).toContain("headers.get('retry-after')");
-    expect(options).toContain('Virtualized options chain');
-    expect(options).toContain('VIEWPORT_HEIGHT');
+    // Off-screen strikes are skipped by the browser, inside the page's own scroll.
+    expect(read('src/components/stock/analysis.module.css')).toContain('content-visibility: auto');
     expect(options).toContain('connection?.saveData');
     expect(options).toContain('timestampKind={chain?.timestampKind ?? expirations?.timestampKind}');
     expect(read('src/components/market-data/DataProvenance.tsx')).toContain('เวลาที่ระบบได้รับข้อมูล');

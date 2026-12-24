@@ -38,7 +38,7 @@ import { renderToString } from 'react-dom/server';
 import { build } from 'esbuild';
 import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
 import { OptionsSignalSection } from '@/src/components/analytics/options-signal/OptionsSignalSection';
-import { OPTIONS_SIGNAL_STATUS, STATUS_PRESENTATION } from '@/src/lib/presentation/status';
+import { OPTIONS_SIGNAL_STATUS } from '@/src/lib/presentation/status';
 import { OPTIONS_SIGNAL_PRESENTATION } from '@/src/components/analytics/options-signal/presentation';
 import { CASES } from './options-signal-card-cases';
 
@@ -155,11 +155,8 @@ for (const entry of CASES) {
 
   // 3 — the card agrees with the mapper, in level and in wording.
   if (card.status !== expected) failures.push(`${entry.name}: card status ${card.status}, mapper says ${expected}`);
-  if (!card.headline.includes(presentation.thai)) {
-    failures.push(`${entry.name}: headline "${card.headline}" is not "${presentation.thai}"`);
-  }
-  if (!card.headline.includes(STATUS_PRESENTATION[expected].emoji)) {
-    failures.push(`${entry.name}: headline carries no ${expected} mark`);
+  if (!card.headline.includes(presentation.short)) {
+    failures.push(`${entry.name}: headline "${card.headline}" is not "${presentation.short}"`);
   }
 
   // 2 — the numbers are one tap away. Only Elite has a breakdown to open.

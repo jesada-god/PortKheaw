@@ -3,6 +3,7 @@ import type { OptionContract, OptionsChain } from '@/src/lib/market-data/options
 import {
   activityMetrics,
   buildStrikeRows,
+  chainNotice,
   computeVirtualWindow,
   formatMoney,
   formatNumber,
@@ -200,5 +201,17 @@ describe('computeVirtualWindow', () => {
     const heights = new Map<number, number>([[0, 0], [1, Number.NaN]]);
     const window = computeVirtualWindow({ count: 2, scrollTop: 0, viewportHeight: 400, overscan: 0, estimate: 120, heights });
     expect(window.totalHeight).toBe(240);
+  });
+});
+
+describe('chainNotice', () => {
+  it('says the service notices in Thai, with their figures', () => {
+    expect(chainNotice('Serving stale options data after a provider failure')).toContain('ข้อมูลเก่า');
+    expect(chainNotice('Open interest is end-of-day and settled on 2026-08-14')).toContain('14 ส.ค. 2569');
+    expect(chainNotice('Options market data covered 40 of 62 contracts; the rest show unavailable prices')).toContain('40 จาก 62');
+  });
+
+  it('keeps a notice it does not know instead of dropping it', () => {
+    expect(chainNotice('Something new')).toBe('Something new');
   });
 });

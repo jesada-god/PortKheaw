@@ -1,4 +1,5 @@
 import type { OptionContract, OptionsChain } from '@/src/lib/market-data/options/contracts';
+import { BANGKOK_TIME_ZONE, formatThaiDateOnly, THAI_LOCALE } from '@/src/lib/presentation/datetime';
 import { optionIntrinsicValue, optionMarketQuote } from '@/src/lib/market-data/quote-model';
 
 /**
@@ -16,7 +17,7 @@ import { optionIntrinsicValue, optionMarketQuote } from '@/src/lib/market-data/q
  */
 
 /** The single glyph the whole panel uses for "the provider did not supply this". */
-export const UNAVAILABLE = '—';
+export const UNAVAILABLE = '–';
 
 export interface StrikeRow {
   strike: number;
@@ -112,7 +113,7 @@ export function activityMetrics(contract: OptionContract, spot: number): OptionM
   ];
 }
 
-/** Δ / Γ / Θ — always rendered, so a missing Greek reads as "—" instead of vanishing. */
+/** Δ / Γ / Θ — always rendered, so a missing Greek reads as "–" instead of vanishing. */
 export function greekMetrics(contract: OptionContract): OptionMetric[] {
   return [
     { key: 'delta', label: 'Δ', value: formatNumber(contract.delta, 4), title: 'Delta · ราคาออปชันเปลี่ยนเท่าไรเมื่อหุ้นขยับ $1' },
@@ -133,6 +134,83 @@ export function hasAnyGreek(contract: OptionContract): boolean {
  */
 export function contractSymbolLabel(contract: OptionContract): string {
   return contract.contractSymbol;
+}
+
+/* ------------------------------------------------------------------ */
+/* Display-only figures for the options page. None feeds a signal.     */
+/* ------------------------------------------------------------------ */
+
+export interface ContractFigures {
+  /** Mid × the contract multiplier: what one contract costs. */
+  cost: number | null;
+  /** Strike + Mid for a call, Strike − Mid for a put. */
+  breakEven: number | null;
+  /** (Ask − Bid) ÷ Mid × 100. */
+  spreadPercent: number | null;
+}
+
+/** A spread wider than this share of Mid is called wide. */
+export const WIDE_SPREAD_PERCENT = 10;
+
+export function contractFigures(contract: OptionContract): ContractFigures {
+  const { bid, ask, midpoint } = optionMarketQuote(contract);
+  if (midpoint === null || !(midpoint > 0)) return { cost: null, breakEven: null, spreadPercent: null };
+  return {
+    cost: midpoint * contract.multiplier,
+    breakEven: contract.type === 'call' ? contract.strike + midpoint : contract.strike - midpoint,
+    spreadPercent: bid === null || ask === null ? null : ((ask - bid) / midpoint) * 100,
+  };
+}
+
+/** (Strike ÷ stock price − 1) × 100. */
+export function strikeDistancePercent(strike: number, spot: number): number | null {
+  return Number.isFinite(spot) && spot > 0 ? (strike / spot - 1) * 100 : null;
+}
+
+/** The `count` strikes nearest the stock price, in price order. */
+export function nearestStrikeRows(chain: OptionsChain, count: number): StrikeRow[] {
+  return buildStrikeRows(chain, 100)
+    .sort((left, right) => Math.abs(left.strike - chain.spot) - Math.abs(right.strike - chain.spot) || left.strike - right.strike)
+    .slice(0, count)
+    .sort((left, right) => left.strike - right.strike);
+}
+
+/** Whole calendar days from one `YYYY-MM-DD` to another. */
+export function daysBetween(from: string, to: string): number | null {
+  const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000;
+  return Number.isFinite(days) ? Math.round(days) : null;
+}
+
+/**
+ * The expiry the page opens on. One that ends today has no time left, so its
+ * expected range is zero wide; it stays selectable but is never the default.
+ */
+export function defaultExpiration(expirations: readonly string[], today: string): string {
+  const sorted = [...expirations].sort();
+  return sorted.find((value) => (daysBetween(today, value) ?? 0) >= 1) ?? sorted.at(-1) ?? '';
+}
+
+/** `15 ม.ค.`, with the พ.ศ. year once the date is not in the coming months. */
+export function expirationLabel(value: string, today: string): string {
+  const date = new Date(`${value}T12:00:00.000Z`);
+  if (Number.isNaN(date.valueOf())) return UNAVAILABLE;
+  const far = Math.abs(daysBetween(today, value) ?? 0) > 330;
+  return new Intl.DateTimeFormat(THAI_LOCALE, {
+    day: 'numeric', month: 'short', ...(far ? { year: 'numeric' } : {}), timeZone: BANGKOK_TIME_ZONE,
+  }).format(date);
+}
+
+/** `419K`, `1.2M`: the whole number stays one tap away. */
+export function compactCount(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? UNAVAILABLE
+    : new Intl.NumberFormat('en-US', { notation: 'compact', maximumSignificantDigits: 3 }).format(value);
+}
+
+/** Two decimals, or none on a whole number: `$612.50`, `$140`. */
+export function formatDollars(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return UNAVAILABLE;
+  const digits = Number.isInteger(Math.round(value * 100) / 100) ? 0 : 2;
+  return `$${value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -206,4 +284,34 @@ export function computeVirtualWindow({
     padBottom: totalHeight - offsets[end],
     totalHeight,
   };
+}
+
+/** The chain's own notices, by how the service words them, in the reader's language. */
+const CHAIN_NOTICE: readonly (readonly [RegExp, string | ((match: RegExpMatchArray) => string)])[] = [
+  [/^Serving stale/, 'โหลดข้อมูลใหม่ไม่สำเร็จ จึงแสดงข้อมูลเก่าที่เก็บไว้'],
+  [/^Serving server-cached/, 'เป็นข้อมูลที่เก็บไว้ก่อนหน้านี้'],
+  [/^Underlying spot is not realtime/, 'ราคาหุ้นไม่ใช่เรียลไทม์ และอาจคนละเวลากับข้อมูลออปชัน'],
+  [/^Underlying spot came from the confirmed daily close/, 'โหลดราคาหุ้นล่าสุดไม่ได้ จึงใช้ราคาปิดรายวันแทน'],
+  [/^Open interest is end-of-day and settled on (\d{4}-\d{2}-\d{2})/, (match) => `จำนวนสัญญาคงค้าง (OI) เป็นค่าสิ้นวันของ ${formatThaiDateOnly(match[1])}`],
+  [/^Open interest is unavailable/, 'ไม่มีจำนวนสัญญาคงค้าง (OI) จึงให้น้ำหนักกับข้อมูลส่วนที่เหลือแทน'],
+  [/contract catalogue carries open interest only/, 'จำนวนสัญญาคงค้าง (OI) กับราคาซื้อขายมาจากข้อมูลคนละชุดกัน'],
+  [/^Options market data covered (\d+) of (\d+)/, (match) => `มีราคาซื้อขาย ${match[1]} จาก ${match[2]} สัญญา ที่เหลือแสดงเป็น “${UNAVAILABLE}”`],
+  [/^(No options market data matched|Options market data (could not be loaded|is not entitled|was unavailable)|Options market-data response)/, 'ไม่มีราคาซื้อขาย Volume, IV และ Greeks ของสัญญาชุดนี้'],
+  [/^Options market data was truncated/, 'โหลดราคาซื้อขายมาได้ไม่ครบทุกสัญญา'],
+  [/^Implied volatility and Greeks for (\d+) contracts/, (match) => `IV และ Greeks ของ ${match[1]} สัญญา PortKheaw คำนวณเองจากราคาของสัญญานั้น`],
+  [/^Implied volatility could not be derived/, 'คำนวณ IV ไม่ได้ เพราะมีคู่ Call/Put ที่มีราคาครบไม่พอ'],
+  [/^ATM IV sample contains only one option side/, 'ATM IV คิดจากสัญญาฝั่งเดียว'],
+  [/^Contracts contain more than one as-of/, 'ข้อมูลสัญญามาจากหลายช่วงเวลา'],
+  [/^Provider omits deliverable multiplier/, 'ไม่มีตัวคูณสัญญามาให้ จึงใช้ค่ามาตรฐาน 100 หุ้นต่อสัญญา'],
+  [/^Invalid crossed bid\/ask/, 'ตัดราคาที่ Bid สูงกว่า Ask ออก'],
+  [/^(Excluded|Provider response contained contracts outside|Duplicate)/, 'ตัดสัญญาที่ข้อมูลผิดหรือซ้ำออก'],
+];
+
+/** An unknown notice stays as it came: untranslated is better than lost. */
+export function chainNotice(notice: string): string {
+  for (const [pattern, copy] of CHAIN_NOTICE) {
+    const match = notice.match(pattern);
+    if (match) return typeof copy === 'string' ? copy : copy(match);
+  }
+  return notice;
 }

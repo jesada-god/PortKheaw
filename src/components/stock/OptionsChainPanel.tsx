@@ -1,38 +1,48 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from 'react';
+import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Activity, RefreshCw } from 'lucide-react';
-import { DataProvenance } from '@/src/components/market-data/DataProvenance';
+import { ArrowLeft, ChevronDown, RefreshCw } from 'lucide-react';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { LockedFeatureButton } from '@/src/components/subscription/LockedFeatureButton';
-import { Button } from '@/src/components/ui/Button';
 import { KheawLoadingBoundary } from '@/src/components/ui/KheawLoadingBoundary';
-import { Select } from '@/src/components/ui/Select';
 import { useAppActive } from '@/src/hooks/useAppActive';
-import { DESKTOP_QUERY, useMediaQuery } from '@/src/hooks/useMediaQuery';
-import { calculateAtmIv, calculateExpectedMove, calculateOiConcentration } from '@/src/lib/market-data/options/analytics';
-import type { OptionContract, OptionsChain, OptionsExpirations } from '@/src/lib/market-data/options/contracts';
+import {
+  calculateAtmIv,
+  calculateExpectedMove,
+  calculateOiConcentration,
+  type OiConcentrationLevel,
+} from '@/src/lib/market-data/options/analytics';
+import type { MarketTimestampKind, OptionContract, OptionsChain, OptionsExpirations } from '@/src/lib/market-data/options/contracts';
 import { MarketTracer } from '@/src/lib/market-data/realtime';
-import { parseStrikeLines, type StrikeLine } from '@/src/lib/analytics/chart-layers/strike-lines';
+import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
+import { formatBangkokDateTime, formatThaiDateOnly } from '@/src/lib/presentation/datetime';
+import type { StrikeLine } from '@/src/lib/analytics/chart-layers/strike-lines';
+import { readDrawnLines, toggleDrawnLines } from '@/src/lib/stock-detail/drawn-lines';
 import type { MarketDataLabel } from '@/src/lib/stock-detail/market-source';
 import {
   activityMetrics,
   buildStrikeRows,
-  computeVirtualWindow,
+  chainNotice,
+  compactCount,
+  contractFigures,
+  defaultExpiration,
+  daysBetween,
+  expirationLabel,
+  formatDollars,
   formatMoney,
   formatNumber,
   formatPercent,
   greekMetrics,
   hasAnyGreek,
-  isAtmStrike,
   isOutsideExpectedMove,
   moneyness,
+  nearestStrikeRows,
   priceMetrics,
+  strikeDistancePercent,
   UNAVAILABLE,
-  type Moneyness,
-  type OptionMetric,
+  WIDE_SPREAD_PERCENT,
   type StrikeRow,
 } from '@/src/lib/stock-detail/options-chain-view';
 import {
@@ -41,358 +51,268 @@ import {
   optionsChainCoordinator,
   optionsExpirationsCoordinator,
 } from '@/src/lib/stock-detail/options-source';
-import { cn } from '@/src/utils/cn';
 import { buildOptionPurchaseQuote, type OptionPurchaseQuoteSnapshot } from '@/src/lib/portfolio/options/purchase';
 import { OptionPortfolioSheet } from './OptionPortfolioSheet';
+import styles from './analysis.module.css';
 
 const optionsTracer = new MarketTracer();
 
-/**
- * Fallback height of the scroll viewport, in px, used for the very first window
- * before the scroller has been measured. The real height is read from the DOM.
- */
-const VIEWPORT_HEIGHT = 512;
-/**
- * Height assumed for a row that has not been measured yet. Rows are NEVER forced
- * to this height — it only seeds the virtual window, and every mounted row
- * reports its true height back through a ResizeObserver. Pinning rows to a
- * constant was the original overlap defect.
- */
-const ROW_ESTIMATE_DESKTOP = 198;
-const ROW_ESTIMATE_MOBILE = 464;
-const OVERSCAN = 3;
+/** This date has nothing to show, as opposed to a request worth trying again. */
+const hasNoContracts = (failure: { reason: string; retryable: boolean } | null) => failure !== null && !failure.retryable
+  && ['chain-unavailable', 'insufficient-coverage', 'expired-expiration'].includes(failure.reason);
 
-/** Desktop keeps the classic Call | Strike | Put ledger; the strike column is deliberately narrow. */
-const GRID_TEMPLATE = 'md:grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)]';
+type Side = 'call' | 'put';
+const STRIKE_RANGES = [5, 10, 20, 50] as const;
+/** Strikes shown before the reader asks for more. */
+const NEAR_STRIKES = 5;
+/** Below this share of filled fields the chain is only a rough guide. */
+const LOW_COMPLETENESS = 0.5;
+/** How many expiries the page may skip by itself when one comes back empty. */
+const MAX_AUTO_SKIPS = 3;
 
-const MONEYNESS_BADGE: Record<Moneyness, string> = {
-  ITM: 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200',
-  ATM: 'border-[#D4FF00]/50 bg-[#D4FF00]/10 text-[#D4FF00]',
-  OTM: 'border-slate-700 bg-slate-800/50 text-slate-400',
+const MONEYNESS_COPY = {
+  ITM: 'ITM · ใช้สิทธิตอนนี้ได้กำไรส่วนต่าง',
+  ATM: 'ATM · ใกล้ราคาหุ้น',
+  OTM: 'OTM · ใช้สิทธิตอนนี้ยังไม่ได้อะไร',
+} as const;
+
+const CHAIN_STATUS_COPY = {
+  live: 'ข้อมูลสด',
+  delayed: 'ข้อมูลล่าช้า',
+  cached: 'ข้อมูลที่บันทึกไว้',
+  stale: 'ข้อมูลเก่ากว่าปกติ',
+} as const;
+
+/** The stock price's own state, which is separate from the contracts'. */
+const UNDERLYING_COPY: Readonly<Record<string, string>> = {
+  'REAL-TIME': 'ราคาสด',
+  DELAYED: 'ราคาล่าช้า',
+  CACHED: 'ราคาที่บันทึกไว้',
+  STALE: 'ราคาเก่ากว่าปกติ',
+  'END-OF-DAY': 'ราคาปิดตลาด',
 };
 
-/** One label-over-value cell. Stacking keeps 4 columns readable down to a 320px screen. */
-function MetricCell({ metric }: { metric: OptionMetric }) {
-  return (
-    <div className="min-w-0" title={metric.title}>
-      <dt className="truncate text-[10px] uppercase leading-tight tracking-wide text-slate-500">{metric.label}</dt>
-      <dd className="truncate font-mono text-[11px] leading-tight tabular-nums text-slate-100">{metric.value}</dd>
-    </div>
-  );
+const TIMESTAMP_COPY = {
+  exchange: 'ราคา ณ',
+  provider: 'ข้อมูล ณ',
+  receipt: 'รับเมื่อ',
+} as const satisfies Record<MarketTimestampKind, string>;
+
+function DataStamp({ status, delayedMinutes, asOf, timestampKind }: {
+  status: OptionsChain['status'] | undefined;
+  delayedMinutes: number | null | undefined;
+  asOf: string | undefined;
+  timestampKind: MarketTimestampKind | undefined;
+}) {
+  if (!status || !asOf) return <p>ยังไม่มีข้อมูลออปชัน</p>;
+  const delay = status === 'delayed' && delayedMinutes ? ` ${delayedMinutes} นาที` : '';
+  return <p>{CHAIN_STATUS_COPY[status]}{delay} · {TIMESTAMP_COPY[timestampKind ?? 'receipt']} {formatBangkokDateTime(asOf)}</p>;
 }
 
-function MetricGrid({ metrics, label }: { metrics: OptionMetric[]; label: string }) {
-  return (
-    <dl aria-label={label} className="grid grid-cols-4 gap-x-2 gap-y-1">
-      {metrics.map((metric) => <MetricCell key={metric.key} metric={metric} />)}
-    </dl>
-  );
+/** "สูงกว่า 3.0%": where a strike stands against the stock price. */
+function distanceText(strike: number, spot: number): string {
+  const distance = strikeDistancePercent(strike, spot);
+  if (distance === null) return UNAVAILABLE;
+  if (Math.abs(distance) < 0.05) return 'เท่าราคาหุ้น';
+  return `${distance > 0 ? 'สูงกว่า' : 'ต่ำกว่า'} ${Math.abs(distance).toFixed(1)}%`;
 }
 
-/**
- * One side of a strike.
- *
- * The layout is a plain vertical stack — status + contract, prices, activity,
- * Greeks, actions — so nothing is absolutely positioned and no element can land
- * on top of another. The contract symbol truncates with the full value kept in
- * `title` and in the DOM; it is never abbreviated away.
- */
-function ContractBlock({ contract, side, spot, className, greeksEntitled, onOpen, onAdd, onStrike }: {
-  contract: OptionContract | null;
-  side: 'call' | 'put';
-  spot: number;
-  className?: string;
-  /** False strips the Greeks row entirely; the server sent no Greeks either. */
-  greeksEntitled: boolean;
+const SpotLine = ({ spot }: { spot: number }) => (
+  <p className={styles.spot} data-testid="options-spot-line">ราคาหุ้น {formatDollars(spot)}</p>
+);
+
+interface RowActions {
   onOpen: (contract: OptionContract) => void;
   onAdd: (contract: OptionContract) => void;
   onStrike: (contract: OptionContract) => void;
-}) {
-  const sideLabel = side === 'call' ? 'CALL' : 'PUT';
-  if (!contract) {
-    return (
-      <div
-        data-testid={`option-cell-${side}-empty`}
-        className={cn(
-          'flex min-h-14 items-center justify-center border-t border-slate-800/70 px-3 py-3 text-slate-600',
-          'md:min-h-0 md:border-t-0',
-          className,
-        )}
-      >
-        <span aria-hidden="true" className="font-mono">{UNAVAILABLE}</span>
-        <span className="sr-only">{`ผู้ให้บริการไม่มีสัญญา ${sideLabel} ที่ราคาใช้สิทธินี้`}</span>
-      </div>
-    );
-  }
-
-  const state = moneyness(contract, spot);
-  return (
-    <div
-      data-testid={`option-cell-${side}`}
-      className={cn('flex min-w-0 flex-col gap-2 border-t border-slate-800/70 px-3 py-2.5 md:border-t-0', className)}
-    >
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        {/* Badges never shrink; the contract symbol is the element that truncates. */}
-        <span className="flex shrink-0 items-center gap-1.5">
-          <span className={cn(
-            'rounded px-1.5 py-0.5 text-[10px] font-semibold leading-tight',
-            side === 'call' ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300',
-          )}>
-            {sideLabel}
-          </span>
-          <span className={cn('rounded border px-1.5 py-0.5 text-[10px] font-medium leading-tight', MONEYNESS_BADGE[state])}>
-            {state}
-          </span>
-        </span>
-        <span
-          title={contract.contractSymbol}
-          data-testid="option-contract-symbol"
-          className="min-w-0 truncate font-mono text-[10px] leading-tight text-slate-500"
-        >
-          {contract.contractSymbol}
-        </span>
-      </div>
-
-      <MetricGrid label={`ราคา ${sideLabel}`} metrics={priceMetrics(contract)} />
-      <MetricGrid label={`สภาพคล่อง ${sideLabel}`} metrics={activityMetrics(contract, spot)} />
-
-      {greeksEntitled && (
-        <dl aria-label={`Greeks ${sideLabel}`} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 border-t border-slate-800/60 pt-1.5">
-          {greekMetrics(contract).map((metric) => (
-            <div key={metric.key} className="flex items-baseline gap-1 text-[10px]" title={metric.title}>
-              <dt className="text-slate-500">{metric.label}</dt>
-              <dd className="font-mono tabular-nums text-slate-300">{metric.value}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-
-      {/*
-        Actions live in their own row at the end of the stack — never overlaid on
-        the text above. Touch targets are ≥44px on mobile and relax to 36px once
-        a pointer is likely.
-      */}
-      <div className="mt-auto flex flex-wrap gap-2 pt-0.5">
-        <button
-          type="button"
-          onClick={() => onStrike(contract)}
-          aria-label={`เพิ่มเส้น strike ${contract.strike} ของ ${sideLabel} ลงกราฟ`}
-          className="min-h-11 flex-1 rounded-md border border-slate-700 px-2 text-[11px] text-sky-300 hover:border-sky-500/60 hover:bg-sky-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 md:min-h-9 md:flex-none"
-        >
-          Strike line
-        </button>
-        <button
-          type="button"
-          onClick={() => onOpen(contract)}
-          aria-label={`เปิด Simulator สำหรับสัญญา ${contract.contractSymbol}`}
-          className="min-h-11 flex-1 rounded-md border border-[#D4FF00]/40 px-2 text-[11px] text-[#D4FF00] hover:bg-[#D4FF00]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4FF00] md:min-h-9 md:flex-none"
-        >
-          Simulator
-        </button>
-        <LockedFeatureButton
-          capability="portfolio.options.create"
-          source={`analysis.options-chain-add-${side}`}
-          onActivate={() => onAdd(contract)}
-          aria-describedby={undefined}
-          className="min-h-11 flex-1 justify-center rounded-md border border-emerald-400/40 px-2 text-[11px] text-emerald-300 hover:bg-emerald-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 md:min-h-9 md:flex-none"
-          data-testid={`option-add-to-portfolio-${side}`}
-        >
-          เพิ่มเข้าพอร์ต
-        </LockedFeatureButton>
-      </div>
-    </div>
-  );
+  /** Ids of the lines on the chart now; pressing one again takes it off. */
+  drawn: ReadonlySet<string>;
 }
 
-/**
- * One strike.
- *
- * A single DOM tree serves both presentations, so the two can never drift:
- *  - **< md** it is a card — strike headline on top, then CALL and PUT as
- *    separate stacked sections;
- *  - **≥ md** the same three children become the Call | Strike | Put columns
- *    (`order-*` puts the strike back in the middle) of an auto-height grid row.
- */
-function StrikeRowView({ row, spot, outsideExpectedMove, greeksEntitled, onOpen, onAdd, onStrike }: {
+function StrikeRowView({ row, side, spot, outsideExpectedMove, greeksEntitled, expanded, onToggle, ...actions }: RowActions & {
   row: StrikeRow;
+  side: Side;
   spot: number;
   outsideExpectedMove: boolean;
   greeksEntitled: boolean;
-  onOpen: (contract: OptionContract) => void;
-  onAdd: (contract: OptionContract) => void;
-  onStrike: (contract: OptionContract) => void;
+  expanded: boolean;
+  onToggle: () => void;
 }) {
-  const atm = isAtmStrike(row.strike, spot);
+  const contract = row[side];
+  const place = (
+    <span className="min-w-0">
+      <span className="block text-[19px] font-semibold leading-6">{formatMoney(row.strike)}</span>
+      <span className="block text-[13px] leading-5 text-[var(--a-ink-3)]">
+        {distanceText(row.strike, spot)}{outsideExpectedMove ? ' · นอกช่วงที่ตลาดคาด' : ''}
+      </span>
+    </span>
+  );
   return (
-    <article
-      data-testid="options-strike-row"
-      aria-label={`Strike ${row.strike}`}
-      className={cn(
-        'grid grid-cols-1 overflow-hidden rounded-xl border bg-slate-900/30',
-        'md:rounded-none md:border-x-0 md:border-b md:border-t-0 md:bg-transparent',
-        GRID_TEMPLATE,
-        atm ? 'border-[#D4FF00]/40 md:bg-[#D4FF00]/[0.04]' : 'border-slate-800',
-      )}
-    >
-      <div className={cn(
-        'flex items-center justify-between gap-2 bg-slate-950/50 px-3 py-2 md:order-2 md:flex-col md:items-center md:justify-center md:gap-1 md:border-x md:border-slate-800 md:px-1.5 md:py-3',
-        atm && 'md:bg-transparent',
-      )}>
-        <span className="flex items-baseline gap-2">
-          <span className="font-mono text-base font-bold tabular-nums text-white md:text-sm">{formatMoney(row.strike)}</span>
-          {atm && <span className="rounded border border-[#D4FF00]/50 px-1 text-[10px] font-semibold text-[#D4FF00] md:hidden">ATM</span>}
-        </span>
-        {outsideExpectedMove && (
-          <span
-            title="ราคาใช้สิทธินี้อยู่นอกกรอบ Expected Move"
-            className="shrink-0 text-right text-[10px] leading-tight text-amber-300 md:text-center"
-          >
-            นอกกรอบ<span className="md:hidden"> Expected Move</span>
+    <article data-testid="options-strike-row" aria-label={`Strike ${row.strike}`} className={styles.strike}>
+      {contract ? (
+        <button type="button" aria-expanded={expanded} onClick={onToggle} className={styles.strikeButton}>
+          {place}
+          <span className="flex flex-none items-center gap-2 text-lg">
+            {formatDollars(contractFigures(contract).cost)}
+            <ChevronDown aria-hidden="true" size={18} className={`text-[var(--a-ink-3)] ${expanded ? 'rotate-180' : ''}`} />
           </span>
-        )}
-      </div>
-      <ContractBlock contract={row.call} side="call" spot={spot} className="md:order-1" greeksEntitled={greeksEntitled} onOpen={onOpen} onAdd={onAdd} onStrike={onStrike} />
-      <ContractBlock contract={row.put} side="put" spot={spot} className="md:order-3" greeksEntitled={greeksEntitled} onOpen={onOpen} onAdd={onAdd} onStrike={onStrike} />
+        </button>
+      ) : (
+        <div className={styles.strikeButton} data-testid={`option-cell-${side}-empty`}>
+          {place}
+          <span className="pr-[26px] text-lg text-[var(--a-ink-3)]" aria-hidden="true">{UNAVAILABLE}</span>
+          <span className="sr-only">{`ไม่มีสัญญา ${side === 'call' ? 'Call' : 'Put'} ที่ราคานี้`}</span>
+        </div>
+      )}
+      {contract && expanded ? <ContractPanel contract={contract} spot={spot} greeksEntitled={greeksEntitled} {...actions} /> : null}
     </article>
   );
 }
 
-/**
- * Windowed options ledger with genuine auto-height rows.
- *
- * Every mounted row reports its measured height back, so the virtual window is
- * computed from real heights rather than a constant. One scroll container owns
- * both axes: the page itself never scrolls sideways.
- */
-function VirtualOptionsTable({ rows, spot, expectedMove, greeksEntitled, onOpen, onAdd, onStrike }: {
+function ContractPanel({ contract, spot, greeksEntitled, onOpen, onAdd, onStrike, drawn }: RowActions & {
+  contract: OptionContract;
+  spot: number;
+  greeksEntitled: boolean;
+}) {
+  const [bid, ask, ...prices] = priceMetrics(contract);
+  const { breakEven, spreadPercent } = contractFigures(contract);
+  const wide = spreadPercent !== null && spreadPercent > WIDE_SPREAD_PERCENT;
+  const dollars = (value: string) => value === UNAVAILABLE ? value : `$${value}`;
+  const deep = [...prices, ...activityMetrics(contract, spot), ...(greeksEntitled ? greekMetrics(contract) : [])];
+  const isDrawn = drawn.has(`option:${contract.contractSymbol}`);
+  return (
+    <div className={styles.panel} data-testid={`option-cell-${contract.type}`}>
+      <dl className={styles.facts}>
+        <div><dt>คุ้มทุนวันหมดอายุ</dt><dd>{formatDollars(breakEven)}</dd></div>
+        <div><dt>ราคาซื้อ / ขาย (Ask / Bid)</dt><dd>{dollars(ask.value)} / {dollars(bid.value)}</dd></div>
+        <div>
+          <dt>ส่วนต่างซื้อขาย</dt>
+          <dd className={wide ? 'text-[var(--a-warn)]' : ''} data-testid="option-spread">
+            {spreadPercent === null ? UNAVAILABLE : `${spreadPercent.toFixed(1)}% ${wide ? 'กว้าง' : 'ปกติ'}`}
+          </dd>
+        </div>
+      </dl>
+      <details className={styles.disclosure}>
+        <summary>ค่าเชิงลึก <ChevronDown aria-hidden="true" size={18} /></summary>
+        <dl className={styles.facts} data-testid="option-deep-values">
+          {deep.map((metric) => <div key={metric.key}><dt>{metric.title}</dt><dd>{metric.value}</dd></div>)}
+          <div><dt>สถานะ</dt><dd>{MONEYNESS_COPY[moneyness(contract, spot)]}</dd></div>
+          <div><dt>รหัสสัญญา</dt><dd data-testid="option-contract-symbol" className="text-[13px]">{contract.contractSymbol}</dd></div>
+        </dl>
+        {greeksEntitled ? null : (
+          <div data-testid="options-greeks-locked"><LockedNotice capability="options.greeks.full" source="analysis.chain-greeks" /></div>
+        )}
+      </details>
+      <button type="button" onClick={() => onOpen(contract)} className={`${styles.primary} mt-2`}>ลองจำลองกำไร–ขาดทุน</button>
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <LockedFeatureButton
+          capability="portfolio.options.create"
+          source={`analysis.options-chain-add-${contract.type}`}
+          onActivate={() => onAdd(contract)}
+          className={styles.quiet}
+          data-testid={`option-add-to-portfolio-${contract.type}`}
+        >
+          เพิ่มเข้าพอร์ต
+        </LockedFeatureButton>
+        <button type="button" onClick={() => onStrike(contract)} className={styles.quiet}>
+          <span aria-live="polite">{isDrawn ? 'ตีเส้นแล้ว ✓' : 'ตีเส้นในกราฟ'}</span>
+        </button>
+      </div>
+      {isDrawn ? <DrawnNote /> : null}
+    </div>
+  );
+}
+
+/** One strike per row, cheapest strike first, with the stock price between its neighbours. */
+function StrikeList({ rows, side, spot, expectedMove, greeksEntitled, ...actions }: RowActions & {
   rows: StrikeRow[];
+  side: Side;
   spot: number;
   expectedMove?: { lower: number | null; upper: number | null };
   greeksEntitled: boolean;
-  onOpen: (contract: OptionContract) => void;
-  onAdd: (contract: OptionContract) => void;
-  onStrike: (contract: OptionContract) => void;
 }) {
-  const desktop = useMediaQuery(DESKTOP_QUERY);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const rowElements = useRef(new Map<number, HTMLElement>());
-  const observerRef = useRef<ResizeObserver | null>(null);
-  const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(VIEWPORT_HEIGHT);
-  const [heights, setHeights] = useState<ReadonlyMap<number, number>>(() => new Map());
-
-  const record = useCallback((index: number, element: HTMLElement) => {
-    const height = element.getBoundingClientRect().height;
-    if (!Number.isFinite(height) || height <= 0) return;
-    setHeights((current) => {
-      const known = current.get(index);
-      if (known !== undefined && Math.abs(known - height) < 0.5) return current;
-      const next = new Map(current);
-      next.set(index, height);
-      return next;
-    });
-  }, []);
-
-  const registerRow = useCallback((index: number) => (element: HTMLElement | null) => {
-    const previous = rowElements.current.get(index);
-    if (previous && previous !== element) observerRef.current?.unobserve(previous);
-    if (!element) { rowElements.current.delete(index); return; }
-    rowElements.current.set(index, element);
-    observerRef.current?.observe(element);
-    record(index, element);
-  }, [record]);
-
-  // Refs are attached before effects run, so the observer both picks up rows that
-  // mounted before it existed and keeps following later reflows (font swap,
-  // breakpoint change, a wrapped contract symbol).
-  useLayoutEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        for (const [index, element] of rowElements.current) {
-          if (element === entry.target) record(index, element);
-        }
-      }
-    });
-    observerRef.current = observer;
-    for (const element of rowElements.current.values()) observer.observe(element);
-    return () => { observer.disconnect(); observerRef.current = null; };
-  }, [record]);
-
-  useLayoutEffect(() => {
-    for (const [index, element] of rowElements.current) record(index, element);
-  });
-
-  useLayoutEffect(() => {
-    const element = scrollRef.current;
-    if (!element) return;
-    const sync = () => setViewportHeight((current) => {
-      const measured = element.clientHeight;
-      return Number.isFinite(measured) && measured > 0 && Math.abs(measured - current) >= 1 ? measured : current;
-    });
-    sync();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(sync);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-
-  const estimate = desktop ? ROW_ESTIMATE_DESKTOP : ROW_ESTIMATE_MOBILE;
-  const virtual = computeVirtualWindow({
-    count: rows.length,
-    scrollTop,
-    viewportHeight,
-    overscan: OVERSCAN,
-    estimate,
-    heights,
-  });
-  const onScroll = (event: UIEvent<HTMLDivElement>) => setScrollTop(event.currentTarget.scrollTop);
-
+  const [openStrike, setOpenStrike] = useState<number | null>(null);
+  const above = rows.findIndex((row) => row.strike > spot);
   return (
-    // The column header sits ABOVE the vertical scroller, not inside it, so it
-    // stays visible for free and the windowed offsets start at exactly 0. The
-    // horizontal scroller wraps both, so header and rows can never misalign.
-    <div className="overflow-hidden rounded-xl border border-slate-800">
-      <div className="overflow-x-auto">
-        <div className="md:min-w-[40rem]">
-          <div className={cn(
-            'hidden border-b border-slate-800 bg-[#101725] px-3 py-2 text-xs font-semibold text-slate-300 md:grid',
-            GRID_TEMPLATE,
-          )}>
-            <span>Call</span>
-            <span className="text-center">Strike</span>
-            <span>Put</span>
-          </div>
-          <div
-            ref={scrollRef}
-            onScroll={onScroll}
-            aria-label="Virtualized options chain"
-            data-testid="options-chain-scroller"
-            className="max-h-[75svh] overflow-y-auto overscroll-contain pb-3 md:max-h-[32rem] md:pb-0"
-          >
-            <div style={{ height: virtual.padTop }} aria-hidden="true" />
-            {rows.slice(virtual.start, virtual.end).map((row, offset) => {
-              const index = virtual.start + offset;
-              return (
-                // The gap between mobile cards is padding INSIDE the measured
-                // element, so measured heights and scroll offsets stay in step.
-                <div key={row.strike} ref={registerRow(index)} className="px-3 pt-3 md:px-0 md:pt-0">
-                  <StrikeRowView
-                    row={row}
-                    spot={spot}
-                    outsideExpectedMove={isOutsideExpectedMove(row.strike, expectedMove)}
-                    greeksEntitled={greeksEntitled}
-                    onOpen={onOpen}
-                    onAdd={onAdd}
-                    onStrike={onStrike}
-                  />
-                </div>
-              );
-            })}
-            <div style={{ height: virtual.padBottom }} aria-hidden="true" />
-          </div>
-        </div>
-      </div>
+    <div data-testid="options-strike-list">
+      {rows.map((row, index) => (
+        <Fragment key={row.strike}>
+          {index === above ? <SpotLine spot={spot} /> : null}
+          <StrikeRowView
+            row={row}
+            side={side}
+            spot={spot}
+            outsideExpectedMove={isOutsideExpectedMove(row.strike, expectedMove)}
+            greeksEntitled={greeksEntitled}
+            expanded={openStrike === row.strike}
+            onToggle={() => setOpenStrike((current) => current === row.strike ? null : row.strike)}
+            {...actions}
+          />
+        </Fragment>
+      ))}
+      {above === -1 ? <SpotLine spot={spot} /> : null}
+    </div>
+  );
+}
+
+/** Call and Put open interest on one scale, highest price on top. */
+function DrawnNote() {
+  return <p className={`${styles.small} mt-2`}>ดูเส้นได้ที่แท็บกราฟ › ออปชัน · แตะซ้ำเพื่อเอาออก</p>;
+}
+
+function OiConcentration({ levels, spot, drawn, onLine }: {
+  levels: OiConcentrationLevel[];
+  spot: number;
+  drawn: ReadonlySet<string>;
+  onLine: (level: OiConcentrationLevel) => void;
+}) {
+  const [openSymbol, setOpenSymbol] = useState<string | null>(null);
+  const sorted = [...levels].sort((left, right) => right.strike - left.strike || left.type.localeCompare(right.type));
+  const most = Math.max(0, ...sorted.map((level) => level.openInterest ?? 0));
+  const below = sorted.findIndex((level) => level.strike < spot);
+  return (
+    <div className="mt-3" data-testid="options-oi">
+      {sorted.map((level, index) => {
+        const open = openSymbol === level.contractSymbol;
+        const side = level.type === 'call' ? 'Call' : 'Put';
+        return (
+          <Fragment key={level.contractSymbol}>
+            {index === below ? <SpotLine spot={spot} /> : null}
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={`${side} ที่ ${formatMoney(level.strike)} คงค้าง ${formatNumber(level.openInterest, 0)} สัญญา`}
+              onClick={() => setOpenSymbol(open ? null : level.contractSymbol)}
+              className={styles.oiRow}
+            >
+              <span className="text-[var(--a-ink-2)]">{sorted[index - 1]?.strike === level.strike ? '' : formatMoney(level.strike)}</span>
+              <span
+                className={styles.oiBar}
+                style={{
+                  width: `${most > 0 ? ((level.openInterest ?? 0) / most) * 100 : 0}%`,
+                  background: level.type === 'call' ? 'var(--a-main)' : 'var(--a-put)',
+                }}
+              />
+              <span className="text-right text-[var(--a-ink-2)]">{compactCount(level.openInterest)}</span>
+            </button>
+            {open ? (
+              <div className={styles.panel}>
+                <dl className={styles.facts}>
+                  <div><dt>{side} คงค้าง (OI)</dt><dd>{formatNumber(level.openInterest, 0)}</dd></div>
+                  <div><dt>ซื้อขายวันนี้ (Volume)</dt><dd>{formatNumber(level.volume, 0)}</dd></div>
+                  <div><dt>ห่างจากราคาหุ้น</dt><dd>{formatDollars(level.distance)}</dd></div>
+                  <div><dt>คะแนนความกระจุก (Score)</dt><dd>{formatNumber(level.score)}</dd></div>
+                </dl>
+                <button type="button" onClick={() => onLine(level)} className={styles.quiet}>
+                  <span aria-live="polite">{drawn.has(`oi:${level.contractSymbol}`) ? 'เพิ่มลงกราฟแล้ว ✓' : 'เพิ่มลงกราฟ'}</span>
+                </button>
+                {drawn.has(`oi:${level.contractSymbol}`) ? <DrawnNote /> : null}
+              </div>
+            ) : null}
+          </Fragment>
+        );
+      })}
+      {below === -1 ? <SpotLine spot={spot} /> : null}
     </div>
   );
 }
@@ -434,27 +354,14 @@ export function optionsPanelRetrySeconds(
   return code === 'rate-limited' ? Math.ceil(fallbackCooldownMs / 1_000) : 0;
 }
 
-/** A headline metric card: value first, method and sample size underneath. */
-function SummaryCard({ title, value, detail, children }: {
-  title: string;
-  value: string;
-  detail: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <article className="flex min-w-0 flex-col rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-      <h3 className="text-xs text-slate-500">{title}</h3>
-      <p className="mt-1 break-words font-mono text-lg font-bold leading-tight tabular-nums text-white sm:text-xl">{value}</p>
-      <p className="mt-1 text-[10px] leading-snug text-slate-400">{detail}</p>
-      {children}
-    </article>
-  );
-}
-
-export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
+export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now: pageNow, marketClosed = false, onBack }: {
   symbol: string;
   acceptedPrice: number | null;
   underlyingLabel: MarketDataLabel | null;
+  /** The page's exchange clock, for counting days to each expiry. */
+  now: string;
+  marketClosed?: boolean;
+  onBack: () => void;
 }) {
   const router = useRouter();
   const appActive = useAppActive();
@@ -474,12 +381,21 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const [strikeRange, setStrikeRange] = useState(20);
+  const [showMore, setShowMore] = useState(false);
+  const [side, setSide] = useState<Side>('call');
+  const [drawn, setDrawn] = useState<ReadonlySet<string>>(() => new Set(readDrawnLines(symbol, pageNow).map((line) => line.id)));
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [now, setNow] = useState(0);
   const [saveData] = useState(() => typeof navigator !== 'undefined' && Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData));
   const [userStarted, setUserStarted] = useState(false);
   const [portfolioQuote, setPortfolioQuote] = useState<OptionPurchaseQuoteSnapshot | null>(null);
   const generation = useRef(0);
+  /** Once the reader picks a date, the page never moves off it by itself. */
+  const userPicked = useRef(false);
+  const autoSkips = useRef(0);
+  const today = exchangeSessionDate(pageNow, US_EQUITY_TIMEZONE) ?? pageNow.slice(0, 10);
+  // The expected range counts its days from the UTC date, which turns over before New York's.
+  const rangeDay = pageNow.slice(0, 10) > today ? pageNow.slice(0, 10) : today;
 
   useEffect(() => {
     if (!cooldownUntil) return;
@@ -505,14 +421,23 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
       if (generation.current !== requestGeneration) return;
       if (!outcome.data) throw Object.assign(new Error('Expiration response validation failed'), { code: 'invalid-response' });
       setExpirations(outcome.data);
-      setExpiration((current) => outcome.expirations.includes(current) ? current : '');
+      setExpiration((current) => outcome.expirations.includes(current) ? current : defaultExpiration(outcome.expirations, rangeDay));
       if (!outcome.expirations.length) setError({ code: 'not-found', message: 'ไม่พบวันหมดอายุจริงจากผู้ให้บริการ' });
     } catch (cause) {
       if (generation.current !== requestGeneration) return;
       setExpirations(null); setChain(null);
       setError({ code: (cause as { code?: string }).code, message: cause instanceof Error ? cause.message : 'Options expirations unavailable' });
     } finally { if (generation.current === requestGeneration) setLoading(false); }
-  }, [symbol]);
+  }, [symbol, rangeDay]);
+
+  const skipEmptyExpiration = useCallback((empty: string): boolean => {
+    if (userPicked.current || autoSkips.current >= MAX_AUTO_SKIPS) return false;
+    const next = [...(expirations?.expirations ?? [])].sort().find((value) => value > empty);
+    if (!next) return false;
+    autoSkips.current += 1;
+    setExpiration(next);
+    return true;
+  }, [expirations]);
 
   const requestChain = useCallback(async (targetExpiration: string, force = false) => {
     if (!targetExpiration || !navigator.onLine || (!force && Date.now() < cooldownUntil)) return;
@@ -530,6 +455,7 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
         { wallsEntitled: false },
       );
       if (!outcome.ok || !outcome.chain) {
+        if (generation.current === requestGeneration && hasNoContracts(outcome.classification) && skipEmptyExpiration(targetExpiration)) return;
         const retry = optionsPanelRetrySeconds(
           outcome.classification?.reason,
           outcome.retryAfterSeconds,
@@ -539,12 +465,13 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
         throw Object.assign(new Error(errorLabel(outcome.classification?.reason)), { code: outcome.classification?.reason });
       }
       if (generation.current !== requestGeneration) return;
+      if (outcome.chain.calls.length + outcome.chain.puts.length === 0 && skipEmptyExpiration(targetExpiration)) return;
       setChain(outcome.chain); setCooldownUntil(0); setNow(Date.now());
     } catch (cause) {
       if (generation.current !== requestGeneration) return;
       setError({ code: (cause as { code?: string }).code, message: cause instanceof Error ? cause.message : 'Options chain unavailable' });
     } finally { if (generation.current === requestGeneration) setLoading(false); }
-  }, [acceptedPrice, cooldownUntil, symbol]);
+  }, [acceptedPrice, cooldownUntil, skipEmptyExpiration, symbol]);
 
   useEffect(() => {
     if (!chainEntitled || !appActive || (saveData && !userStarted) || expirations || error) return;
@@ -588,15 +515,15 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
     });
   }, [spot, symbol, underlyingLabel]);
   const rows = useMemo(
-    () => canonicalChain ? buildStrikeRows(canonicalChain, strikeRange) : [],
-    [canonicalChain, strikeRange],
+    () => !canonicalChain ? [] : showMore ? buildStrikeRows(canonicalChain, strikeRange) : nearestStrikeRows(canonicalChain, NEAR_STRIKES),
+    [canonicalChain, showMore, strikeRange],
   );
   const analytics = useMemo(() => canonicalChain ? {
     atm: calculateAtmIv(canonicalChain),
     expectedMove: calculateExpectedMove(canonicalChain),
     oi: calculateOiConcentration(canonicalChain),
   } : null, [canonicalChain]);
-  /** Alpaca-shaped chains carry no IV/Greeks at all; say so once instead of on all 40 rows. */
+  /** Alpaca-shaped chains carry no IV/Greeks at all; say so once instead of on every row. */
   const greeksMissing = useMemo(
     () => rows.length > 0 && !rows.some((row) => (row.call && hasAnyGreek(row.call)) || (row.put && hasAnyGreek(row.put))),
     [rows],
@@ -604,18 +531,15 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1_000));
   const displayedError = error ? optionsPanelErrorLabel(error.code, cooldown) : null;
 
-  const addChartLine = (line: StrikeLine) => {
-    const key = `nexora:strike-lines:${symbol.toUpperCase()}:v1`;
-    const current = parseStrikeLines(window.localStorage.getItem(key));
-    window.localStorage.setItem(key, JSON.stringify([...current.filter((item) => item.id !== line.id), line]));
+  const toggleChartLines = (...lines: StrikeLine[]) => {
+    setDrawn(new Set(toggleDrawnLines(symbol, lines, pageNow).map((line) => line.id)));
   };
   const addStrike = (contract: OptionContract) => {
-    addChartLine({ id: `option:${contract.contractSymbol}`, price: contract.strike, label: `${contract.type === 'call' ? 'Call' : 'Put'} ${contract.expiration}`, optionType: contract.type, expiration: contract.expiration, visible: true });
+    toggleChartLines({ id: `option:${contract.contractSymbol}`, price: contract.strike, label: `${contract.type === 'call' ? 'Call' : 'Put'} ${contract.expiration}`, optionType: contract.type, expiration: contract.expiration, visible: true });
   };
   const addExpectedMove = () => {
     if (!chain || !analytics || analytics.expectedMove.lower === null || analytics.expectedMove.upper === null) return;
-    addChartLine({ id: `expected-move:${chain.expiration}:lower`, price: analytics.expectedMove.lower, label: `Expected Move lower ${chain.expiration}`, optionType: 'put', expiration: chain.expiration, visible: true });
-    addChartLine({ id: `expected-move:${chain.expiration}:upper`, price: analytics.expectedMove.upper, label: `Expected Move upper ${chain.expiration}`, optionType: 'call', expiration: chain.expiration, visible: true });
+    toggleChartLines({ id: `expected-move:${chain.expiration}:lower`, price: analytics.expectedMove.lower, label: `Expected Move lower ${chain.expiration}`, optionType: 'put', expiration: chain.expiration, visible: true }, { id: `expected-move:${chain.expiration}:upper`, price: analytics.expectedMove.upper, label: `Expected Move upper ${chain.expiration}`, optionType: 'call', expiration: chain.expiration, visible: true });
   };
   const openSimulator = (contract: OptionContract) => {
     const query = new URLSearchParams({ symbol, expiration: contract.expiration, contract: contract.contractSymbol });
@@ -632,218 +556,214 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel }: {
   };
   const closePortfolioSheet = useCallback(() => setPortfolioQuote(null), []);
 
+  const page = (body: React.ReactNode, testId?: string) => (
+    <div className={`${styles.root} ${styles.toEnd} ${styles.page} min-h-dvh`} data-testid={testId}>
+      <header className="flex min-h-16 items-center gap-1 pl-2 pr-5">
+        <button type="button" aria-label="กลับไปบทวิเคราะห์" onClick={onBack} className="flex size-11 flex-none items-center justify-center rounded-full">
+          <ArrowLeft aria-hidden="true" size={22} />
+        </button>
+        <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">ออปชัน {symbol}</h1>
+        <p className="flex-none text-lg" data-testid="options-stock-price">{formatDollars(spot)}</p>
+      </header>
+      {body}
+    </div>
+  );
+
   if (!chainEntitled) {
-    return (
-      <section className="space-y-3 rounded-2xl border border-slate-800 bg-[#151B28] p-5" data-testid="options-chain-panel-locked">
-        <div>
-          <h2 className="font-bold text-white">Options Chain · {symbol}</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            สัญญาจริงรายแถว ทั้ง strike, วันหมดอายุ, Bid/Ask, Volume และ Open Interest
-          </p>
-        </div>
+    return page(
+      <div className={styles.section}>
+        <h2 className="text-2xl font-semibold">ดูราคาออปชันทุกวันหมดอายุ</h2>
+        <p className="mb-4 mt-2 text-[15px] leading-7 text-[var(--a-ink-2)]">เห็นราคาใช้สิทธิ (Strike) เงินที่จ่ายต่อสัญญา ปริมาณซื้อขาย และสัญญาคงค้าง</p>
         <LockedNotice capability="options.chain.basic" source="analysis.options-chain" />
-      </section>
+      </div>,
+      'options-chain-panel-locked',
     );
   }
 
   if (saveData && !userStarted) {
-    return (
-      <section className="rounded-2xl border border-slate-800 bg-[#151B28] p-5">
-        <Activity className="text-sky-300" />
-        <h2 className="mt-2 font-bold text-white">Options Chain</h2>
-        <p className="mt-2 text-sm text-slate-400">Data Saver เปิดอยู่ ระบบจึงรอให้คุณเริ่มโหลดข้อมูล Options โดยตรง</p>
-        <Button className="mt-3 min-h-11" onClick={() => { setUserStarted(true); setError(null); }}>โหลด Options Chain</Button>
-      </section>
+    return page(
+      <div className={styles.section}>
+        <h2 className="text-2xl font-semibold">เปิดโหมดประหยัดเน็ตอยู่</h2>
+        <p className="mt-2 text-[15px] leading-7 text-[var(--a-ink-2)]">กดปุ่มเมื่อพร้อมโหลดข้อมูลออปชัน</p>
+        <button type="button" className={`${styles.primary} mt-5`} onClick={() => { setUserStarted(true); setError(null); }}>โหลดออปชันเชน</button>
+      </div>,
     );
   }
 
+  const dates = [...(expirations?.expirations ?? [])].sort();
+  const move = analytics?.expectedMove;
+  const hasMove = move !== undefined && move.lower !== null && move.upper !== null && move.upper > move.lower;
+  const lowData = chain !== null && chain.completeness < LOW_COMPLETENESS;
+  const roughDigits = spot !== null && spot >= 100 ? 0 : spot !== null && spot >= 20 ? 1 : 2;
+  const rough = (value: number) => `$${Math.max(0, value).toLocaleString('en-US', { minimumFractionDigits: roughDigits, maximumFractionDigits: roughDigits })}`;
+  const moveDrawn = chain !== null && drawn.has(`expected-move:${chain.expiration}:upper`);
+  const oiLevels = analytics ? [...analytics.oi.calls, ...analytics.oi.puts] : [];
+  const warnings = analytics && chain ? [...new Set((advancedEntitled
+    ? [...chain.warnings, ...analytics.atm.warnings, ...analytics.oi.warnings]
+    : chain.warnings).map(chainNotice))] : [];
+
   return <>
-    <section className="space-y-4 overflow-hidden rounded-2xl border border-slate-800 bg-[#151B28] p-4 md:p-6" data-testid="options-chain-panel">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="font-bold text-white">Options Chain · {symbol}</h2>
-          <p className="mt-1 text-xs leading-relaxed text-slate-400">
-            {advancedEntitled
-              ? 'ข้อมูลสัญญาจริงแบบอ่านอย่างเดียว พร้อม ATM IV, Expected Move และ OI concentration'
-              : 'ข้อมูลสัญญาจริงแบบอ่านอย่างเดียว: strike, วันหมดอายุ, Bid/Ask, Volume และ Open Interest'}
-          </p>
+    {page(<>
+      <div className="flex items-center gap-1 pr-2">
+        <div className={`${styles.rail} min-w-0 flex-1`} role="group" aria-label="วันหมดอายุออปชัน" data-testid="options-expirations">
+          {dates.length ? dates.map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={value === expiration}
+              className={styles.pill}
+              onClick={() => { userPicked.current = true; setError(null); setExpiration(value); }}
+            >
+              {expirationLabel(value, today)} · {daysBetween(today, value) === 0 ? 'วันนี้' : `${daysBetween(today, value) ?? UNAVAILABLE} วัน`}
+            </button>
+          )) : <span className="flex min-h-11 items-center text-[15px] text-[var(--a-ink-3)]">วันหมดอายุ {UNAVAILABLE}</span>}
         </div>
-        <Button
-          variant="outline"
-          className="min-h-11 shrink-0 md:min-h-10"
+        <button
+          type="button"
+          aria-label={cooldown ? `โหลดใหม่ได้ในอีก ${cooldown} วินาที` : 'โหลดข้อมูลออปชันใหม่'}
           disabled={loading || cooldown > 0 || !appActive}
-          onClick={() => chain ? void requestChain(expiration, true) : void requestExpirations()}
+          onClick={() => void (chain ? requestChain(expiration, true) : requestExpirations())}
+          className="flex size-11 flex-none items-center justify-center rounded-full text-[var(--a-ink-2)]"
         >
-          <RefreshCw size={14} />{cooldown ? ` ${cooldown}s` : ' Refresh'}
-        </Button>
+          {cooldown ? <span className="text-[13px]">{cooldown}s</span> : <RefreshCw aria-hidden="true" size={19} className={loading ? 'motion-safe:animate-spin' : ''} />}
+        </button>
       </div>
 
-      <DataProvenance status={chain?.status ?? expirations?.status ?? (error ? 'unavailable' : 'delayed')} asOf={chain?.asOf ?? expirations?.asOf} timestampKind={chain?.timestampKind ?? expirations?.timestampKind} delayedMinutes={chain?.delayedMinutes ?? expirations?.delayedMinutes} reason={displayedError} />
-      <p className="break-words text-xs leading-relaxed text-slate-400" data-testid="options-underlying-provenance">
-        Underlying: {spot === null ? 'Unavailable' : formatMoney(spot)}
-        {spot !== null ? ` · ${underlyingLabel?.mode ?? 'UNAVAILABLE'} · ${underlyingLabel?.exchangeTimestamp ?? 'unknown time'}` : ''}
-      </p>
-
       {error && (
-        <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 text-sm text-amber-200">
-          <p className="leading-relaxed">{displayedError}</p>
-          <p className="mt-1 text-xs text-slate-400">ไม่มีการสร้างหรือเติม Options data ทดแทน</p>
-          <Button className="mt-3 min-h-11" variant="outline" disabled={loading || cooldown > 0} onClick={() => { setUserStarted(true); setError(null); }}>ลองใหม่</Button>
-        </div>
-      )}
-      {/*
-        * `ready` is the existing chain: a refresh over data already on screen
-        * is a background revalidation, and the Refresh button's own cooldown is
-        * the indicator for that. The mascot only appears when there is nothing
-        * to look at yet — and only once the wait has run past the grace, so
-        * fetching a cached expiration no longer flashes a grey panel.
-        */}
-      <KheawLoadingBoundary
-        loading={loading}
-        ready={Boolean(chain)}
-        message="กำลังโหลดข้อมูลออปชัน"
-        className="rounded-xl bg-slate-800/60"
-      >
-        {null}
-      </KheawLoadingBoundary>
-
-      {expirations && expirations.expirations.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="min-w-0 text-xs text-slate-400">
-            Expiration
-            <Select className="mt-1" aria-label="วันหมดอายุออปชัน" value={expiration} onChange={(event) => { setError(null); setExpiration(event.target.value); }}>
-              <option value="" disabled>เลือกวันหมดอายุ</option>
-              {expirations.expirations.map((value) => <option key={value} value={value}>{value}</option>)}
-            </Select>
-          </label>
-          <label className="min-w-0 text-xs text-slate-400">
-            Strike range
-            <Select className="mt-1" aria-label="ช่วง strike รอบราคาปัจจุบัน" value={strikeRange} onChange={(event) => setStrikeRange(Number(event.target.value))}>
-              {[5, 10, 20, 50].map((value) => <option key={value} value={value}>±{value}% around spot</option>)}
-            </Select>
-          </label>
+        <div role="alert" className={`${styles.section} pb-0`}>
+          <p className="text-base leading-7">{displayedError}</p>
+          <p className={styles.small}>ไม่ได้ใช้ตัวเลขอื่นมาแทน</p>
+          <button type="button" className={`${styles.secondary} mt-4`} disabled={loading || cooldown > 0} onClick={() => { setUserStarted(true); setError(null); }}>ลองใหม่</button>
         </div>
       )}
 
-      {chain && analytics && <>
-        {/*
-          ATM IV and Expected Move are both solved from implied volatility, which
-          the server withholds below Elite — so for a Pro reader these cards are
-          not rendered empty, they are not rendered at all, and the ledger below
-          keeps its full width.
-        */}
-        <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-          {advancedEntitled && (
-            <SummaryCard
-              title="ATM IV"
-              value={analytics.atm.iv === null ? UNAVAILABLE : formatPercent(analytics.atm.iv)}
-              detail={`robust median · ${analytics.atm.sampledContracts.length} contracts · DTE ${analytics.atm.dte} · confidence ${formatNumber(analytics.atm.confidence)}%`}
-            />
-          )}
-          {expectedMoveEntitled ? (
-            <SummaryCard
-              title="Expected Move"
-              value={analytics.expectedMove.move === null ? UNAVAILABLE : `±${formatMoney(analytics.expectedMove.move)} (${formatPercent(analytics.expectedMove.movePercent)})`}
-              detail={analytics.expectedMove.lower === null
-                ? 'ผู้ให้บริการไม่มี IV ที่ใช้คำนวณกรอบได้'
-                : `${formatMoney(analytics.expectedMove.lower)} – ${formatMoney(analytics.expectedMove.upper)}`}
-            >
-              {analytics.expectedMove.move !== null && (
-                <button
-                  type="button"
-                  onClick={addExpectedMove}
-                  className="mt-2 min-h-11 rounded-md border border-sky-500/30 px-2 text-xs text-sky-300 hover:bg-sky-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 md:min-h-9"
-                >
-                  เพิ่มกรอบลงกราฟ
+      <div className="px-5">
+        <KheawLoadingBoundary loading={loading} ready={Boolean(chain)} message="กำลังโหลดข้อมูลออปชัน" className="mt-6">
+          {null}
+        </KheawLoadingBoundary>
+      </div>
+
+      {chain && spot === null ? (
+        <p className={`${styles.section} text-base leading-7`}>ยังไม่มีราคาหุ้น จึงยังเทียบสัญญากับราคาไม่ได้</p>
+      ) : null}
+
+      {chain && analytics && spot !== null ? <>
+        <section className={styles.section} aria-label="ช่วงราคาที่ตลาดคาด">
+          {expectedMoveEntitled ? <>
+            <p className="text-[15px] text-[var(--a-ink-2)]">ถึง {expirationLabel(chain.expiration, today)} ตลาดคาดว่าราคาจะอยู่ในช่วง</p>
+            <p className="mt-1 text-[32px] font-semibold leading-tight" data-testid="options-expected-range">
+              {hasMove ? `${rough(move.lower!)} – ${rough(move.upper!)}` : UNAVAILABLE}
+            </p>
+            {hasMove ? <>
+              <div aria-hidden="true" className="relative mt-5 h-1.5 rounded-full bg-[var(--a-line)]">
+                <span className="absolute inset-y-0 left-[12%] right-[12%] rounded-full bg-[var(--a-main)]" />
+                <span className="absolute left-1/2 top-1/2 size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-[var(--a-bg)] bg-[var(--a-ink)]" />
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-x-4">
+                <p className="text-[15px] text-[var(--a-ink-2)]">ขึ้นหรือลงราว {formatPercent(move.movePercent, 1)}</p>
+                <button type="button" onClick={addExpectedMove} className={styles.link}>
+                  <span aria-live="polite">{moveDrawn ? 'ใส่กรอบในกราฟแล้ว ✓' : 'ใส่กรอบในกราฟ'}</span>
                 </button>
-              )}
-            </SummaryCard>
-          ) : (
-            <article className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-              <h3 className="text-xs text-slate-500">Expected Move</h3>
-              <p className="text-[10px] leading-snug text-slate-400">กรอบความผันผวนที่ตลาดคาดถึงวันหมดอายุ</p>
-              <LockedNotice capability="options.expected_move" source="analysis.expected-move" variant="row" />
-            </article>
-          )}
-          <SummaryCard
-            title="Spot / Expiration"
-            value={formatMoney(spot)}
-            detail={`${chain.expiration} · completeness ${formatPercent(chain.completeness, 0)}`}
-          />
-        </div>
-        {expectedMoveEntitled && (
-          <p className="rounded-lg bg-sky-500/5 p-3 text-xs leading-relaxed text-sky-200">Expected Move เป็นกรอบความผันผวนเชิงสถิติ ราคาอาจอยู่นอกกรอบได้ และกรอบนี้ไม่ใช่การรับประกัน</p>
-        )}
-
-        {rows.length > 0
-          // Keyed by the selection: a new expiration or strike range is a new
-          // list, so it remounts at the top with fresh measurements instead of
-          // leaving the reader parked among unrelated strikes.
-          ? <VirtualOptionsTable key={`${chain.expiration}:${strikeRange}`} rows={rows} spot={spot!} expectedMove={expectedMoveEntitled ? analytics.expectedMove : undefined} greeksEntitled={greeksEntitled} onOpen={openSimulator} onAdd={openPortfolioSheet} onStrike={addStrike} />
-          : <p className="rounded-lg border border-amber-500/20 p-3 text-sm text-amber-200">ไม่มีสัญญาจริงในช่วง strike ที่เลือก</p>}
-        {greeksEntitled && greeksMissing && (
-          <p className="text-[11px] leading-relaxed text-slate-500" data-testid="options-greeks-missing">
-            ผู้ให้บริการไม่ได้ส่งค่า IV/Greeks สำหรับสัญญาชุดนี้ ช่องที่ไม่มีข้อมูลจึงแสดงเป็น “{UNAVAILABLE}” และระบบไม่คำนวณแทน
-          </p>
-        )}
-        {!greeksEntitled && (
-          <div data-testid="options-greeks-locked">
-            <LockedNotice capability="options.greeks.full" source="analysis.chain-greeks" />
-          </div>
-        )}
-
-        {advancedEntitled ? (
-        <div className="grid gap-3 lg:grid-cols-2">
-          {([['Call OI Concentration', analytics.oi.calls], ['Put OI Concentration', analytics.oi.puts]] as const).map(([title, levels]) => (
-            <article key={title} className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/30 p-3">
-              <h3 className="text-sm font-semibold text-white">{title}</h3>
-              <ul className="mt-2 space-y-2">
-                {levels.length ? levels.map((level) => (
-                  <li key={level.contractSymbol} className="rounded-lg bg-slate-950/50 p-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-sm font-semibold tabular-nums text-white">{formatMoney(level.strike)}</span>
-                      <button
-                        type="button"
-                        onClick={() => addChartLine({ id: `oi:${level.contractSymbol}`, price: level.strike, label: `${level.type === 'call' ? 'Call' : 'Put'} OI ${chain.expiration}`, optionType: level.type, expiration: chain.expiration, visible: true })}
-                        aria-label={`เพิ่มระดับ OI ${level.strike} ลงกราฟ`}
-                        className="min-h-11 shrink-0 rounded-md border border-slate-700 px-3 text-[11px] text-sky-300 hover:border-sky-500/60 hover:bg-sky-500/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 md:min-h-9"
-                      >
-                        เพิ่มลงกราฟ
-                      </button>
-                    </div>
-                    <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 sm:grid-cols-4">
-                      <MetricCell metric={{ key: 'oi', label: 'OI', value: formatNumber(level.openInterest, 0), title: 'Open Interest · สัญญาคงค้าง' }} />
-                      <MetricCell metric={{ key: 'volume', label: 'Vol', value: formatNumber(level.volume, 0), title: 'Volume · จำนวนสัญญาที่ซื้อขายวันนี้' }} />
-                      <MetricCell metric={{ key: 'distance', label: 'Dist', value: formatMoney(level.distance), title: 'ระยะห่างจากราคาปัจจุบัน' }} />
-                      <MetricCell metric={{ key: 'score', label: 'Score', value: formatNumber(level.score), title: 'คะแนนความกระจุกตัวเชิงสถิติ' }} />
-                    </dl>
-                  </li>
-                )) : <li className="text-xs text-slate-500">{UNAVAILABLE} ไม่มีข้อมูล Open Interest จากผู้ให้บริการ</li>}
-              </ul>
-              <p className="mt-2 text-[10px] leading-snug text-slate-500">ระดับความกระจุกตัวเชิงสถิติ ไม่ใช่กำแพงราคาและไม่รับประกันการตอบสนองของราคา</p>
-            </article>
-          ))}
-        </div>
-        ) : (
-          <div data-testid="options-oi-concentration-locked">
-            <LockedNotice capability="options.chain.advanced" source="analysis.oi-concentration" />
-          </div>
-        )}
-
-        <details className="rounded-xl border border-slate-800 p-3 text-xs leading-relaxed text-slate-400">
-          <summary className="cursor-pointer text-slate-200">Methodology / warnings</summary>
-          {advancedEntitled && <>
-            <p className="mt-2 break-words">{analytics.oi.methodology}</p>
-            <p className="mt-1 break-words">ATM samples: {analytics.atm.sampledContracts.map((item) => `${item.type} ${item.strike}`).join(', ') || 'none'}</p>
+              </div>
+              {moveDrawn ? <DrawnNote /> : null}
+            </> : <p className={`${styles.small} mt-1`}>{analytics.atm.dte === 0 ? 'สัญญาหมดอายุวันนี้ จึงไม่เหลือวันให้คำนวณช่วง' : 'วันหมดอายุนี้ไม่มีค่า IV ที่ใช้คำนวณช่วงได้'}</p>}
+          </> : <>
+            <p className="mb-3 text-[15px] text-[var(--a-ink-2)]">ช่วงราคาที่ตลาดคาดถึงวันหมดอายุ</p>
+            <LockedNotice capability="options.expected_move" source="analysis.expected-move" />
           </>}
-          <ul className="mt-2 list-disc pl-5">
-            {[...new Set(advancedEntitled
-              ? [...chain.warnings, ...analytics.atm.warnings, ...analytics.oi.warnings]
-              : chain.warnings)].map((warning) => <li key={warning} className="break-words">{warning}</li>)}
-          </ul>
-        </details>
-      </>}
-    </section>
+          {lowData ? <p className={`${styles.warn} mt-2`} data-testid="options-low-completeness">ข้อมูลสัญญามาแค่ {formatPercent(chain.completeness, 0)} ใช้ดูคร่าว ๆ เท่านั้น</p> : null}
+          {marketClosed ? <p className={`${styles.warn} mt-1`}>ตลาดปิดอยู่ ราคาอาจเปลี่ยนเมื่อตลาดเปิด</p> : null}
+
+          <details className={`${styles.disclosure} mt-1`} data-testid="options-more-info">
+            <summary>ดูที่มาของตัวเลข <ChevronDown aria-hidden="true" size={18} /></summary>
+            <dl className={styles.facts}>
+              {hasMove && expectedMoveEntitled ? <>
+                <div><dt>ช่วงเต็ม (Expected Move)</dt><dd>{formatMoney(move.lower)} – {formatMoney(move.upper)}</dd></div>
+                <div><dt>ขึ้นหรือลง</dt><dd>±{formatMoney(move.move)} ({formatPercent(move.movePercent)})</dd></div>
+              </> : null}
+              {advancedEntitled ? <>
+                <div><dt>ATM IV</dt><dd>{formatPercent(analytics.atm.iv)}</dd></div>
+                <div><dt>ความมั่นใจของค่า IV (confidence)</dt><dd>{formatNumber(analytics.atm.confidence)}%</dd></div>
+                <div><dt>จำนวนสัญญาที่ใช้คิด</dt><dd>{analytics.atm.sampledContracts.length} สัญญา</dd></div>
+                <div><dt>สัญญาที่ใช้คิด</dt><dd>{analytics.atm.sampledContracts.map((item) => `${item.type === 'call' ? 'Call' : 'Put'} ${item.strike}`).join(', ') || UNAVAILABLE}</dd></div>
+              </> : null}
+              <div><dt>เหลือเวลา (DTE)</dt><dd>{analytics.atm.dte} วัน</dd></div>
+              <div><dt>วันหมดอายุ</dt><dd>{formatThaiDateOnly(chain.expiration)}</dd></div>
+              <div><dt>ความครบของข้อมูล</dt><dd>{formatPercent(chain.completeness, 0)}</dd></div>
+            </dl>
+            {expectedMoveEntitled ? <p className={`${styles.small} mt-2`}>เป็นช่วงจากสถิติความผันผวน ราคาออกนอกช่วงนี้ได้</p> : null}
+            {advancedEntitled ? <p className={`${styles.small} mt-2 break-words`}>คะแนนราคาที่คนถือเยอะคิดจาก OI 55% · Volume 15% · ระยะห่าง 15% · สภาพคล่อง 10% · ความใหม่ 5% ค่าไหนไม่มีจะเฉลี่ยน้ำหนักให้ส่วนที่เหลือ</p> : null}
+            {warnings.length ? (
+              <ul className={`${styles.small} mt-2 list-disc space-y-1 break-words pl-5`}>
+                {warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>
+            ) : null}
+          </details>
+        </section>
+
+        <section className={`${styles.pad} pb-7`} aria-label="ราคาออปชัน">
+          <div className={styles.toggle} role="group" aria-label="เลือกฝั่งออปชัน">
+            <button type="button" data-side="call" aria-pressed={side === 'call'} onClick={() => setSide('call')}>Call · มองขึ้น</button>
+            <button type="button" data-side="put" aria-pressed={side === 'put'} onClick={() => setSide('put')}>Put · มองลง</button>
+          </div>
+          {showMore ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="ช่วง Strike รอบราคาหุ้น">
+              <span className={styles.small}>รอบราคาหุ้น</span>
+              {STRIKE_RANGES.map((value) => (
+                <button key={value} type="button" aria-pressed={strikeRange === value} onClick={() => setStrikeRange(value)} className={styles.pill}>±{value}%</button>
+              ))}
+            </div>
+          ) : null}
+          <div className="mt-4 flex justify-between gap-4 pb-2 text-[13px] text-[var(--a-ink-3)]">
+            <span>ราคาใช้สิทธิ (Strike)</span>
+            <span className="text-right">จ่ายต่อ 1 สัญญา</span>
+          </div>
+          {rows.length > 0
+            // Keyed by the selection, so a row left open never reopens on another date or side.
+            ? <StrikeList key={`${chain.expiration}:${side}`} rows={rows} side={side} spot={spot} expectedMove={expectedMoveEntitled && hasMove ? analytics.expectedMove : undefined} greeksEntitled={greeksEntitled} onOpen={openSimulator} onAdd={openPortfolioSheet} onStrike={addStrike} drawn={drawn} />
+            : <p className={`${styles.warn} py-3`}>{showMore ? 'ไม่มีสัญญาในช่วงที่เลือก' : 'ไม่มีสัญญาในวันหมดอายุนี้'}</p>}
+          <button type="button" aria-expanded={showMore} onClick={() => setShowMore((shown) => !shown)} className={`${styles.secondary} mt-3`}>
+            {showMore ? 'ดูเฉพาะใกล้ราคา' : 'ดู Strike เพิ่ม'}
+          </button>
+          {greeksEntitled && greeksMissing ? (
+            <p className={`${styles.small} mt-3`} data-testid="options-greeks-missing">สัญญาชุดนี้ไม่มีค่า IV และ Greeks มาให้ ช่องที่ว่างจึงแสดงเป็น “{UNAVAILABLE}”</p>
+          ) : null}
+        </section>
+
+        <section className={`${styles.section} ${styles.alt}`} aria-label="ราคาที่คนถือสัญญาเยอะ">
+          <h2 className={styles.h2}>ราคาที่คนถือสัญญาเยอะ</h2>
+          {advancedEntitled ? <>
+            <p className="mt-1 flex gap-4 text-sm text-[var(--a-ink-2)]">
+              <span><span aria-hidden="true" className="text-[var(--a-main)]">■</span> Call</span>
+              <span><span aria-hidden="true" className="text-[var(--a-put)]">■</span> Put</span>
+            </p>
+            {oiLevels.some((level) => level.openInterest !== null)
+              ? <OiConcentration
+                key={chain.expiration}
+                levels={oiLevels}
+                spot={spot}
+                drawn={drawn}
+                onLine={(level) => toggleChartLines({ id: `oi:${level.contractSymbol}`, price: level.strike, label: `${level.type === 'call' ? 'Call' : 'Put'} OI ${chain.expiration}`, optionType: level.type, expiration: chain.expiration, visible: true })}
+              />
+              : <p className={`${styles.small} mt-3`}>{UNAVAILABLE} ยังไม่มีข้อมูลสัญญาคงค้าง</p>}
+            <p className={`${styles.small} mt-3`}>แตะแท่งเพื่อดูรายละเอียด · ไม่ใช่กำแพงราคา</p>
+          </> : (
+            <div className="mt-3" data-testid="options-oi-concentration-locked">
+              <LockedNotice capability="options.chain.advanced" source="analysis.oi-concentration" />
+            </div>
+          )}
+        </section>
+      </> : null}
+
+      <footer className={`${styles.pad} ${styles.small} space-y-1 pt-6 text-center`} data-testid="options-footer">
+        <DataStamp status={chain?.status ?? expirations?.status} asOf={chain?.asOf ?? expirations?.asOf} timestampKind={chain?.timestampKind ?? expirations?.timestampKind} delayedMinutes={chain?.delayedMinutes ?? expirations?.delayedMinutes} />
+        <p data-testid="options-underlying-provenance">
+          หุ้น {formatDollars(spot)} · {(underlyingLabel && UNDERLYING_COPY[underlyingLabel.mode]) ?? 'ยังไม่มีสถานะราคา'}
+          {underlyingLabel?.exchangeTimestamp ? ` ${formatBangkokDateTime(underlyingLabel.exchangeTimestamp)}` : ''}
+        </p>
+        <p>เป็นสถิติ ไม่ใช่การรับประกันหรือคำแนะนำซื้อขาย</p>
+      </footer>
+    </>, 'options-chain-panel')}
     <OptionPortfolioSheet key={portfolioQuote?.contractSymbol ?? 'closed'} quote={portfolioQuote} onClose={closePortfolioSheet} />
   </>;
 }

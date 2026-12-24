@@ -342,8 +342,10 @@ describe('Stock Detail hydration regression', () => {
       .find((button) => button.textContent === 'บทวิเคราะห์');
     await act(async () => analysis?.click());
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้');
+      expect(container.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]')).not.toBeNull();
     });
+    // No target: the card is gone rather than there to say so.
+    expect(container.querySelector('section[aria-label="Target Price"]')).toBeNull();
     expect(container.textContent).not.toMatch(/Finnhub|API plan|not-entitled|403|429/);
     expect(container.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]')).not.toBeNull();
 
@@ -376,7 +378,7 @@ describe('Stock Detail hydration regression', () => {
     await act(async () => analysis?.click());
     await vi.waitFor(() => {
       expect(container.textContent).toContain('$55.00');
-      expect(container.textContent).toContain('สัญญาณทางเทคนิค · รายวัน');
+      expect(container.textContent).toContain('แนวโน้มหุ้น');
     });
 
     const targetCard = container.querySelector('section[aria-label="Target Price"]');
@@ -394,7 +396,10 @@ describe('Stock Detail hydration regression', () => {
        gloss now set beside the state name rather than under it. */
     expect(signalCard?.textContent).not.toContain('BULLISH');
     expect(signalCard?.textContent).toContain('เป็นขาขึ้น');
-    expect(signalCard?.textContent).toContain('หลักฐานไปทางเดียวกันบ้าง');
+    // The four readings behind it, counted: all four of this fixture's lean up.
+    expect(signalCard?.querySelector('[data-testid="signal-evidence-count"]')?.textContent).toBe('▼ ลง 0ขึ้น 4 ▲');
+    // Said once for the whole page, at its end.
+    expect(container.textContent?.match(/ไม่ใช่คำแนะนำซื้อขาย/g)).toHaveLength(1);
     expect(signalCard?.textContent).not.toContain('$55.00');
 
     const detailsButton = container.querySelector<HTMLButtonElement>(

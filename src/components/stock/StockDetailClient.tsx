@@ -74,6 +74,9 @@ import { StockPriceHeader, type TransientPriceSink } from './StockPriceHeader';
 import { InstrumentLogo, normalizeInstrumentLogoUrl } from '@/src/components/instruments/InstrumentLogo';
 import { useViewedStock } from '@/src/components/stock-bubbles/useViewedStock';
 import { PlanThisStockCta } from '@/src/components/stock/PlanThisStockCta';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
+import analysis from './analysis.module.css';
+import { useOptionsView } from './useOptionsView';
 import {
   isCommodityAssetType,
   isContinuousAssetType,
@@ -108,7 +111,7 @@ const OptionsSignalSection = dynamic(
     .then((module) => module.OptionsSignalSection),
   {
     ssr: false,
-    loading: () => <div className="h-96 animate-pulse rounded-[var(--radius-panel)] bg-[var(--surface-elevated)]" />,
+    loading: () => <div className="h-96 animate-pulse bg-[var(--surface-elevated)]" />,
   },
 );
 
@@ -527,8 +530,15 @@ export function StockDetailClient({
   const priceDisplay = usePagePriceDisplay(sourceCurrency, displayCurrency, fxRate, headlinePrice);
 
   const nextReport = nextReportOf(earnings, earningsConfirmed, exchangeNow);
+  const optionsView = useOptionsView(presentation.showOptionsAnalysis);
+  const optionsOpen = optionsView.open;
+  // Whatever way the options page was opened, its Back lands on บทวิเคราะห์.
+  if (optionsOpen && tab !== 'Analysis') setTab('Analysis');
+  const marketClosed = ['PREMARKET', 'AFTER_HOURS', 'CLOSED', 'HOLIDAY', 'EARLY_CLOSE'].includes(currentSession);
   const signalCard = (
     <MarketSignalSection
+      variant={commodityMarket ? 'card' : 'analysis'}
+      closes={miniChart}
       result={marketSignal}
       capability={presentation.technicalOutlookCapability}
       // The header's own price. The signal is computed from the last FINALIZED
@@ -640,7 +650,19 @@ export function StockDetailClient({
      * top of it — 80px of empty page above the capsule that no other route had,
      * which is what made the dock look like it sat somewhere different here.
      */
-    <div>
+    <>
+    {optionsOpen && (
+      <OptionsChainPanel
+        symbol={symbol}
+        acceptedPrice={headlinePrice}
+        underlyingLabel={dataLabel}
+        now={exchangeNow}
+        marketClosed={marketClosed}
+        onBack={optionsView.close}
+      />
+    )}
+    {/* Hidden, not removed: Back finds the tab as it was, with nothing loaded again. */}
+    <div hidden={optionsOpen}>
       <header className="sticky top-0 z-40 flex min-h-16 items-center justify-between border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--bg)_95%,transparent)] px-3 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2">
           {/*
@@ -818,28 +840,30 @@ export function StockDetailClient({
             </div>
           )}
           {tab === 'Analysis' && (
-            <div className="space-y-4">
+            <div className={`${analysis.root} ${analysis.toEnd}`}>
               {presentation.showAnalystTargets && (
-                <AnalystTargetSection symbol={symbol} enabled={analystConsensusEnabled} />
+                <AnalystTargetSection symbol={symbol} enabled={analystConsensusEnabled} className="mx-5" />
               )}
               {signalCard}
-              {/* What others expect and what the chart says, then the reader's own plan. */}
-              <PlanThisStockCta symbol={symbol} assetType={instrumentAssetType} currency={sourceCurrency} />
               <OptionsSignalSection
                 symbol={symbol}
                 active={tab === 'Analysis'}
+                nextReport={nextReport}
+                marketClosed={marketClosed}
+                onOpenChain={optionsView.show}
               />
-              <OptionsChainPanel
-                symbol={symbol}
-                acceptedPrice={headlinePrice}
-                underlyingLabel={dataLabel}
-              />
+              {/* What the chart and the options say, then the reader's own plan. */}
+              <PlanThisStockCta symbol={symbol} assetType={instrumentAssetType} currency={sourceCurrency} />
+              <p className={`${analysis.small} px-5 pt-6 text-center`} data-testid="analysis-footer">
+                ข้อมูลปิดตลาด {marketSignal?.latestCandleAt ? formatThaiDateOnly(marketSignal.latestCandleAt.slice(0, 10)) : '–'} · ไม่ใช่คำแนะนำซื้อขาย
+              </p>
             </div>
           )}
         </section>
       </main>
       </PriceDisplayProvider>
     </div>
+    </>
   );
 }
 

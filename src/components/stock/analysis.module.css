@@ -1,0 +1,234 @@
+/*
+ * The Analysis tab and the options page: one surface cut by rules and by two
+ * ground colours, never by boxes inside boxes.
+ */
+.root {
+  --a-bg: #060807;
+  --a-alt: #101413;
+  --a-btn: #1b211f;
+  --a-btn-2: #252c29;
+  --a-panel: #151a18;
+  --a-line: #222826;
+  --a-ink: #f3f5f4;
+  --a-ink-2: #c9cfcd;
+  --a-ink-3: #9aa3a0;
+  --a-main: #22dfe8;
+  --a-main-ink: #04191b;
+  --a-link: #22dfe8;
+  --a-put: #ffb454;
+  --a-put-ink: #231400;
+  --a-up: #63f07a;
+  --a-down: #ff4767;
+  --a-down-text: #ff7a91;
+  --a-warn: #ffcb85;
+  --a-flat: #4a5350;
+  --a-band-up: #12381d;
+  --a-band-flat: #141918;
+  --a-band-down: #45121e;
+  --a-band-up-text: #8ff7a0;
+  --a-band-flat-text: #b4bcb9;
+  --a-band-down-text: #ff9fb0;
+
+  margin-inline: calc(var(--page-gutter) * -1);
+  background: var(--a-bg);
+  color: var(--a-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* These three carry their own grounds; the page keeps to their tokens. */
+:global(html[data-theme="cosmic"]) .root,
+:global(html[data-theme="dokturek"]) .root,
+:global(html[data-theme="orchid"]) .root,
+:global(html[data-appearance="light"]) .root {
+  --a-bg: var(--bg);
+  --a-alt: var(--surface);
+  --a-btn: var(--surface-elevated);
+  --a-btn-2: var(--surface-hover);
+  --a-panel: var(--surface-elevated);
+  --a-line: var(--border);
+  --a-ink: var(--text);
+  --a-ink-2: var(--text-secondary);
+  --a-ink-3: var(--text-muted);
+  --a-main: var(--accent);
+  --a-main-ink: var(--accent-fg);
+  --a-link: var(--accent);
+  --a-put: var(--caution);
+  --a-put-ink: var(--bg);
+  --a-up: var(--positive);
+  --a-down: var(--negative);
+  --a-down-text: var(--negative);
+  --a-warn: var(--caution);
+  --a-flat: color-mix(in srgb, var(--text-muted) 55%, var(--bg));
+  --a-band-up: color-mix(in srgb, var(--positive) 16%, var(--bg));
+  --a-band-flat: var(--surface-elevated);
+  --a-band-down: color-mix(in srgb, var(--negative) 14%, var(--bg));
+  --a-band-up-text: var(--text);
+  --a-band-flat-text: var(--text-secondary);
+  --a-band-down-text: var(--text);
+}
+
+@media (min-width: 640px) {
+  .root {
+    max-width: 760px;
+    margin-inline: auto;
+  }
+}
+
+/* Runs on under the dock on a phone, so the ground does not stop short of it. */
+.toEnd {
+  margin-bottom: calc((1rem + var(--dock-clearance)) * -1);
+  padding-bottom: calc(1.5rem + var(--dock-clearance));
+}
+
+/* The options page stands outside the padded column, so it has no gutter to cancel. */
+.page {
+  margin-inline: auto;
+  margin-bottom: calc(var(--dock-clearance) * -1);
+}
+
+/* Shared pieces inside keep their own small sizes elsewhere; here 13px is the floor. */
+.root :is([class*="text-xs"], [class*="text-[11px]"], [class*="text-[10px]"]),
+.readable :is([class*="text-xs"], [class*="text-[11px]"], [class*="text-[10px]"]) {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.pad { padding-inline: 20px; }
+.section { padding: 28px 20px; }
+.alt { background: var(--a-alt); }
+.rule { border-top: 1px solid var(--a-line); }
+
+.label { color: var(--a-ink-3); font-size: 14px; }
+.h2 { font-size: 18px; font-weight: 600; line-height: 1.5; }
+.small { font-size: 13px; line-height: 1.6; color: var(--a-ink-3); }
+.warn { font-size: 14px; line-height: 1.6; color: var(--a-warn); }
+
+.disclosure > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--a-link);
+  font-size: 15px;
+}
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary svg { transition: transform 0.15s ease; }
+.disclosure[open] > summary svg { transform: rotate(180deg); }
+
+.primary,
+.secondary,
+.quiet {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+.primary { background: var(--a-main); color: var(--a-main-ink); }
+.secondary { background: var(--a-btn); color: var(--a-ink); }
+.quiet { min-height: 44px; background: var(--a-btn-2); color: var(--a-ink); font-size: 14px; font-weight: 500; }
+.link { display: inline-flex; min-height: 44px; align-items: center; color: var(--a-link); font-size: 15px; }
+
+.root :is(button, summary):focus-visible {
+  outline: 2px solid var(--a-link);
+  outline-offset: 2px;
+}
+.root button:disabled { opacity: 0.55; }
+
+.facts > div {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--a-line);
+  padding: 8px 0;
+  font-size: 15px;
+}
+.facts dt { min-width: 0; color: var(--a-ink-2); }
+.facts dd { flex: none; max-width: 60%; text-align: right; overflow-wrap: anywhere; }
+
+/* Options page */
+.rail {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding-inline: 20px;
+}
+.rail::-webkit-scrollbar { display: none; }
+.pill {
+  flex: none;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--a-btn);
+  color: var(--a-ink-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.pill[aria-pressed="true"] { background: var(--a-ink); color: var(--a-bg); font-weight: 600; }
+
+.toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--a-btn);
+}
+.toggle button { min-height: 48px; border-radius: 11px; color: var(--a-ink-2); font-size: 15px; font-weight: 600; }
+.toggle button[aria-pressed="true"][data-side="call"] { background: var(--a-main); color: var(--a-main-ink); }
+.toggle button[aria-pressed="true"][data-side="put"] { background: var(--a-put); color: var(--a-put-ink); }
+
+/* A long list stays cheap without a second scroller inside the page. */
+.strike {
+  border-top: 1px solid var(--a-line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 61px;
+}
+.strikeButton {
+  display: flex;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  text-align: left;
+}
+.panel { margin-bottom: 14px; border-radius: 14px; background: var(--a-panel); padding: 6px 16px 16px; }
+.panel .facts > div:first-child { border-top: 0; }
+
+.spot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  color: var(--a-ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.spot::before,
+.spot::after { content: ""; flex: 1; border-top: 1.5px dashed var(--a-ink-3); }
+
+.oiRow {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  grid-template-columns: 56px minmax(0, 1fr) 48px;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  font-size: 14px;
+}
+.oiBar { height: 14px; min-width: 2px; border-radius: 3px; }
