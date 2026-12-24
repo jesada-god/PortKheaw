@@ -70,7 +70,8 @@ const earnings: EarningsSchedule = {
   stale: false,
 };
 
-const base = { price: 195, currency: 'USD' as string | null, earnings: null as EarningsSchedule | null };
+const formatPrice = (value: number) => `${value.toFixed(2)} USD`;
+const base = { price: 195, formatPrice, earnings: null as EarningsSchedule | null };
 
 describe('the level rows', () => {
   it('restates the canonical levels and report date, each pointing at an existing tab', () => {
@@ -81,9 +82,9 @@ describe('the level rows', () => {
     });
 
     expect(levels.map((item) => item.id)).toEqual(['support', 'resistance', 'earnings']);
-    expect(levels[0]!.text).toContain('แนวรับใกล้ที่สุด $185.00');
+    expect(levels[0]!.text).toContain('แนวรับใกล้ที่สุด 185.00 USD');
     expect(levels[0]!.target).toBe('Chart');
-    expect(levels[1]!.text).toContain('แนวต้านใกล้ที่สุด $205.00');
+    expect(levels[1]!.text).toContain('แนวต้านใกล้ที่สุด 205.00 USD');
     expect(levels[2]!.text).toContain('อีก 12 วัน');
     expect(levels[2]!.target).toBe('Financials');
   });
@@ -308,7 +309,7 @@ describe('the whole view', () => {
     const view = buildStockSummary({
       ...base,
       price: null,
-      currency: null,
+      formatPrice,
       marketSignal: signal(185, 205),
       earnings,
     });

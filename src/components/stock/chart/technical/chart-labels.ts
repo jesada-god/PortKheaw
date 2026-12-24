@@ -48,6 +48,8 @@ export interface ChartLabelInput {
   priceLines: readonly ChartPriceLineSpec[];
   /** The chart's own price precision, so a label never invents digits. */
   pricePrecision: number;
+  /** Shown price ÷ chart price: 1, or the exchange rate. Text only. */
+  priceScale?: number;
 }
 
 function labelText(name: string, price: number, precision: number): string {
@@ -60,7 +62,7 @@ function labelText(name: string, price: number, precision: number): string {
  * value is never taken from the current quote, which would silently relabel the
  * line as something it is not.
  */
-export function emaLabelLines(lines: readonly EmaLineSpec[], precision: number): LineSpec[] {
+export function emaLabelLines(lines: readonly EmaLineSpec[], precision: number, scale = 1): LineSpec[] {
   return lines.flatMap((line) => {
     const latest = line.points.at(-1);
     if (!latest || !Number.isFinite(latest.value)) return [];
@@ -68,7 +70,7 @@ export function emaLabelLines(lines: readonly EmaLineSpec[], precision: number):
       id: line.id,
       price: latest.value,
       color: line.color,
-      label: labelText(line.label, latest.value, precision),
+      label: labelText(line.label, latest.value * scale, precision),
       dashed: false,
       side: 'right' as const,
       drawLine: false,
@@ -77,7 +79,7 @@ export function emaLabelLines(lines: readonly EmaLineSpec[], precision: number):
 }
 
 /** One label per price line, on the edge that line asked for. */
-export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision: number): LineSpec[] {
+export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision: number, scale = 1): LineSpec[] {
   return lines.flatMap((line) => {
     if (!Number.isFinite(line.price)) return [];
     return [{
@@ -85,7 +87,7 @@ export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision:
       price: line.price,
       color: line.color,
       labelColor: line.labelColor ?? line.color,
-      label: labelText(line.title, line.price, precision),
+      label: labelText(line.title, line.price * scale, precision),
       dashed: false,
       side: line.labelSide ?? 'left',
       drawLine: false,
@@ -95,7 +97,7 @@ export function priceLineLabels(lines: readonly ChartPriceLineSpec[], precision:
 
 export function buildChartLabelLines(input: ChartLabelInput): LineSpec[] {
   return [
-    ...priceLineLabels(input.priceLines, input.pricePrecision),
-    ...emaLabelLines(input.emaLines, input.pricePrecision),
+    ...priceLineLabels(input.priceLines, input.pricePrecision, input.priceScale),
+    ...emaLabelLines(input.emaLines, input.pricePrecision, input.priceScale),
   ];
 }

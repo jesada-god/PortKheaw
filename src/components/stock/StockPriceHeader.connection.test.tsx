@@ -204,7 +204,7 @@ describe('the price status badge while prices arrive', () => {
       render({ ...at, now: '2026-07-23T21:14:00.000Z', extendedAt: '2026-07-23T21:09:00.000Z', extendedStatus: 'realtime' });
       expect(badge()).toBe('ราคาสด');
       render({ ...at, now: '2026-07-23T20:03:00.000Z' });
-      expect(badge()).toBe('ราคาล่าช้า · 03:00');
+      expect(badge()).toBeNull();
     });
   });
 
@@ -236,8 +236,22 @@ describe('the price status badge while prices arrive', () => {
     expect(badge()).toBe('ราคาสด');
   });
 
-  it('never calls a completed close live after hours', () => {
+  it('calls a completed close neither live nor late after hours, only the close of that day', () => {
     render({ session: 'AFTER_HOURS', quote: CLOSE_QUOTE, now: '2026-07-23T20:01:00.000Z', props: LIVE });
-    expect(badge()).toBe('ราคาล่าช้า · 03:00');
+    expect(badge()).toBeNull();
+    expect(container.querySelector('[data-testid="session-line"]')?.textContent).toContain('ราคาปิด 23/07');
+    expect(container.textContent).not.toContain('หลังปิดตลาด');
+  });
+
+  it('puts the badge beside the price it describes, and "หลังปิดตลาด" only in that box', () => {
+    render({ session: 'AFTER_HOURS', quote: CLOSE_QUOTE, now: '2026-07-23T21:10:00.000Z', extendedAt: '2026-07-23T21:09:00.000Z' });
+    const line = container.querySelector('[data-testid="session-line"]')!;
+    const box = container.querySelector('[data-testid="extended-hours-row"]')!;
+    expect(line.textContent).toContain('ปิดตลาด');
+    expect(line.textContent).toContain('ราคาปิด 23/07');
+    expect(line.textContent).not.toContain('หลังปิดตลาด');
+    expect(line.contains(badges()[0]!)).toBe(false);
+    expect(box.contains(badges()[0]!)).toBe(true);
+    expect(box.textContent).toContain('หลังปิดตลาด');
   });
 });

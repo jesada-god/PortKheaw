@@ -60,6 +60,20 @@ export function createPriceDisplay(
 const Context = createContext<PriceDisplay | null>(null);
 export const PriceDisplayProvider = Context.Provider;
 
+/** The one display a page provides; stable until the currency, rate or precision changes. */
+export function usePagePriceDisplay(
+  sourceCurrency: string | null,
+  selected: PriceDisplayCurrency,
+  rate: number | null,
+  price: number | null,
+): PriceDisplay {
+  const decimals = priceDecimals(price);
+  return useMemo(
+    () => createPriceDisplay(sourceCurrency, selected, rate, decimals),
+    [sourceCurrency, selected, rate, decimals],
+  );
+}
+
 /** Falls back to the caller's own currency where no page provides one. */
 export function usePriceDisplay(sourceCurrency: string | null): PriceDisplay {
   const provided = useContext(Context);

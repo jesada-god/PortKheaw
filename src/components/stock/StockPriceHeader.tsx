@@ -27,6 +27,7 @@ import {
   type PriceStatusBadge,
   type StockPriceHeaderModel,
 } from './price-header';
+import { priceDecimals } from './price-display';
 import { classifyUsEquitySession } from '@/src/lib/market-data/session';
 import type { ConnectionStatus } from '@/src/lib/stock-detail/market-source';
 
@@ -58,6 +59,9 @@ interface StockPriceHeaderProps {
   quoteRetryAt: number;
   onRetryQuote: () => void;
   fxQuote: FxQuote | null;
+  /** The page's USD/THB choice. Kept here when no page holds it. */
+  currency?: PriceDisplayCurrency;
+  onCurrencyChange?: (currency: PriceDisplayCurrency) => void;
   evaluatedAt: string;
   /** The last attempt to fetch a price failed; only the last known one is left. */
   fetchFailed?: boolean;
@@ -95,23 +99,18 @@ function formatNumber(value: number | null): string {
 }
 
 /**
- * The headline price, at the precision the exchange actually printed.
- *
- * Deliberately NOT the 2-decimal `compact` mode. US closes are quoted to 2–4
- * decimals — NVTS's official regular close is 9.735 — and rounding the headline to
- * 9.74 reproduces the very complaint this work exists to fix: the big number not
- * matching the official close. Trailing zeros are still dropped, so an ordinary
- * 206.87 close is unchanged and only real sub-cent precision is shown.
+ * A price beside the headline: two decimals, or more for an instrument priced
+ * under 1. The exchange's own precision (NVTS closed at 9.735) stays in the ⓘ.
  */
-function formatMainPrice(value: number | null): string {
+function formatMainPrice(value: number | null, decimals: number): string {
   return value === null || !Number.isFinite(value)
     ? 'ไม่พบข้อมูล'
-    : numberFormatter.format(value);
+    : value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-function formatSigned(value: number | null): string {
+function formatSigned(value: number | null, decimals: number): string {
   if (value === null || !Number.isFinite(value)) return 'ไม่พบข้อมูล';
-  const formatted = numberFormatter.format(Math.abs(value));
+  const formatted = formatMainPrice(Math.abs(value), decimals);
   return value > 0 ? `+${formatted}` : value < 0 ? `-${formatted}` : formatted;
 }
 
@@ -186,6 +185,8 @@ export function StockPriceHeader({
   quoteRetryAt,
   onRetryQuote,
   fxQuote,
+  currency: pageCurrency,
+  onCurrencyChange,
   evaluatedAt,
   fetchFailed = false,
   online = true,
@@ -196,7 +197,9 @@ export function StockPriceHeader({
   connectionState = null,
   transientPriceSinkRef,
 }: StockPriceHeaderProps) {
-  const [currency, setCurrency] = useState<PriceDisplayCurrency>('USD');
+  const [localCurrency, setLocalCurrency] = useState<PriceDisplayCurrency>('USD');
+  const currency = pageCurrency ?? localCurrency;
+  const setCurrency = onCurrencyChange ?? setLocalCurrency;
   const [detailsOpen, setDetailsOpen] = useState(false);
   const priceDisplayRef = useRef<HTMLSpanElement>(null);
   const changeRowRef = useRef<HTMLDivElement>(null);
@@ -221,6 +224,7 @@ export function StockPriceHeader({
   const freshness = main.freshness;
   const fallbackLabel = main.fallbackLabel;
   const mainPrice = main.price;
+  const decimals = priceDecimals(mainPrice);
   const mainChange = main.change;
   const displayPrice = mainPrice !== null
     ? verifiedUsdSource
@@ -256,16 +260,21 @@ export function StockPriceHeader({
   const quoteCoolingDown = quoteRetryAt > 0;
   const quoteDate = freshness?.asOf ? null : main.asOf;
   const displayedQuoteAsOf = main.asOf;
-  const combinedStatus = presentation.label;
+  // After the bell the regular session IS closed. "หลังปิดตลาด" names the window
+  // the second row's price traded in, so it is said there and nowhere else.
+  const combinedStatus = phase === 'POST' ? 'ปิดตลาด' : presentation.label;
+  const statusDescription = phase === 'POST' ? 'ตลาดปิดทำการของวันนี้แล้ว' : presentation.description;
   // Exchange-local DD/MM for the trading date the MAIN price belongs to. It is a
-  // DATA date, never evidence about the current session — so outside REGULAR it is
-  // prefixed "ข้อมูลล่าสุด" to make that impossible to misread.
+  // DATA date, never evidence about the current session — so outside REGULAR it says
+  // what the number is: the close of that day, or merely the latest data.
   const priceDateLabel = formatSessionDateLabel(main.tradingDate ?? displayedQuoteAsOf);
   const sessionDateLabel = priceDateLabel === null
     ? null
-    : phase === 'REGULAR'
-      ? priceDateLabel
-      : `ข้อมูลล่าสุด ${priceDateLabel}`;
+    : main.role === 'regular-close'
+      ? `ราคาปิด ${priceDateLabel}`
+      : phase === 'REGULAR'
+        ? priceDateLabel
+        : `ข้อมูลล่าสุด ${priceDateLabel}`;
   const extendedDateLabel = formatSessionDateLabel(secondary?.tradingDate ?? secondary?.asOf);
   // One status for the price. "Live" needs the truthful `realtime` flag AND a
   // named feed behind it; the feed itself is never printed.
@@ -278,6 +287,21 @@ export function StockPriceHeader({
     online,
     evaluatedAt,
   });
+  // Live or late describes the newest print. Outside trading hours that is the
+  // second row's, so the badge sits with it and never beside a finished close.
+  const badgeInExtendedRow = secondary !== null
+    && (statusBadge?.kind === 'live' || statusBadge?.kind === 'delayed');
+  const badge = statusBadge && statusBadge.kind !== 'closed' && <span
+    data-testid="price-status-badge"
+    data-price-status={statusBadge.kind}
+    // Losing the price feed is worth announcing; a clock ticking over
+    // every minute is not.
+    {...(statusBadge.kind === 'offline' ? { role: 'status', 'aria-live': 'polite' as const } : {})}
+    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${STATUS_BADGE_CLASS[statusBadge.kind]}`}
+  >
+    <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"/>
+    {statusBadge.label}
+  </span>;
   // The stream's own state is a technical detail, shown only behind ⓘ.
   const connectionLabel = connectionStatusLabel(connectionState, phase);
 
@@ -311,7 +335,7 @@ export function StockPriceHeader({
       ? convertUsdForDisplay(price, selectedCurrency, fxRate)
       : price;
     const nextChange = calculatePriceChange(price, main.comparisonBase);
-    if (priceDisplayRef.current) priceDisplayRef.current.textContent = formatMainPrice(nextDisplayPrice);
+    if (priceDisplayRef.current) priceDisplayRef.current.textContent = formatMainPrice(nextDisplayPrice, decimals);
     if (
       !nextChange
       || !changeRowRef.current
@@ -324,7 +348,7 @@ export function StockPriceHeader({
       : nextChange.amount;
     // All writes are synchronous in one JS task, so the browser cannot paint a
     // fresh WS price beside the previous tick's amount or percentage.
-    changeAmountRef.current.textContent = formatSigned(nextDisplayChange);
+    changeAmountRef.current.textContent = formatSigned(nextDisplayChange, decimals);
     changePercentRef.current.textContent = formatPercent(nextChange.percent);
     changeRowRef.current.className = `inline-flex basis-full shrink-0 items-center gap-x-2 whitespace-nowrap text-base font-semibold sm:text-xl ${directionClass(nextChange.direction)}`;
     const mark = directionMark(nextChange.direction);
@@ -338,7 +362,7 @@ export function StockPriceHeader({
     } else {
       changeDirectionRef.current.removeAttribute('aria-label');
     }
-  }, [fxRate, main.comparisonBase, main.role, phase, selectedCurrency, symbol, verifiedUsdSource]);
+  }, [decimals, fxRate, main.comparisonBase, main.role, phase, selectedCurrency, symbol, verifiedUsdSource]);
 
   useEffect(() => {
     if (!transientPriceSinkRef) return;
@@ -381,7 +405,7 @@ export function StockPriceHeader({
                 className={displayPrice === null
                   ? 'font-sans text-2xl font-bold leading-tight tracking-tight text-text-main sm:text-3xl'
                   : `whitespace-nowrap rounded-md px-1.5 -mx-1.5 text-[clamp(2.25rem,10vw,3.25rem)] font-bold leading-none tracking-tight text-text-main ${flashClass(priceFlash.direction)}`}>
-                {displayPrice === null ? 'ไม่พบราคาล่าสุด' : formatMainPrice(displayPrice)}
+                {displayPrice === null ? 'ไม่พบราคาล่าสุด' : formatMainPrice(displayPrice, decimals)}
               </span>
               <span className="shrink-0 whitespace-nowrap text-xs font-semibold text-text-muted">{displayedCurrency}</span>
             </span>
@@ -390,7 +414,7 @@ export function StockPriceHeader({
                 order price → change → session that the header specifies, while
                 remaining a sibling so no numeric token can ever split. */}
             {mainChange && <div ref={changeRowRef} data-testid="regular-change" title={comparisonBaseLabel(main.comparisonBaseKind)} className={`inline-flex basis-full shrink-0 items-center gap-x-2 whitespace-nowrap text-base font-semibold sm:text-xl ${directionClass(changeDirection)}`}>
-              <span ref={changeAmountRef} className="whitespace-nowrap">{formatSigned(displayChange)}</span>
+              <span ref={changeAmountRef} className="whitespace-nowrap">{formatSigned(displayChange, decimals)}</span>
               <span ref={changePercentRef} className="whitespace-nowrap">{formatPercent(mainChange.percent)}</span>
               <span
                 ref={changeDirectionRef}
@@ -416,29 +440,19 @@ export function StockPriceHeader({
               data-testid="current-session-label"
               data-session-phase={phase}
               data-close-reason={model.closeReason ?? ''}
-              title={presentation.description}
+              title={statusDescription}
             >
-              <SessionIcon name={presentation.icon} tone={presentation.tone} title={presentation.description}/>
+              <SessionIcon name={presentation.icon} tone={presentation.tone} title={statusDescription}/>
               <span>{combinedStatus}</span>
             </span>
             {/* The offline badge states its own "ข้อมูลล่าสุด"; two would disagree. */}
-            {sessionDateLabel && statusBadge?.kind !== 'offline' && <>
+            {sessionDateLabel && (statusBadge?.kind !== 'offline' || main.role === 'regular-close') && <>
               <span className="text-text-muted/60" aria-hidden="true">·</span>
               <span className="whitespace-nowrap tabular-nums">{sessionDateLabel}</span>
             </>}
-            {statusBadge && statusBadge.kind !== 'closed' && <>
+            {badge && !badgeInExtendedRow && <>
               <span aria-hidden="true">·</span>
-              <span
-                data-testid="price-status-badge"
-                data-price-status={statusBadge.kind}
-                // Losing the price feed is worth announcing; a clock ticking over
-                // every minute is not.
-                {...(statusBadge.kind === 'offline' ? { role: 'status', 'aria-live': 'polite' as const } : {})}
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${STATUS_BADGE_CLASS[statusBadge.kind]}`}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true"/>
-                {statusBadge.label}
-              </span>
+              {badge}
             </>}
             {symbolHalted && <>
               <span aria-hidden="true">·</span>
@@ -488,7 +502,7 @@ export function StockPriceHeader({
           {extendedSessionPresentation(secondary.session).label}
         </span>
         <span key={extendedFlash.nonce} data-testid="extended-hours-price" className={`shrink-0 whitespace-nowrap rounded px-1 -mx-1 text-base font-bold text-text-main ${flashClass(extendedFlash.direction)}`}>
-          {formatNumber(renderedExtendedPrice)}
+          {formatMainPrice(renderedExtendedPrice, decimals)}
           {displayExtendedPrice === null && normalizedSourceCurrency ? ` ${normalizedSourceCurrency}` : ''}
         </span>
         {extendedChange && displayExtendedChange !== null && <span
@@ -496,14 +510,16 @@ export function StockPriceHeader({
           title={comparisonBaseLabel(secondary.comparisonBaseKind)}
           className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap font-semibold ${directionClass(extendedDirection)}`}
         >
-          <span>{formatSigned(displayExtendedChange)}</span>
+          <span>{formatSigned(displayExtendedChange, decimals)}</span>
           <span>{formatPercent(extendedChange.percent)}</span>
           {directionMark(extendedDirection) && <span className="text-[0.7em]" aria-label={extendedDirection === 'up' ? 'ราคาเพิ่มขึ้น' : 'ราคาลดลง'}>{directionMark(extendedDirection)}</span>}
         </span>}
         {extendedDateLabel && <span data-testid="extended-hours-date" className="ml-auto shrink-0 whitespace-nowrap text-xs text-text-muted">{extendedDateLabel}</span>}
-        {/* Its time only: the one status badge above already covers this print. */}
-        <span data-testid="extended-hours-status" className="basis-full font-sans text-[11px] text-text-muted">
-          {formatProviderTimestamp(secondary.asOf)}
+        <span className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 font-sans">
+          <span data-testid="extended-hours-status" className="text-[11px] text-text-muted">
+            {formatProviderTimestamp(secondary.asOf)}
+          </span>
+          {badgeInExtendedRow && badge}
         </span>
       </div>}
 
@@ -517,7 +533,7 @@ export function StockPriceHeader({
         {/* Market Session provenance: WHICH session, WHY it is closed, and WHEN it
             was evaluated. Kept strictly separate from the price
             timestamps below so the two can never be read as the same fact. */}
-        <Detail label="สถานะตลาด" value={`${combinedStatus} (${presentation.fullName})`}/>
+        <Detail label="สถานะตลาด" value={`${presentation.label} (${presentation.fullName})`}/>
         <Detail label="Session Phase" value={`${phase}${model.closeReason ? ` · ${model.closeReason}` : ''} (${currentSessionPresentation(model.sessionLabel).fullName})`}/>
         <Detail
           label="Session Evaluated At"

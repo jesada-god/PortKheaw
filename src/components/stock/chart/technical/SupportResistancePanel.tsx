@@ -7,6 +7,7 @@ import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import type { VisibleRangeVolumeProfile } from '@/src/lib/analytics/institutional-sr/visible-range-profile';
 import type { ConfluenceTag, SRZone, ZoneOrigin, ZoneRole, ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 import { ZoneTradePlanCard } from './ZoneTradePlanCard';
+import { money } from './price-scale';
 
 /**
  * Shown wherever zone context is. The backtest behind it: 50 US stocks, five
@@ -91,10 +92,6 @@ export interface SupportResistancePanelProps {
   plan?: ZoneTradePlan | null;
   planOnChart?: boolean;
   onTogglePlanOnChart?(next: boolean): void;
-}
-
-function money(value: number, currency: string): string {
-  return `${currency}${value.toFixed(2)}`;
 }
 
 function range(row: Pick<SupplyDemandRow, 'low' | 'high'>, currency: string): string {

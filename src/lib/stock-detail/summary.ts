@@ -2,6 +2,7 @@ import { calendarDaysUntil } from '@/src/lib/analytics/earnings/normalize';
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
 import { DEFAULT_TECHNICAL_PARAMETERS } from '@/src/lib/analytics/technical/validation';
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
 import {
   MARKET_SIGNAL_STATUS,
@@ -150,14 +151,6 @@ function momentumBasis(signal: MarketSignalResult): string | null {
   return parts.length > 0 ? parts.join(' + ') : null;
 }
 
-function formatLevel(value: number, currency: string | null): string {
-  const formatted = value.toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return currency === 'USD' ? `$${formatted}` : `${formatted}${currency ? ` ${currency}` : ''}`;
-}
-
 function distancePercent(level: number, price: number | null): number | null {
   if (price === null || !Number.isFinite(price) || price <= 0) return null;
   return Math.abs(level - price) / price * 100;
@@ -227,7 +220,7 @@ function daysToReport(
 
 export function buildStockSummary({
   price,
-  currency,
+  formatPrice,
   marketSignal,
   earnings,
   earningsConfirmed = false,
@@ -235,7 +228,8 @@ export function buildStockSummary({
 }: {
   /** The accepted price the header is showing. Never a second quote read. */
   price: number | null;
-  currency: string | null;
+  /** How the page writes money right now, including the USD/THB choice. */
+  formatPrice: (value: number) => string | null;
   /** Elite-gated; `null` for a reader without it, which drops every signal row. */
   marketSignal: MarketSignalResult | null;
   /** `null` when the calendar was not asked, or answered unavailable. */
@@ -285,25 +279,26 @@ export function buildStockSummary({
   if (support !== null && Number.isFinite(support) && (price === null || support <= price)) {
     levels.push({
       id: 'support',
-      text: `แนวรับใกล้ที่สุด ${formatLevel(support, currency)}${distanceText(support, price)}`,
+      text: `แนวรับใกล้ที่สุด ${formatPrice(support)}${distanceText(support, price)}`,
       target: 'Chart',
     });
   }
   if (resistance !== null && Number.isFinite(resistance) && (price === null || resistance >= price)) {
     levels.push({
       id: 'resistance',
-      text: `แนวต้านใกล้ที่สุด ${formatLevel(resistance, currency)}${distanceText(resistance, price)}`,
+      text: `แนวต้านใกล้ที่สุด ${formatPrice(resistance)}${distanceText(resistance, price)}`,
       target: 'Chart',
     });
   }
   const reportInDays = earnings?.status === 'available' ? daysToReport(earnings, now) : Number.NaN;
   if (earnings?.status === 'available' && Number.isFinite(reportInDays) && reportInDays >= 0) {
+    const reportDate = formatThaiDateOnly(earnings.reportDate);
     const estimate = earningsConfirmed ? '' : ' (คาดการณ์)';
     levels.push({
       id: 'earnings',
       text: reportInDays === 0
-        ? `ประกาศผลประกอบการวันนี้ (${earnings.reportDate})${estimate}`
-        : `ผลประกอบการครั้งถัดไปในอีก ${reportInDays} วัน (${earnings.reportDate})${estimate}`,
+        ? `ประกาศผลประกอบการวันนี้ (${reportDate})${estimate}`
+        : `ผลประกอบการครั้งถัดไปในอีก ${reportInDays} วัน (${reportDate})${estimate}`,
       target: 'Financials',
     });
   }

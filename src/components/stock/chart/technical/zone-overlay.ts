@@ -30,9 +30,10 @@ const HIGHLIGHT_BOOST = 0.12;
 export const ZONE_OPACITY = 0.14;
 
 /** Short one-line label: `R-Zone 1 · 144.85–150.59`. */
-export function zoneChartLabel(zone: SRZone, options: { precision: number }): string {
+export function zoneChartLabel(zone: SRZone, options: { precision: number; scale?: number }): string {
   const name = zone.role === 'supply' ? `R-Zone ${zone.rank}` : zone.role === 'demand' ? `S-Zone ${zone.rank}` : 'In-Zone';
-  const range = `${formatPrice(zone.low, { precision: options.precision })}–${formatPrice(zone.high, { precision: options.precision })}`;
+  const price = (value: number) => formatPrice(value * (options.scale ?? 1), { precision: options.precision });
+  const range = `${price(zone.low)}–${price(zone.high)}`;
   return [name, range, zone.isFlipped ? 'FLIP' : null].filter(Boolean).join(' · ');
 }
 
@@ -40,6 +41,8 @@ export interface ZoneOverlayInput {
   zones: readonly SRZone[];
   highlightedId: string | null;
   precision: number;
+  /** Shown price ÷ chart price. Changes the text, never where anything is drawn. */
+  scale?: number;
   colors: { negative: string; positive: string };
 }
 
@@ -67,7 +70,7 @@ export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; 
       id: `zone-label-${zone.id}`,
       price: zone.mid,
       color: labelColor,
-      label: zoneChartLabel(zone, { precision: input.precision }),
+      label: zoneChartLabel(zone, { precision: input.precision, scale: input.scale }),
       dashed: false,
       side: 'right',
       drawLine: false,
@@ -82,10 +85,10 @@ export function buildZoneOverlay(input: ZoneOverlayInput): { bands: BandSpec[]; 
  */
 export function buildPlanOverlay(
   plan: ZoneTradePlan | null,
-  options: { precision: number; colors: { negative: string; positive: string } },
+  options: { precision: number; scale?: number; colors: { negative: string; positive: string } },
 ): LineSpec[] {
   if (!plan || plan.status !== 'ready') return [];
-  const price = (value: number) => formatPrice(value, { precision: options.precision });
+  const price = (value: number) => formatPrice(value * (options.scale ?? 1), { precision: options.precision });
   return [
     { id: 'plan-entry', price: plan.entry, color: ACTIVE_LABEL_COLOR, label: `Entry ${price(plan.entry)}`, dashed: true, side: 'left' },
     { id: 'plan-stop', price: plan.stop, color: options.colors.negative, label: `SL ${price(plan.stop)}`, dashed: true, side: 'left' },

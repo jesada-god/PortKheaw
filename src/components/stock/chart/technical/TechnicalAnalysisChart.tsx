@@ -40,6 +40,9 @@ import { mergeLiveCandleIntoBars } from '../../live-candle-bridge';
 import type { CanonicalLiveUpdateSink } from '../../useMarketSource';
 import { useOptionsSupportResistance } from '../useOptionsSupportResistance';
 import { useChartThemeColors } from '../useChartThemeColors';
+import { usePriceDisplay } from '../../price-display';
+import { formatPrice } from '@/src/utils/format';
+import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { buildPriceLineSpecs } from './level-lines';
 import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
@@ -48,6 +51,7 @@ import { ChartAttribution } from '../ChartAttribution';
 import { TechnicalChartHost, type ChartPriceLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
 import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
 import { buildPlanOverlay, buildZoneOverlay } from './zone-overlay';
+import { scalePlan, scaleRow } from './price-scale';
 
 const chartTracer = new MarketTracer();
 
@@ -146,6 +150,11 @@ export function TechnicalAnalysisChart({
   liveUpdateSinkRef,
 }: TechnicalAnalysisChartProps) {
   const { can } = useEntitlement();
+  // The page's USD/THB choice. Everything is still calculated in the bars' own
+  // currency; only what is written on screen is converted.
+  const { scale: priceScale } = usePriceDisplay(null);
+  const shownCurrency = priceScale === 1 ? currency : '฿';
+  const shown = (value: number) => formatPrice(value * priceScale, { precision: pricePrecision });
   const [visibleRange, setVisibleRange] = useState<VisibleLogicalRange | null>(null);
   const [tooltipBar, setTooltipBar] = useState<DisplayBar | null>(null);
   const [highlightedZone, setHighlightedZone] = useState<string | null>(null);
@@ -279,12 +288,12 @@ export function TechnicalAnalysisChart({
   // needs literal values, and the light tokens are much darker than the dark ones.
   const themeColors = useChartThemeColors();
   const zoneOverlay = useMemo(() => (preferences.supportResistance
-    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, colors: themeColors })
-    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, themeColors]);
+    ? buildZoneOverlay({ zones, highlightedId: highlightedZoneId, precision: pricePrecision, scale: priceScale, colors: themeColors })
+    : { bands: [], labels: [] }), [preferences.supportResistance, zones, highlightedZoneId, pricePrecision, priceScale, themeColors]);
 
   const planLines = useMemo(
-    () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, colors: themeColors }) : []),
-    [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, themeColors],
+    () => (planOnChart && preferences.supportResistance ? buildPlanOverlay(zonePlan, { precision: pricePrecision, scale: priceScale, colors: themeColors }) : []),
+    [planOnChart, preferences.supportResistance, zonePlan, pricePrecision, priceScale, themeColors],
   );
   const overlaySpec = useMemo(() => {
     const base = buildInstitutionalOverlaySpec({
@@ -408,6 +417,7 @@ export function TechnicalAnalysisChart({
           overlaySpec={overlaySpec}
           datasetKey={datasetKey}
           pricePrecision={pricePrecision}
+          priceScale={priceScale}
           onVisibleRangeChange={onVisibleRangeChange}
           onCrosshairBar={onCrosshairBar}
           onReady={onReady}
@@ -424,12 +434,12 @@ export function TechnicalAnalysisChart({
         */}
         {tooltipBar && (
           <div className="pointer-events-none relative z-10 mx-2 mt-2 w-[calc(100%-1rem)] rounded-lg border border-slate-700 bg-[#0F1420]/95 px-2.5 py-2 font-mono text-[11px] text-slate-200 shadow-xl sm:absolute sm:left-24 sm:top-2 sm:m-0 sm:w-auto sm:max-w-[calc(100%-12rem)]" data-testid="chart-tooltip">
-            <div className="text-slate-400">{new Date(tooltipBar.time * 1_000).toLocaleString('th-TH')}</div>
+            <div className="text-slate-400">{formatBangkokDateTime(new Date(tooltipBar.time * 1_000))}</div>
             {heikin && <div className="text-amber-300">Heikin-Ashi (ราคาแปลงแล้ว)</div>}
-            <div>O {tooltipBar.open.toFixed(2)} · H {tooltipBar.high.toFixed(2)} · L {tooltipBar.low.toFixed(2)} · C {tooltipBar.close.toFixed(2)}</div>
+            <div>O {shown(tooltipBar.open)} · H {shown(tooltipBar.high)} · L {shown(tooltipBar.low)} · C {shown(tooltipBar.close)}</div>
             {heikin && (
               <div className="text-slate-400">
-                Raw O {tooltipBar.rawOpen.toFixed(2)} · H {tooltipBar.rawHigh.toFixed(2)} · L {tooltipBar.rawLow.toFixed(2)} · C {tooltipBar.rawClose.toFixed(2)}
+                Raw O {shown(tooltipBar.rawOpen)} · H {shown(tooltipBar.rawHigh)} · L {shown(tooltipBar.rawLow)} · C {shown(tooltipBar.rawClose)}
               </div>
             )}
             <div className="text-slate-400">
@@ -453,7 +463,7 @@ export function TechnicalAnalysisChart({
       {showVpvr && visibleProfile && (
         <p className="border-t border-[#242733] px-3 py-1.5 text-[11px] text-slate-500" data-testid="vpvr-summary">
           {visibleProfile.status === 'available'
-            ? `VPVR (ช่วงที่มองเห็น ${visibleProfile.candleCount} แท่ง): POC ${currency}${visibleProfile.poc.toFixed(2)} · VAH ${currency}${visibleProfile.vah.toFixed(2)} · VAL ${currency}${visibleProfile.val.toFixed(2)}`
+            ? `VPVR (ช่วงที่มองเห็น ${visibleProfile.candleCount} แท่ง): POC ${shownCurrency}${shown(visibleProfile.poc)} · VAH ${shownCurrency}${shown(visibleProfile.vah)} · VAL ${shownCurrency}${shown(visibleProfile.val)}`
             : `VPVR ยังใช้ไม่ได้: ${visibleProfile.reason}`}
         </p>
       )}
@@ -484,17 +494,17 @@ export function TechnicalAnalysisChart({
       />}
 
       <SupportResistancePanel
-        rows={srRows}
-        acceptedPrice={acceptedPrice}
+        rows={srRows.map((row) => scaleRow(row, priceScale))}
+        acceptedPrice={acceptedPrice === null ? null : acceptedPrice * priceScale}
         priceLabel={priceProvenance ?? null}
         basisLabel={zoneBasisLabel(interval)}
         unavailableReason={zoneResult.status === 'unavailable' ? zoneResult.reason : null}
         methodology={zoneResult.status === 'available' ? zoneResult.methodology : null}
-        currency={currency}
+        currency={shownCurrency}
         contextEntitled={contextEntitled}
         highlightedId={highlightedZoneId}
         onSelectZone={setHighlightedZone}
-        plan={zonePlan}
+        plan={zonePlan && scalePlan(zonePlan, priceScale)}
         planOnChart={planOnChart}
         onTogglePlanOnChart={setPlanOnChart}
       />

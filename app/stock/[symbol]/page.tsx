@@ -11,6 +11,7 @@ import { loadEarningsSchedule } from '@/src/lib/analytics/earnings/service';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
 import { loadKeyFigures } from '@/src/lib/stock-detail/key-figures';
+import { loadMiniChart } from '@/src/lib/stock-detail/mini-chart';
 import { marketDataGatewayConfigured } from '@/src/lib/market-data/gateway/service';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
@@ -79,6 +80,7 @@ export default async function StockDetailPage({
     marketItemResult,
     earningsNoticeResult,
     keyFiguresResult,
+    miniChartResult,
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
@@ -97,6 +99,8 @@ export default async function StockDetailPage({
     market ? null : loadEarningsDateNotice(symbol),
     // P/E, EPS and dividends describe a share or a fund, never a coin or a contract.
     continuousMarketAsset(symbol) || commodityMarketAsset(symbol) ? null : loadKeyFigures(symbol),
+    // The markets ตลาดวันนี้ shows bring their own chart to this page.
+    market ? null : loadMiniChart(symbol),
   ]);
 
   if (marketResult.status === 'rejected') {
@@ -145,6 +149,7 @@ export default async function StockDetailPage({
       marketSignal={signalResult.status === 'fulfilled' ? hideDataSources(signalResult.value) : null}
       marketItem={marketItemResult.status === 'fulfilled' ? hideDataSources(marketItemResult.value) : null}
       keyFigures={keyFiguresResult.status === 'fulfilled' ? hideDataSources(keyFiguresResult.value) : null}
+      miniChart={miniChartResult.status === 'fulfilled' ? miniChartResult.value : null}
       earningsConfirmed={earningsResult.status === 'fulfilled'
         && earningsResult.value.status === 'available'
         && isEarningsDateConfirmed(

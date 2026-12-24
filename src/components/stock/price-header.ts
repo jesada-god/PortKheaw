@@ -508,7 +508,8 @@ function badgeTime(asOf: string | null, tradingDate: string | null, nowMs: numbe
  *
  *  1. **offline** — the browser has no network, or prices cannot be fetched and
  *     only the last known one is left. True in every session.
- *  2. **closed** — the last close is final, so it is neither live nor late.
+ *  2. **closed** — the last close is final, so it is neither live nor late. That
+ *     holds before the open and after the bell too, until someone trades.
  *  3. **live** — a genuine streamed print, young enough to deserve the word: two
  *     minutes on its own, ten while the stream that delivered it is still
  *     connected. A stream that says "live" about an older print does not get it.
@@ -538,17 +539,16 @@ export function resolvePriceStatusBadge(input: {
     return { kind: 'offline', label: time ? `ออฟไลน์ · ข้อมูลล่าสุด ${time}` : 'ออฟไลน์' };
   }
   if (newest.price === null) return null;
-  if (session === 'CLOSED') return { kind: 'closed', label: 'ปิดตลาด' };
+  if (session === 'CLOSED' || (secondary === null && main.role === 'regular-close')) {
+    return { kind: 'closed', label: 'ปิดตลาด' };
+  }
 
   const ageMs = newest.asOf ? nowMs - Date.parse(newest.asOf) : Number.NaN;
-  // A completed close is never live, however healthy the stream is.
-  const tradeable = secondary !== null || main.role === 'regular';
   const streamed = input.realtime
-    && tradeable
     && (secondary === null || secondary.freshness.status === 'realtime');
   // The stream stops calling a tick live after 30 seconds, so a quiet stock is
   // recognised by who delivered the price, not by that flag.
-  const quiet = input.streamConnected === true && tradeable && newest.provider === LIVE_FEED_ID;
+  const quiet = input.streamConnected === true && newest.provider === LIVE_FEED_ID;
   if ((streamed && ageMs <= LIVE_PRICE_MAX_AGE_MS) || (quiet && ageMs <= QUIET_STREAM_MAX_AGE_MS)) return { kind: 'live', label: 'ราคาสด' };
   return { kind: 'delayed', label: time ? `ราคาล่าช้า · ${time}` : 'ราคาล่าช้า' };
 }

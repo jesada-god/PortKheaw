@@ -231,7 +231,7 @@ describe('StockPriceHeader price-line layout', () => {
         // to the next line independently rather than dragging the group along.
         for (const token of [price, change]) expect(token.parentElement).toBe(row);
         // The provenance line takes a full row of its own, never trailing the price.
-        expect(container.querySelector('[data-testid="extended-hours-status"]')?.className)
+        expect(container.querySelector('[data-testid="extended-hours-status"]')?.parentElement?.className)
           .toContain('basis-full');
       });
     }
@@ -264,17 +264,14 @@ describe('StockPriceHeader price-line layout', () => {
   });
 
   /**
-   * The headline shows the price at the precision the exchange printed it, capped at
-   * four decimals and with trailing zeros dropped.
-   *
-   * This is deliberately not 2-decimal rounding. NVTS's official regular close is
-   * 9.735, and a headline reading 9.74 is exactly the "the main price does not match
-   * the real close" complaint. The stored quote is never altered either way.
+   * The owner's rule: two decimals, four for a stock under one dollar. The exchange's
+   * own precision (NVTS closed at 9.735) is behind the ⓘ, and the stored quote is
+   * never altered.
    */
-  it('shows the exchange precision in the main price without changing the stored quote', () => {
+  it('rounds the main price to two decimals without changing the stored quote', () => {
     const quote = { ...BASE_QUOTE, price: 9.735, regularClose: 9.735 };
     renderAt(375, baseProps(quote));
-    expect(priceEl().textContent).toBe('9.735');
+    expect(priceEl().textContent).toBe('9.74');
     expect(quote.price).toBe(9.735);
   });
 
@@ -283,8 +280,9 @@ describe('StockPriceHeader price-line layout', () => {
     expect(priceEl().textContent).toBe('206.87');
   });
 
-  it('caps a noisy value at four decimals rather than printing full float precision', () => {
-    renderAt(375, baseProps({ ...BASE_QUOTE, price: 10.045_812_3, regularClose: 10.045_812_3 }));
-    expect(priceEl().textContent).toBe('10.0458');
+  it('shows four decimals under one dollar, change included', () => {
+    renderAt(375, baseProps({ ...BASE_QUOTE, price: 0.451_23, regularClose: 0.451_23, previousClose: 0.44, previousRegularClose: 0.44 }));
+    expect(priceEl().textContent).toBe('0.4512');
+    expect(changeRow()?.textContent).toContain('+0.0112');
   });
 });

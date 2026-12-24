@@ -2,12 +2,9 @@
 
 import { useId, useState } from 'react';
 import { sizeZonePosition, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { money } from './price-scale';
 
 const RISK_CHOICES = [0.5, 1, 2] as const;
-
-function money(value: number, currency: string): string {
-  return `${currency}${value.toFixed(2)}`;
-}
 
 function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;

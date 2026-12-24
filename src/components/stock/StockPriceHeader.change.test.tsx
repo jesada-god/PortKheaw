@@ -145,9 +145,8 @@ describe('StockPriceHeader daily change display', () => {
     // 14:32Z = 10:32 ET, inside the regular session the model is in.
     transientPriceSinkRef.current?.(70.1234, { asOf: '2026-07-23T14:32:00.000Z', feed: 'iex' });
 
-    // The headline shows the tick's real precision, capped at four decimals.
-    expect(container.querySelector('[data-testid="stock-last-price"]')?.textContent).toBe('70.1234');
-    expect(container.querySelector('[data-testid="regular-change"]')?.textContent).toContain('-2.3266');
+    expect(container.querySelector('[data-testid="stock-last-price"]')?.textContent).toBe('70.12');
+    expect(container.querySelector('[data-testid="regular-change"]')?.textContent).toContain('-2.33');
     expect(container.querySelector('[data-testid="regular-change"]')?.textContent).toContain('(-3.21%)');
   });
 
@@ -511,10 +510,10 @@ describe('StockPriceHeader daily change display', () => {
       .not.toContain('ตลาดเปิด');
   });
 
-  it('labels a non-regular price date as data provenance, never as a live session', () => {
+  it('says which day the close on screen belongs to, never as a live session', () => {
     render(baseProps(BASE_QUOTE, {}, { currentSession: 'CLOSED' }));
     const line = container.querySelector('[data-testid="session-line"]');
     // 2026-07-23 14:30Z = 10:30 ET on the 23rd.
-    expect(line?.textContent).toContain('ข้อมูลล่าสุด 23/07');
+    expect(line?.textContent).toContain('ราคาปิด 23/07');
   });
 });

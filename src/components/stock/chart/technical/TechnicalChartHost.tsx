@@ -28,6 +28,7 @@ import {
   type PriceSeriesKind,
 } from './price-series';
 import { getChartThemeColors, subscribeToAppearanceChange } from '@/src/themes/chart-theme';
+import { formatPrice } from '@/src/utils/format';
 import { buildChartLabelLines, type ChartPriceLineSpec, type EmaLineSpec } from './chart-labels';
 
 /** A visible logical bar-index range, reported for viewport-scoped analytics. */
@@ -143,6 +144,8 @@ export interface TechnicalChartHostProps {
   datasetKey: string;
   /** Provider-declared symbol display precision, when available. */
   pricePrecision?: number;
+  /** Shown price ÷ bar price. The axis and labels read converted; bars never move. */
+  priceScale?: number;
   onVisibleRangeChange?(range: VisibleLogicalRange | null): void;
   onCrosshairBar?(bar: DisplayBar | null): void;
   /** Receives an imperative reset handle for the toolbar. */
@@ -173,6 +176,7 @@ export function TechnicalChartHost({
   overlaySpec,
   datasetKey,
   pricePrecision = 2,
+  priceScale = 1,
   onVisibleRangeChange,
   onCrosshairBar,
   onReady,
@@ -347,6 +351,20 @@ export function TechnicalChartHost({
       } catch { /* only throws on a disposed series */ }
     }
   }, [ready, seriesKind]);
+
+  // The price axis: the instrument's own decimals, in the currency being shown.
+  useLayoutEffect(() => {
+    if (!ready || disposedRef.current) return;
+    candleRef.current?.applyOptions({
+      priceFormat: priceScale === 1
+        ? { type: 'price', precision: pricePrecision, minMove: 10 ** -pricePrecision }
+        : {
+          type: 'custom',
+          minMove: 10 ** -pricePrecision,
+          formatter: (value: number) => formatPrice(value * priceScale, { precision: pricePrecision }),
+        },
+    });
+  }, [ready, seriesKind, pricePrecision, priceScale]);
 
   /**
    * The default view: fit everything, unless fitting would squeeze the bars
@@ -543,8 +561,8 @@ export function TechnicalChartHost({
   // EMA values, the accepted price and every level label are one layer: a single
   // collision pass per pane edge, so nothing can print on top of anything else.
   const labelLines = useMemo(
-    () => buildChartLabelLines({ emaLines, priceLines, pricePrecision }),
-    [emaLines, priceLines, pricePrecision],
+    () => buildChartLabelLines({ emaLines, priceLines, pricePrecision, priceScale }),
+    [emaLines, priceLines, pricePrecision, priceScale],
   );
   const labelledSpec = useMemo<InstitutionalOverlaySpec>(() => ({
     ...(overlaySpec ?? EMPTY_SPEC),
