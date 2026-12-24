@@ -85,7 +85,7 @@ const DEBT_TAGS = {
   },
 };
 
-const ANNUAL_FORM = /^(?:10-KT?|20-F|40-F)(?:\/A)?$/;
+export const ANNUAL_FORM = /^(?:10-KT?|20-F|40-F)(?:\/A)?$/;
 const ACCEPTED_FORM = /^(?:10-KT?|10-QT?|20-F|40-F|6-K)(?:\/A)?$/;
 
 export interface Fact {
@@ -101,17 +101,17 @@ export interface Fact {
 
 type Unknown = Record<string, unknown>;
 
-const record = (value: unknown): Unknown | null =>
+export const record = (value: unknown): Unknown | null =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Unknown : null;
 
-const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
+export const days = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS);
 
-const isoShift = (date: string, by: number) => new Date(Date.parse(date) + by * DAY_MS).toISOString().slice(0, 10);
+export const isoShift = (date: string, by: number) => new Date(Date.parse(date) + by * DAY_MS).toISOString().slice(0, 10);
 
 const newer = (left: Fact, right: Fact) =>
   `${left.filed}:${left.accn ?? ''}` > `${right.filed}:${right.accn ?? ''}`;
 
-function readFacts(taxonomy: Unknown | null, tag: string, unit: string): Fact[] {
+export function readFacts(taxonomy: Unknown | null, tag: string, unit: string): Fact[] {
   const rows = record(record(taxonomy?.[tag])?.units)?.[unit];
   if (!Array.isArray(rows)) return [];
   return rows.flatMap((raw): Fact[] => {
@@ -165,8 +165,13 @@ function latestByPeriod(facts: readonly Fact[]): Map<string, Fact> {
  * it is left out rather than spliced in.
  */
 function mergeTags(taxonomy: Unknown | null, tags: readonly string[], unit: string): Fact[] {
-  const series = tags
-    .map((tag) => ({ facts: readFacts(taxonomy, tag, unit) }))
+  return mergeSeries(tags.map((tag) => readFacts(taxonomy, tag, unit)));
+}
+
+/** `mergeTags` for facts already read, one list per tag in order of preference. */
+export function mergeSeries(lists: readonly (readonly Fact[])[]): Fact[] {
+  const series = lists
+    .map((facts) => ({ facts }))
     .filter((item) => item.facts.length > 0)
     .map((item) => ({ ...item, latest: item.facts.reduce((max, fact) => fact.end > max ? fact.end : max, '') }));
   if (series.length === 0) return [];
@@ -249,7 +254,7 @@ export function mergeSplits(market: readonly StockSplit[], inferred: readonly St
 }
 
 /** New shares per share as counted on `filed`. */
-const splitFactor = (filed: string, splits: readonly StockSplit[]) =>
+export const splitFactor = (filed: string, splits: readonly StockSplit[]) =>
   splits.reduce((factor, split) => filed < split.date ? factor * split.ratio : factor, 1);
 
 function adjustForSplits(facts: readonly Fact[], kind: Kind, splits: readonly StockSplit[]): Fact[] {
@@ -263,16 +268,16 @@ function adjustForSplits(facts: readonly Fact[], kind: Kind, splits: readonly St
 
 /* ----------------------------------------------------------------- periods */
 
-interface Series { byKey: Map<string, Fact>; byEnd: Map<string, Fact[]> }
+export interface Series { byKey: Map<string, Fact>; byEnd: Map<string, Fact[]> }
 
-function seriesOf(facts: readonly Fact[]): Series {
+export function seriesOf(facts: readonly Fact[]): Series {
   const byKey = latestByPeriod(facts);
   const byEnd = new Map<string, Fact[]>();
   for (const fact of byKey.values()) byEnd.set(fact.end, [...byEnd.get(fact.end) ?? [], fact]);
   return { byKey, byEnd };
 }
 
-const ofSpan = (series: Series, end: string, span: Span) =>
+export const ofSpan = (series: Series, end: string, span: Span) =>
   series.byEnd.get(end)?.find((fact) => fact.start !== null && spanOf(fact.start, end) === span) ?? null;
 
 const PREVIOUS_SPAN: Partial<Record<Span, Span>> = { half: 'quarter', 'nine-months': 'half', year: 'nine-months' };

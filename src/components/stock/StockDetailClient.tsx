@@ -27,7 +27,7 @@ import {
   type MarketSelection,
   type MarketSessionKind,
 } from '@/src/lib/stock-detail/market-source';
-import { AnalystTargetSection } from '@/src/components/analytics/analyst-target/AnalystTargetSection';
+import { FairValueSection } from '@/src/components/stock/valuation/FairValueSection';
 import { MarketSignalSection } from '@/src/components/analytics/market-signal/MarketSignalSection';
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
@@ -115,7 +115,7 @@ const OptionsSignalSection = dynamic(
 /**
  * The tab strip an instrument actually has content for.
  *
- * Financials holds the company's accounts; Analysis holds the analyst targets,
+ * Financials holds the company's accounts; Analysis holds มูลค่าเหมาะสม,
  * the technical signal and the options analytics. Neither exists for
  * a spot crypto pair, so both used to open on a permanently empty panel. A
  * futures contract keeps Financials for the signal alone — see
@@ -168,7 +168,6 @@ interface StockDetailClientProps {
   advancedChartTypesEnabled: boolean;
   extendedIndicatorsEnabled: boolean;
   supportResistanceEnabled: boolean;
-  analystConsensusEnabled: boolean;
   marketSignal?: MarketSignalResult | null;
   /** Set for the markets ตลาดวันนี้ shows that keep this page: gold, oil, Bitcoin… */
   marketItem?: BoardItem | null;
@@ -268,7 +267,6 @@ export function StockDetailClient({
   advancedChartTypesEnabled,
   extendedIndicatorsEnabled,
   supportResistanceEnabled,
-  analystConsensusEnabled,
   marketSignal = null,
   earnings = null,
   earningsConfirmed = false,
@@ -819,11 +817,11 @@ export function StockDetailClient({
           )}
           {tab === 'Analysis' && (
             <div className="space-y-4">
-              {presentation.showAnalystTargets && (
-                <AnalystTargetSection symbol={symbol} enabled={analystConsensusEnabled} />
+              {presentation.showFairValue && (
+                <FairValueSection symbol={symbol} isFund={presentation.kind === 'fund'} price={headlinePrice} />
               )}
               {signalCard}
-              {/* What others expect and what the chart says, then the reader's own plan. */}
+              {/* What the business is worth and what the chart says, then the reader's own plan. */}
               <PlanThisStockCta symbol={symbol} assetType={instrumentAssetType} currency={sourceCurrency} />
               <OptionsSignalSection
                 symbol={symbol}

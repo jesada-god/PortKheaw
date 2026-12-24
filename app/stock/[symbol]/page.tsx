@@ -22,7 +22,6 @@ import { commodityMarketAsset, continuousMarketAsset } from '@/src/lib/overview/
 import { resolveAssetPresentationPolicy } from '@/src/lib/stock-detail/profile-presentation';
 import {
   advancedChartTypesEnabled,
-  analystConsensusEnabled,
   extendedIndicatorsEnabled,
   supportResistanceEnabled,
   technicalIndicatorsEnabled,
@@ -143,7 +142,6 @@ export default async function StockDetailPage({
       advancedChartTypesEnabled={advancedChartTypesEnabled()}
       extendedIndicatorsEnabled={extendedIndicatorsEnabled()}
       supportResistanceEnabled={supportResistanceEnabled()}
-      analystConsensusEnabled={analystConsensusEnabled()}
       marketSignal={signalResult.status === 'fulfilled' ? hideDataSources(signalResult.value) : null}
       marketItem={marketItemResult.status === 'fulfilled' ? hideDataSources(marketItemResult.value) : null}
       keyFigures={keyFiguresResult.status === 'fulfilled' ? hideDataSources(keyFiguresResult.value) : null}

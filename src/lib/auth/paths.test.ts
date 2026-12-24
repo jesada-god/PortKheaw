@@ -23,7 +23,7 @@ describe('isProtectedPath', () => {
       '/api/market/candles',
       '/api/market/history/intraday',
       '/api/market/options/chain',
-      '/api/analytics/analyst-target/RKLB',
+      '/api/analytics/valuation/RKLB',
     ]) {
       expect(isProtectedPath(path)).toBe(false);
     }

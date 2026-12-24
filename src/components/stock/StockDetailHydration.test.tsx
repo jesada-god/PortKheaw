@@ -6,7 +6,6 @@ import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CompanyProfile, Quote } from '@/src/lib/market-data/types';
 import { StockDetailClient } from './StockDetailClient';
-import { clearAnalystTargetClientCacheForTests } from '@/src/components/analytics/analyst-target/AnalystTargetSection';
 import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
 
 vi.stubGlobal('React', React);
@@ -116,7 +115,6 @@ const props: React.ComponentProps<typeof StockDetailClient> = {
   advancedChartTypesEnabled: false,
   extendedIndicatorsEnabled: false,
   supportResistanceEnabled: false,
-  analystConsensusEnabled: true,
   marketSignal: {
     status: 'available',
     symbol: 'RKLB',
@@ -180,64 +178,19 @@ const props: React.ComponentProps<typeof StockDetailClient> = {
   },
 };
 
-const unavailableConsensus = {
-  status: 'not-entitled',
-  symbol: 'RKLB',
-  currency: 'USD',
-  currentPrice: 51.23,
-  currentPriceAsOf: '2026-07-17T20:00:00.000Z',
-  targetPrice: null,
-  medianTarget: null,
-  lowTarget: null,
-  highTarget: null,
-  analystCount: null,
-  upsideDownsidePct: null,
-  provider: null,
-  providerLabel: null,
-  lastUpdated: null,
-  coverage: [
-    {
-      provider: 'finnhub',
-      providerLabel: 'Finnhub',
-      endpoint: 'stock/price-target',
-      status: 'not-entitled',
-      message: 'Finnhub: API plan ปัจจุบันไม่รองรับ Price Target',
-      checkedAt: '2026-07-20T06:00:00.000Z',
+const queuedValue = { result: null, reason: 'pending' };
+const statement = { periodEnd: '2026-06-30', filedAt: '2026-07-16', form: '10-Q' };
+const storedValue = {
+  computedAt: '2026-07-20T06:00:00.000Z',
+  result: {
+    status: 'available', modelVersion: 'test', date: '2026-07-17', price: 51, value: 55, statement, tunedWeights: false,
+    methods: [{ id: 'dcf', value: 57, weight: 0.5, baseWeight: 0.5 }, { id: 'own-pe', value: 53, weight: 0.5, baseWeight: 0.5 }],
+    reasons: [{ id: 'dcf', growth: 0.12, value: 57 }, { id: 'own-pe', multiple: 30, now: 28 }],
+    assumptions: {
+      category: 'steady', riskFree: 0.045, beta: 1.2, costOfEquity: 0.105, terminalGrowth: 0.03, growthStart: 0.12, growth3: 0.12, growth5: 0.12,
+      netMargin: 0.1, normalEps: 1.7, shares: 500e6, cash: 1e9, debt: 1e8, revenue: 8e9, wacc: 0.1, cashMargin: 0.12, fullGrowthYears: 3,
     },
-    {
-      provider: 'alpha-vantage',
-      providerLabel: 'Alpha Vantage',
-      endpoint: 'OVERVIEW',
-      status: 'unavailable',
-      message: 'Alpha Vantage: ไม่พบ Analyst Target',
-      checkedAt: '2026-07-20T06:00:00.000Z',
-    },
-  ],
-  cachedAt: null,
-  stale: false,
-};
-
-const availableConsensus = {
-  ...unavailableConsensus,
-  status: 'available',
-  targetPrice: 55,
-  medianTarget: 55,
-  lowTarget: 50,
-  highTarget: 60,
-  analystCount: 18,
-  upsideDownsidePct: 7.36,
-  provider: 'finnhub',
-  providerLabel: 'Finnhub',
-  lastUpdated: '2026-07-18T00:00:00.000Z',
-  cachedAt: '2026-07-20T06:00:00.000Z',
-  coverage: [{
-    provider: 'finnhub',
-    providerLabel: 'Finnhub',
-    endpoint: 'stock/price-target',
-    status: 'available',
-    message: 'Finnhub: ใช้งานได้',
-    checkedAt: '2026-07-20T06:00:00.000Z',
-  }],
+  },
 };
 const originalTimeZone = process.env.TZ;
 
@@ -254,7 +207,6 @@ function stockDetailTree() {
 }
 
 beforeEach(() => {
-  clearAnalystTargetClientCacheForTests();
   vi.stubGlobal('React', React);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 });
@@ -282,8 +234,7 @@ describe('Stock Detail hydration regression', () => {
       // shift it and server/client markup stays identical.
       expect(serverMarkup).toContain('17/07');
       expect(serverMarkup).not.toContain('17 ก.ค. 2569 00:00');
-      expect(serverMarkup).not.toContain('Loading Analyst Consensus');
-      expect(serverMarkup).not.toContain('Target Price');
+      expect(serverMarkup).not.toContain('มูลค่าเหมาะสม');
       expect(serverMarkup).not.toContain('Market Signal');
       expect(serverMarkup).toContain('ราคาเปิด');
       expect(serverMarkup).toContain('สูงสุดวันนี้');
@@ -319,7 +270,7 @@ describe('Stock Detail hydration regression', () => {
     const recoverable: unknown[] = [];
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      data: unavailableConsensus,
+      data: queuedValue,
     }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -342,7 +293,7 @@ describe('Stock Detail hydration regression', () => {
       .find((button) => button.textContent === 'บทวิเคราะห์');
     await act(async () => analysis?.click());
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('ยังไม่มีราคาเป้าหมายสำหรับหุ้นนี้');
+      expect(container.textContent).toContain('ยังประเมินหุ้นนี้ไม่ได้');
     });
     expect(container.textContent).not.toMatch(/Finnhub|API plan|not-entitled|403|429/);
     expect(container.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]')).not.toBeNull();
@@ -356,9 +307,9 @@ describe('Stock Detail hydration regression', () => {
     container.remove();
   });
 
-  it('orders independent Target Price, Market Signal, and financial metrics cards', async () => {
+  it('orders independent fair value, Market Signal, and financial metrics cards', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
-      data: availableConsensus,
+      data: storedValue,
     }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -375,18 +326,18 @@ describe('Stock Detail hydration regression', () => {
       .find((button) => button.textContent === 'บทวิเคราะห์');
     await act(async () => analysis?.click());
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('$55.00');
+      expect(container.textContent).toContain('55.00 USD');
       expect(container.textContent).toContain('สัญญาณทางเทคนิค · รายวัน');
     });
 
-    const targetCard = container.querySelector('section[aria-label="Target Price"]');
+    const valueCard = container.querySelector('[data-testid="fair-value-card"]');
     const signalCard = container.querySelector('section[aria-label="สัญญาณทางเทคนิค · รายวัน"]');
-    expect(targetCard).not.toBeNull();
+    expect(valueCard).not.toBeNull();
     expect(signalCard).not.toBeNull();
-    expect(targetCard).not.toBe(signalCard);
-    expect(targetCard?.compareDocumentPosition(signalCard!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(targetCard?.textContent).toContain('$55.00');
-    expect(targetCard?.textContent).not.toContain('Score: +37');
+    expect(valueCard).not.toBe(signalCard);
+    expect(valueCard?.compareDocumentPosition(signalCard!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(valueCard?.textContent).toContain('55.00 USD');
+    expect(valueCard?.textContent).not.toContain('Score: +37');
     /* The signal card's own content, named by what its beginner layer carries.
        The score moved behind `ดูรายละเอียดการคำนวณ` — a figure that has to ship
        with a warning against reading it as a percentage does not belong on a
@@ -395,18 +346,15 @@ describe('Stock Detail hydration regression', () => {
     expect(signalCard?.textContent).not.toContain('BULLISH');
     expect(signalCard?.textContent).toContain('เป็นขาขึ้น');
     expect(signalCard?.textContent).toContain('หลักฐานไปทางเดียวกันบ้าง');
-    expect(signalCard?.textContent).not.toContain('$55.00');
+    expect(signalCard?.textContent).not.toContain('55.00 USD');
 
-    const detailsButton = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="รายละเอียดราคาเป้าหมาย"]',
-    );
-    expect(detailsButton).not.toBeNull();
+    const detailsButton = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('ดูรายละเอียดการคำนวณ'));
+    expect(detailsButton).toBeDefined();
     await act(async () => detailsButton?.click());
 
     const dialog = document.body.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain('Median Target');
-    expect(dialog?.textContent).toContain('Analyst Count');
-    expect(dialog?.textContent).not.toContain('ชื่อสถาบันรายตัว');
+    expect(dialog?.textContent).toContain('น้ำหนัก 50%');
+    expect(dialog?.textContent).toContain('บริษัทยื่นงบเมื่อ');
 
     await act(async () => root?.unmount());
     container.remove();

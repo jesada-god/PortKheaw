@@ -185,7 +185,7 @@ export interface AssetPresentationPolicy {
    * to consense on — and a "Consensus" panel over a contract would be reporting
    * somebody's view of a company that has nothing to do with the metal.
    */
-  showAnalystTargets: boolean;
+  showFairValue: boolean;
   /**
    * Key statistics — P/E, EPS, revenue, the valuation multiples.
    *
@@ -247,7 +247,7 @@ export function resolveAssetPresentationPolicy(
       showSectorAndIndustry: false,
       showMarketCapitalization: false,
       showFinancials: true,
-      showAnalystTargets: false,
+      showFairValue: false,
       showKeyStatistics: false,
       showOptionsAnalysis: false,
       technicalOutlookCapability: 'technical.outlook.commodity',
@@ -262,7 +262,7 @@ export function resolveAssetPresentationPolicy(
       showSectorAndIndustry: false,
       showMarketCapitalization: false,
       showFinancials: false,
-      showAnalystTargets: false,
+      showFairValue: false,
       showKeyStatistics: false,
       showOptionsAnalysis: false,
       // No Financials tab and no signal panel to open — the equity row is the
@@ -279,7 +279,7 @@ export function resolveAssetPresentationPolicy(
       showSectorAndIndustry: false,
       showMarketCapitalization: false,
       showFinancials: true,
-      showAnalystTargets: true,
+      showFairValue: true,
       showKeyStatistics: true,
       showOptionsAnalysis: true,
       technicalOutlookCapability: 'technical.outlook',
@@ -293,7 +293,7 @@ export function resolveAssetPresentationPolicy(
     showSectorAndIndustry: true,
     showMarketCapitalization: true,
     showFinancials: true,
-    showAnalystTargets: true,
+    showFairValue: true,
     showKeyStatistics: true,
     showOptionsAnalysis: true,
     technicalOutlookCapability: 'technical.outlook',

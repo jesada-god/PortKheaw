@@ -100,7 +100,14 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-None known.
+The fair-value card (มูลค่าเหมาะสม), in this order:
+
+1. `202612250001_fair_value.sql`
+2. `202612250002_fair_value_cron.sql`
+
+Until both are applied the card shows its error state; nothing else on the stock
+page depends on them. Applying them schedules nothing; see
+[fair-value.md](fair-value.md).
 
 `202612240005_news_market_overview.sql` was run in production by the owner on
 2026-12-24, as reported by them; it has not been read back from the catalogue.
