@@ -65,6 +65,14 @@ export interface MarketSignalEarningsContext {
   daysToNextReport: number | null;
 }
 
+/** A finished trading day the candles do not contain yet. */
+export interface MarketSignalDataGap {
+  kind: 'missing-session';
+  latestDate: string;
+  expectedDate: string;
+  sessions: number;
+}
+
 export type MarketSignalBand = 'neutral' | 'weak' | 'moderate' | 'strong';
 
 /** Which side of its structure price is closing on. */
@@ -402,6 +410,8 @@ interface MarketSignalBase {
   warnings: string[];
   flags: MarketSignalFlag[];
   metrics: MarketSignalMetrics;
+  /** Present only when a finished session is missing from the candles. */
+  dataGap?: MarketSignalDataGap;
   confidenceBreakdown: MarketSignalConfidenceBreakdown;
   /** P1 only. Omitted entirely when `SIGNAL_GATE` is off. */
   gate?: MarketSignalGate;
@@ -541,6 +551,8 @@ export interface MarketSignalContext {
   source: string | null;
   freshness: DataFreshness;
   calculatedAt: string;
+  /** What the candles are missing, checked by the caller against the calendar. */
+  dataGap?: MarketSignalDataGap | null;
   /** Rollout switches, resolved by the caller. Absent means every phase is off. */
   features?: Partial<MarketSignalFeatures>;
   /** Optional by design: the engine degrades rather than fails without it. */

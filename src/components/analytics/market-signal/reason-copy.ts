@@ -450,6 +450,17 @@ export const REASON_IDS_WITHOUT_COPY: Record<string, string> = {};
  * that wants short and is still the right answer: a bullet that says nothing is
  * worse than a bullet that says too much.
  */
+/**
+ * ADX has no direction of its own. The arrow beside this row comes from which of
+ * +DI and −DI is larger, so the row names them; with neither, it takes the
+ * neutral mark (see `reasonSide`).
+ */
+const directionalIndexCopy = ({ plusDi14, minusDi14 }: MarketSignalMetrics): string => {
+  if (plusDi14 === null || minusDi14 === null) return ' · ไม่บอกทิศ';
+  const lead = plusDi14 > minusDi14 ? 'ฝั่งขึ้นนำ' : plusDi14 < minusDi14 ? 'ฝั่งลงนำ' : 'สองฝั่งเท่ากัน';
+  return ` · ${lead} (+DI ${n(plusDi14)} / −DI ${n(minusDi14)})`;
+};
+
 export const REASON_HEADLINE: Record<string, (context: ReasonContext) => string | null> = {
   'ema-structure': ({ polarity }) => {
     if (polarity === 'positive') return 'ราคายืนเหนือเส้นค่าเฉลี่ยราคา';
@@ -486,11 +497,11 @@ export const REASON_HEADLINE: Record<string, (context: ReasonContext) => string 
 
   'adx-dmi': ({ metrics }) => (metrics.adx14 === null
     ? null
-    : `ความแรงของแนวโน้มอยู่ที่ ${n(metrics.adx14)} เกณฑ์คือ ${T.trendStrength.adxTrendMinimum}`),
+    : `ความแรง (ADX) ${n(metrics.adx14)} เกณฑ์ ${T.trendStrength.adxTrendMinimum}${directionalIndexCopy(metrics)}`),
 
   'relative-volume': ({ metrics }) => (metrics.relativeVolume20 === null
     ? null
-    : `ปริมาณซื้อขาย ${n(metrics.relativeVolume20, 2)} เท่าของค่าเฉลี่ย`),
+    : `ปริมาณซื้อขาย ${n(metrics.relativeVolume20, 2)} เท่าของค่าเฉลี่ย 20 วัน`),
 
   'obv-trend': ({ polarity }) => {
     if (polarity === 'positive') return 'ปริมาณซื้อขายสะสมกำลังเพิ่มขึ้น';

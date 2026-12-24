@@ -290,8 +290,9 @@ describe('divergence weighting', () => {
 
 describe('provider health', () => {
   it('names the freshness states that are not today\'s data', () => {
-    ['stale', 'cached', 'unknown', 'unavailable'].forEach((status) => expect(isDegradedFreshness(status)).toBe(true));
-    ['realtime', 'delayed', 'end-of-day'].forEach((status) => expect(isDegradedFreshness(status)).toBe(false));
+    ['stale', 'unknown', 'unavailable'].forEach((status) => expect(isDegradedFreshness(status)).toBe(true));
+    // `cached` is a hit inside the fresh window: the same bars the first reader got.
+    ['realtime', 'delayed', 'end-of-day', 'cached'].forEach((status) => expect(isDegradedFreshness(status)).toBe(false));
   });
 
   it('flags degraded data on the result', () => {

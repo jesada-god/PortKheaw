@@ -384,7 +384,7 @@ async function auditContract(page, contract, viewport, tier) {
   check(`${tag}: Financials has no analyst panel`, strayAnalyst === 0, `sections=${strayAnalyst}`);
   const strayKeyStats = await page.locator('[aria-label="Key Statistics"], [data-testid="key-statistics"]').count();
   check(`${tag}: Financials has no key statistics`, strayKeyStats === 0, `sections=${strayKeyStats}`);
-  const signalPresent = await page.locator('[aria-label="Technical Outlook"]').count();
+  const signalPresent = await page.locator('[aria-label="สัญญาณทางเทคนิค · รายวัน"]').count();
   check(`${tag}: Financials carries the technical signal`, signalPresent > 0, `sections=${signalPresent}`);
   const locked = await page.locator('[data-testid="technical-outlook-locked"]').count();
   /*
@@ -410,7 +410,7 @@ async function auditContract(page, contract, viewport, tier) {
     // The engine really ran for this reader: the server returns null for an
     // unentitled tier, and a null result renders "ยังโหลดข้อมูล…ไม่สำเร็จ"
     // rather than a state. A rendered state is proof the gate opened.
-    const state = await page.locator('[aria-label="Technical Outlook"]').first().getAttribute('data-state');
+    const state = await page.locator('[aria-label="สัญญาณทางเทคนิค · รายวัน"]').first().getAttribute('data-state');
     check(`${tag}: ${tier} gets a computed signal state`, Boolean(state), `data-state=${state}`);
   }
   const financialsOverflow = await page.evaluate(OVERFLOW_PROBE);

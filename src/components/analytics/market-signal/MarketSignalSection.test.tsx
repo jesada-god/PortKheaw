@@ -9,6 +9,7 @@ import type { SubscriptionTier } from '@/src/lib/subscription/subscription-types
 import type { SubscriptionCapability } from '@/src/lib/subscription/capabilities';
 import { MARKET_SIGNAL_HISTORY, MARKET_SIGNAL_MEASURED } from '@/src/config/signal';
 import { MARKET_SIGNAL_STATUS, STATUS_PRESENTATION } from '@/src/lib/presentation/status';
+import { marketStateLabel } from '@/src/lib/analytics/market-signal/verdict';
 import { CARD_MUST_NOT_SAY } from '@/src/lib/presentation/banned-copy';
 import { estimateLabelWidth, LABEL_BIAS, labelsCollide, spreadLabels, MARKET_SIGNAL_PRESENTATION, MarketSignalSection, zoneLabelStyle, zoneLeaderStyle, zoneScaleFor } from './MarketSignalSection';
 
@@ -149,6 +150,9 @@ function measuring(track: number, widthOfText: (text: string) => number) {
   });
 }
 
+/** The card's one warning. */
+const DISCLAIMER = 'สรุปจากข้อมูลย้อนหลัง ไม่ใช่การคาดการณ์หรือคำแนะนำซื้อขาย';
+
 /** Every glyph the same width, so a test's arithmetic is doable by hand. */
 const SEVEN_PX_PER_GLYPH = (text: string) => text.length * 7;
 
@@ -226,7 +230,7 @@ describe('MarketSignalSection', () => {
     // And it still describes what is actually there.
     expect(summary.textContent).toContain('เหตุผลว่าทำไมถึงสรุปแบบนั้น');
     // The not-a-forecast line reaches this reader too — it is the same footer.
-    expect(locked.textContent).toContain('ไม่ได้พยากรณ์สิ่งที่ราคาจะทำ');
+    expect(locked.textContent).toContain('ไม่ใช่การคาดการณ์');
   });
 
   /*
@@ -245,35 +249,28 @@ describe('MarketSignalSection', () => {
    */
   it('shows the state, its Thai gloss, the reasons, the agreement word and the chips', async () => {
     await render();
-    expect(container.textContent).toContain('SQUEEZE');
+    // Thai only: the engine's own identifier is not a word for a reader.
+    expect(container.textContent).not.toContain('SQUEEZE');
     expect(container.textContent).not.toContain('Bullish Bias');
-    expect(spokenText(container.querySelector('[data-testid="signal-state-headline"]')))
-      .toBe('ราคาแกว่งแคบลงเรื่อย ๆ');
+    expect(spokenText(container.querySelector('[data-testid="signal-state-headline"]'))).toBe('ยังไม่ชัดเจน');
+    expect(container.querySelector('[data-testid="signal-verdict-reason"]')!.textContent)
+      .toBe('ตอนนี้ราคาแกว่งแคบลงกว่าปกติ ยังบอกไม่ได้ว่าจะออกทางไหน');
     // The reasons are on the card now, as labels rather than as sentences.
     const reasons = container.querySelector('[data-testid="signal-beginner-reasons"]')!;
     expect(reasons.textContent).toContain('ราคายืนเหนือเส้นค่าเฉลี่ยราคา');
     expect(reasons.textContent).toContain('ช่วงแกว่งของราคากำลังบีบแคบลง');
     expect(container.querySelector('[data-testid="signal-agreement-word"]')!.textContent)
       .toContain('หลักฐานไปทางเดียวกันบ้าง');
-    expect(container.textContent).toContain('squeeze');
+    expect(container.querySelector('[data-testid="signal-flags"]')!.textContent).toContain('ความผันผวนบีบตัว');
   });
 
-  /*
-   * The long disclosure is three lines and the beginner layer carries one of
-   * them; the other two, and this one in full, are at the bottom of the
-   * advanced layer. Both ends are asserted here so neither can be dropped by
-   * itself — see the `signal-footer` block further down for every render path.
-   */
-  it('carries the short note and the legal line on the card, the evidence one tap away', async () => {
+  /** One warning, in one wording, on the card and again in the dialog; the measurement is a detail. */
+  it('carries one warning on the card, and the evidence one tap away', async () => {
     await render();
-    expect(container.querySelector('[data-testid="signal-short-note"]')!.textContent)
-      .toBe('สถานะนี้อธิบายแนวโน้มจากข้อมูลที่ผ่านมา ไม่ใช่การคาดการณ์ว่าราคาจะไปทางไหน');
-    expect(container.querySelector('[data-testid="signal-card-disclaimer"]')!.textContent)
-      .toBe('Market Signal เป็นการสรุปข้อมูลทางเทคนิค ไม่รับประกันทิศทางราคา และไม่ใช่คำแนะนำซื้อขาย');
-    expect(container.querySelector('[data-testid="signal-footer"]')).toBeNull();
-
+    expect(container.querySelector('[data-testid="signal-footer"]')!.textContent).toBe(DISCLAIMER);
+    expect(container.textContent!.split('ไม่ใช่การคาดการณ์')).toHaveLength(2);
     const dialog = await openAdvanced();
-    expect(dialog.textContent).toContain('Market Signal เป็นการสรุปข้อมูลทางเทคนิค ไม่รับประกันทิศทางราคา และไม่ใช่คำแนะนำซื้อขาย');
+    expect(dialog.textContent).toContain(DISCLAIMER);
     expect(dialog.textContent).toContain('ยังบอกไม่ได้ว่าราคาจะออกทางไหน แต่ตอนนี้หลักฐานเอนไปทางขึ้นมากกว่า');
   });
 
@@ -292,7 +289,7 @@ describe('MarketSignalSection', () => {
   it('asks why the state, and says "bias" nowhere in the dialog', async () => {
     await render();
     const dialog = await openAdvanced();
-    expect(dialog.textContent).toContain('ทำไมเป็น SQUEEZE?');
+    expect(dialog.textContent).toContain('ทำไมเป็น “ยังไม่ชัดเจน”');
     for (const word of ['Bias', 'bias', 'BIAS', 'Bullish Bias', 'Neutral Bias', 'Bearish Bias']) {
       expect(dialog.textContent, `"${word}" is back in the advanced layer`).not.toContain(word);
     }
@@ -414,11 +411,11 @@ describe('MarketSignalSection', () => {
     expect(dialog.textContent).toContain('4. ปัจจัยสนับสนุน');
     expect(dialog.textContent).toContain('5. ปัจจัยที่ต้องระวัง');
     expect(dialog.textContent).toContain('6. สิ่งที่ยังไม่ยืนยัน');
-    expect(dialog.textContent).toContain('EMA / Trend');
+    expect(dialog.textContent).toContain('เส้นค่าเฉลี่ยราคา (EMA)');
     expect(dialog.textContent).toContain('+12 / 30');
     expect(dialog.textContent).toContain('รวม+31 / 100');
-    expect(dialog.textContent).toContain('Bollinger U / M / L');
-    expect(dialog.textContent).toContain('Keltner U / M / L');
+    expect(dialog.textContent).toContain('Bollinger บน / กลาง / ล่าง');
+    expect(dialog.textContent).toContain('Keltner บน / กลาง / ล่าง');
     expect(dialog.textContent).toContain('200 / 190 / —');
     expect(dialog.textContent).not.toMatch(/Source:|yahoo/i);
   }, 15_000);
@@ -446,8 +443,8 @@ describe('MarketSignalSection', () => {
       // A token, never a literal colour — so a theme swap carries the card with it.
       expect(section.style.borderColor).toContain(STATUS_PRESENTATION[level].line);
       expect(section.style.background).toContain(STATUS_PRESENTATION[level].soft);
-      expect(container.textContent).toContain(state);
-      expect(container.textContent).toContain(MARKET_SIGNAL_PRESENTATION[state].thai);
+      expect(spokenText(container.querySelector('[data-testid="signal-state-headline"]'))).toBe(marketStateLabel(state));
+      expect(container.textContent).not.toContain(state);
     }
   }, 15_000);
 
@@ -473,15 +470,6 @@ describe('MarketSignalSection', () => {
    * its own headline.
    */
   describe('the Thai beside the state name', () => {
-    /* Rendered on the state line itself, so a reader never meets the English
-       identifier without it. */
-    it('is drawn beside the identifier on the same line, not underneath it', async () => {
-      await render();
-      const stateLine = container.querySelector('[data-testid="signal-state-headline"]')!.parentElement!;
-      expect(stateLine.textContent).toContain('SQUEEZE');
-      expect(stateLine.textContent).toContain('ราคาแกว่งแคบลงเรื่อย ๆ');
-    });
-
     /*
      * SQUEEZE is a narrowing range and OVEREXTENDED is a distance from a mean.
      * Both happen on the way up and on the way down, and the engine deliberately
@@ -491,7 +479,7 @@ describe('MarketSignalSection', () => {
      */
     it('gives the two directionless states no direction', async () => {
       for (const state of ['SQUEEZE', 'OVEREXTENDED'] as const) {
-        const thai = MARKET_SIGNAL_PRESENTATION[state].thai;
+        const thai = marketStateLabel(state);
         /* The compounds, not the bare syllables: "แคบลง" is "narrower" and the
            "ลง" in it is a resultative, not a direction. What may not appear is
            a phrase that names a way for PRICE to be going. */
@@ -508,29 +496,18 @@ describe('MarketSignalSection', () => {
      */
     it('describes and never advises, on any of the seven', async () => {
       for (const state of Object.keys(MARKET_SIGNAL_PRESENTATION) as MarketSignalState[]) {
-        const thai = MARKET_SIGNAL_PRESENTATION[state].thai;
+        const thai = marketStateLabel(state);
         for (const advice of ['ซื้อ', 'ขาย', 'ควร', 'น่า', 'รอ', 'เข้า', 'ออก', 'ถือ', 'เสี่ยง']) {
           expect(thai, `${state} advises: "${advice}"`).not.toContain(advice);
         }
       }
     });
 
-    /*
-     * §6.6, in the one place it can still be lost. 10,525 sideways calls: at
-     * twenty bars the LABEL was still sideways 72.6% of the time while price was
-     * still inside the frame it named 25.7% of the time. A gloss with no moment
-     * in it reads as how this instrument IS, which is the reading that
-     * measurement rules out.
-     */
-    it('binds the SIDEWAYS gloss to now', async () => {
-      expect(MARKET_SIGNAL_PRESENTATION.SIDEWAYS.thai).toContain('ตอนนี้');
-    });
-
-    /* Seven distinct readings: a duplicate would mean two states a reader
-       cannot tell apart from the only Thai on the card. */
-    it('says something different for each of the seven', async () => {
-      const glosses = Object.values(MARKET_SIGNAL_PRESENTATION).map((entry) => entry.thai);
-      expect(new Set(glosses).size).toBe(7);
+    /* SIDEWAYS and SQUEEZE share a label on purpose: neither names a way, and the
+       reason line under it says which of the two it is. */
+    it('says something different for each kind of reading', () => {
+      const labels = (Object.keys(MARKET_SIGNAL_PRESENTATION) as MarketSignalState[]).map(marketStateLabel);
+      expect(new Set(labels).size).toBe(6);
     });
   });
 
@@ -540,7 +517,22 @@ describe('MarketSignalSection', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeTruthy();
     await render({ ...result, symbol: 'MSFT' });
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
-    expect(container.textContent).toContain('SQUEEZE');
+    expect(container.textContent).toContain('ยังไม่ชัดเจน');
+  });
+
+  it('shows every price in baht when asked, and leaves ratios alone', async () => {
+    await act(async () => root.render(
+      <EntitlementProvider tier="elite" authenticated trialOffer="used">
+        <MarketSignalSection result={result} currency="THB" priceScale={30} />
+      </EntitlementProvider>,
+    ));
+    const dialog = await openAdvanced();
+    const value = (label: string) => [...dialog.querySelectorAll('dt')]
+      .find((term) => term.textContent === label)!.nextElementSibling!.textContent;
+    expect(value('ราคาปิด')).toBe('6,205.2');
+    expect(value('แนวรับ / แนวต้านระยะใกล้')).toBe('5,850 / 6,450');
+    expect(value('RSI14')).toBe('62');
+    expect(value('ราคาปิดห่างจาก EMA20')).toContain('3.42');
   });
 
   it('does not invent a state, bias, score, or confidence for insufficient data', async () => {
@@ -586,7 +578,7 @@ describe('MarketSignalSection', () => {
     await act(async () => buttonContaining(ADVANCED_TOGGLE).click());
 
     const row = [...document.querySelectorAll('dt')]
-      .find((term) => term.textContent === 'MACD / Signal / Histogram')!.nextElementSibling!;
+      .find((term) => term.textContent === 'MACD / เส้นสัญญาณ / แท่ง')!.nextElementSibling!;
     expect(row.textContent).toBe('-0.1121 / -1.3862 / 1.2741');
     // The identity the reported trio violated, restated against the rendered text.
     expect(captured.macd - captured.macdSignal).toBeCloseTo(captured.macdHistogram, 12);
@@ -632,6 +624,7 @@ describe('MarketSignalSection', () => {
 
     const zoneBar = () => container.querySelector('[data-testid="signal-zone-bar"]')!;
     const segment = (id: string) => zoneBar().querySelector<HTMLElement>(`[data-zone="${id}"]`)!;
+    const nameOf = (id: string) => zoneBar().querySelector(`[data-label="zone-${id}"]`)?.textContent ?? '';
     const widthOf = (id: string) => Number.parseFloat(segment(id).style.width);
     const leftOf = (id: string) => Number.parseFloat(segment(id).style.left);
 
@@ -687,8 +680,6 @@ describe('MarketSignalSection', () => {
       expect(zoneScaleFor(900)).toBe(narrow);
       expect(zoneScaleFor(901)).toBe(wide);
 
-      expect(narrow.caption.name).toContain('text-[10px]');
-      expect(wide.caption.name).toContain('text-[15px]');
       expect(narrow.caption.price).toContain('text-[10px]');
       expect(wide.caption.price).toContain('text-[14px]');
       expect(narrow.caption.level).toContain('text-[10px]');
@@ -784,11 +775,13 @@ describe('MarketSignalSection', () => {
         expect(leftOf('uptrend') + widthOf('uptrend')).toBeCloseTo(100, 6);
       });
 
-      it('names each field on the bar itself, not underneath it', async () => {
+      it('names each field under the bar, in the same order', async () => {
         await render(zoned);
-        expect(segment('downtrend').textContent).toBe('พ้นขอบล่าง');
-        expect(segment('sideways').textContent).toBe('ยังอยู่ในกรอบ');
-        expect(segment('uptrend').textContent).toBe('พ้นขอบบน');
+        expect(nameOf('downtrend')).toBe('พ้นขอบล่าง');
+        expect(nameOf('sideways')).toBe('ยังอยู่ในกรอบ');
+        expect(nameOf('uptrend')).toBe('พ้นขอบบน');
+        // Under the bar, where no price marker can land on a name.
+        for (const id of ['downtrend', 'sideways', 'uptrend']) expect(segment(id).textContent).toBe('');
       });
 
       it('marks the field the current label is in, and only that one', async () => {
@@ -909,32 +902,6 @@ describe('MarketSignalSection', () => {
        * run measured on Chrome at the size these captions actually render.
        */
       /*
-       * "กรอบเดิม" IS ALWAYS CENTRED IN ITS OWN FIELD.
-       *
-       * The rule this replaced moved any field's name off its preferred end
-       * whenever the close marker was anywhere in that HALF of the field, which
-       * on the ordinary card — close at about 65% of a wide middle field,
-       * nowhere near the name sitting in the centre of it — shoved "กรอบเดิม"
-       * hard against the lower cut. "ขาลง" is written against that same cut
-       * from the other side, so the two names finished flush against each
-       * other: two claims about two different price ranges reading as one run
-       * of Thai. The outer names have the end of the bar on their far side and
-       * can still move away from a mark standing on their glyphs; the middle
-       * one has a name on both sides and no such position, so it does not move
-       * at all. `qa:signal-zone-bar` measures the drawn gap at every width.
-       */
-      it('keeps the middle field name centred, whatever the marker is doing', async () => {
-        const alignment = () => zoneBar().querySelector('[data-zone="sideways"]')!.className;
-        // Close high in the field, close low in it, close outside it entirely.
-        for (const close of [46.5, 39.5, 61.42]) {
-          await render({ ...zoned, zones: { ...zoned.zones!, referenceClose: close } });
-          expect(alignment(), `close ${close}`).toContain('justify-center');
-          expect(alignment(), `close ${close}`).not.toContain('justify-start');
-          expect(alignment(), `close ${close}`).not.toContain('justify-end');
-        }
-      });
-
-      /*
        * The estimate has to be in the units of the size the caption is DRAWN
        * at. The glyph table is measured at the 12px `text-[10px]` renders, so a
        * 15px field name placed on an unscaled estimate is placed on a box a
@@ -1001,7 +968,7 @@ describe('MarketSignalSection', () => {
         // And the bar itself is BETWEEN them: prices above, levels below, in
         // that order, which is the whole separation stated as document order.
         const tracks = [...zoneBar().querySelectorAll('[data-track]')].map((node) => node.getAttribute('data-track'));
-        expect(tracks).toEqual(['prices', 'bar', 'edges']);
+        expect(tracks).toEqual(['prices', 'bar', 'edges', 'names']);
       });
 
       it('gives every caption a leader to each mark it names', async () => {
@@ -1314,72 +1281,11 @@ describe('MarketSignalSection', () => {
      * and the drawing is the only statement of it left, so this is asserted
      * where it is now made — on the fields, and on the name each one carries.
      */
-    it('draws down on the left and up on the right, each named on its own field', async () => {
+    it('draws down on the left and up on the right, each with its own name', async () => {
       await render(zoned);
       expect(leftOf('downtrend')).toBeLessThan(leftOf('uptrend'));
-      expect(segment('downtrend').textContent).toBe('พ้นขอบล่าง');
-      expect(segment('uptrend').textContent).toBe('พ้นขอบบน');
-    });
-
-    /*
-     * A field's name belongs against the cut that defines it.
-     *
-     * "ขาลง" names everything below the lower trigger, and that trigger is the
-     * field's right-hand edge; centring the word put it as far from its own
-     * boundary as the field allowed, which on a wide bar was most of a hand's
-     * width of empty red before the word explaining the red.
-     */
-    it('sets each field name against the cut it is about', async () => {
-      await render(zoned);
-      expect(segment('downtrend').className).toContain('justify-end');
-      expect(segment('uptrend').className).toContain('justify-start');
-    });
-
-    /*
-     * A name moves off its own cut only when the mark is ON it — measured, and
-     * not before.
-     *
-     * The question used to be asked as "is the marker in this half of the
-     * field", which is a proxy for the real one and a bad one: on a wide bar
-     * the marker is routinely in the same half as the name and 200px away from
-     * it, and the answer "move" cost a reader a name written where its own
-     * boundary is not. Now the two boxes are compared, on the track the reader
-     * has, which is why both of these cases are the same card at two widths.
-     *
-     * Close 44.06 against an upper trigger of 43.25 puts the mark just inside
-     * the uptrend field, which spans 77.8-100% of the track.
-     */
-    const markedUp: MarketSignalResult = {
-      ...zoned,
-      zones: { ...zoned.zones!, zone: 'uptrend', upperTrigger: 43.25, upperDistance: -0.81, nearestTriggerAtr: -0.2 },
-    };
-
-    it('moves a name off its own edge when the price marker is standing on it', async () => {
-      // A 400px track leaves the uptrend field 89px, and the mark lands at
-      // 347px — inside the 42px name written from the field's left edge.
-      measuring(400, SEVEN_PX_PER_GLYPH);
-      await render(markedUp);
-      expect(segment('uptrend').className).toContain('justify-end');
-    });
-
-    it('leaves it on its own edge when the marker is nowhere near the glyphs', async () => {
-      // The same card on a 1200px track: the name still starts at the cut, the
-      // mark is still just inside the field, and there are now 60px of green
-      // between them. Nothing has to move, and moving would put the word that
-      // explains the field at the wrong end of it.
-      measuring(1200, SEVEN_PX_PER_GLYPH);
-      await render(markedUp);
-      expect(segment('uptrend').className).toContain('justify-start');
-    });
-
-    /*
-     * Unmeasured, nothing moves. The server and the first client render both
-     * see a track of 0, and they have to draw the same card or hydration is
-     * comparing two different ones — the same contract the caption merge keeps.
-     */
-    it('does not move a name on a track it has not measured', async () => {
-      await render(markedUp);
-      expect(segment('uptrend').className).toContain('justify-start');
+      expect(nameOf('downtrend')).toBe('พ้นขอบล่าง');
+      expect(nameOf('uptrend')).toBe('พ้นขอบบน');
     });
 
     /*
@@ -1463,15 +1369,15 @@ describe('MarketSignalSection', () => {
         const line = container.querySelector('[data-testid="signal-live-price"]')!;
         expect(line.getAttribute('data-diverges')).toBe('true');
         expect(line.className).toContain('font-semibold');
-        expect(line.className).toContain('text-amber-200');
-        expect(line.className).not.toContain('text-slate-400');
+        expect(line.className).toContain('text-[var(--caution)]');
+        expect(line.className).not.toContain('text-[var(--text-muted)]');
       });
 
       it('leaves the line in the ordinary weight when both marks are in one field', async () => {
         await render(crossedBack, 'elite', 44.2);
         const line = container.querySelector('[data-testid="signal-live-price"]')!;
         expect(line.getAttribute('data-diverges')).toBe('false');
-        expect(line.className).toContain('text-slate-400');
+        expect(line.className).toContain('text-[var(--text-muted)]');
         expect(line.className).not.toContain('font-semibold');
         expect(line.textContent).toContain('ยังอยู่เหนือกรอบ');
       });
@@ -1486,8 +1392,8 @@ describe('MarketSignalSection', () => {
         // Thinner and fainter: the label moves on closes, not on the live tick.
         expect(live.className).toContain('w-1 ');
         expect(close.className).toContain('w-1.5');
-        expect(live.className).toContain('bg-white/45');
-        expect(close.className).toContain('bg-white/90');
+        expect(live.className).toContain('bg-[var(--text-secondary)]');
+        expect(close.className).toContain('bg-[var(--text)]');
       });
 
       it('says the other direction when the live price breaks out of the frame', async () => {
@@ -1951,7 +1857,7 @@ describe('MarketSignalSection', () => {
       it('keeps the disclaimer intact, at the foot of the advanced layer', async () => {
         await render(actionable);
         expect((await openAdvanced()).textContent)
-          .toContain('ไม่รับประกันทิศทางราคา และไม่ใช่คำแนะนำซื้อขาย');
+          .toContain(DISCLAIMER);
       });
     });
 
@@ -2290,7 +2196,7 @@ describe('MarketSignalSection', () => {
      */
     it('keeps the headline, its Thai description and the chips clear of the same terms', async () => {
       await render({ ...zoned, flags: ['strong_momentum', 'high_volume', 'pre_earnings_breakout'] });
-      const whole = container.querySelector('[aria-label="Technical Outlook"]')!.textContent ?? '';
+      const whole = container.querySelector('[data-state]')!.textContent ?? '';
       const outside = whole.replace(zoneBar().textContent ?? '', '');
       for (const banned of CARD_MUST_NOT_SAY) {
         expect(outside, `"${banned}" is on the card above the picture`).not.toContain(banned);
@@ -2309,7 +2215,7 @@ describe('MarketSignalSection', () => {
      */
     it('calls the bar fields and the sentences around them by the same names', async () => {
       await render(zoned, 'elite', 47.9);
-      const names = ['downtrend', 'sideways', 'uptrend'].map((id) => segment(id).textContent ?? '');
+      const names = ['downtrend', 'sideways', 'uptrend'].map(nameOf);
       expect(names).toEqual(['พ้นขอบล่าง', 'ยังอยู่ในกรอบ', 'พ้นขอบบน']);
       const text = zoneBar().textContent ?? '';
       // Every field name the bar draws is a phrase the prose actually uses, so a
@@ -2337,7 +2243,7 @@ describe('MarketSignalSection', () => {
      *
      * Both vocabularies, because the card now carries both. The English
      * identifiers are what the payload and the history strip use, and
-     * `MARKET_SIGNAL_PRESENTATION[state].thai` is what a reader actually sees
+     * `marketStateLabel(state)` is what a reader actually sees
      * beside them — a field reading "กำลังเป็นขาขึ้น" would be the same
      * collision with the translation done for it.
      *
@@ -2346,7 +2252,7 @@ describe('MarketSignalSection', () => {
      */
     it('names the fields by position and never by a state, in either language', async () => {
       await render(zoned, 'elite', 47.9);
-      const names = ['downtrend', 'sideways', 'uptrend'].map((id) => segment(id).textContent ?? '');
+      const names = ['downtrend', 'sideways', 'uptrend'].map(nameOf);
       const states = Object.keys(MARKET_SIGNAL_PRESENTATION) as MarketSignalState[];
       expect(states.length).toBe(7);
       for (const name of names) {
@@ -2354,7 +2260,7 @@ describe('MarketSignalSection', () => {
           expect(name.toUpperCase(), `the bar field "${name}" is named after ${state}`)
             .not.toContain(state);
           expect(name, `the bar field "${name}" is named after ${state} in Thai`)
-            .not.toContain(MARKET_SIGNAL_PRESENTATION[state].thai);
+            .not.toContain(marketStateLabel(state));
         }
         // …and not the bare direction words either, which are what the two
         // strongest glosses are built out of.
@@ -2398,11 +2304,11 @@ describe('MarketSignalSection', () => {
      */
     it('draws at most three chips, most consequential first, and says where the rest went', async () => {
       await render(gated);
-      const chips = [...container.querySelector('[aria-label="Signal flags"]')!.children].map((chip) => chip.textContent);
+      const chips = [...container.querySelector('[data-testid="signal-flags"]')!.children].map((chip) => chip.textContent);
       expect(chips).toHaveLength(4);
       expect(chips.slice(0, 3)).toEqual(['หลักฐานขัดแย้งกัน', 'ปริมาณซื้อขายน้อย', 'ยังยืนยันไม่ชัด']);
       expect(chips.at(-1)).toContain('+3');
-      expect(chips.at(-1)).toContain(ADVANCED_TOGGLE);
+      expect(chips.at(-1)).toContain('ในรายละเอียด');
     });
 
     it('explains in the dialog why it would not commit to a direction', async () => {
@@ -2410,7 +2316,7 @@ describe('MarketSignalSection', () => {
       await act(async () => buttonContaining(ADVANCED_TOGGLE).click());
       const explainer = document.querySelector('[data-testid="signal-gate-explainer"]')!;
       expect(explainer.textContent).toContain('คะแนนรวมยังต่ำกว่าเกณฑ์');
-      expect(explainer.textContent).toContain('EMA/Trend กับ Momentum ชี้คนละทาง');
+      expect(explainer.textContent).toContain('เส้นค่าเฉลี่ยราคากับแรงส่ง ชี้คนละทาง');
       expect(explainer.textContent).toContain('อีก 10 วันจะประกาศงบ');
       // The overflow chips are listed rather than lost.
       expect(explainer.textContent).toContain('ความผันผวนบีบตัว');
@@ -2430,8 +2336,8 @@ describe('MarketSignalSection', () => {
 
     it('leaves the card alone when there is no gate block', async () => {
       await render(result);
-      const chips = [...container.querySelector('[aria-label="Signal flags"]')!.children].map((chip) => chip.textContent);
-      expect(chips).toEqual(['squeeze', 'weak confirmation']);
+      const chips = [...container.querySelector('[data-testid="signal-flags"]')!.children].map((chip) => chip.textContent);
+      expect(chips).toEqual(['ความผันผวนบีบตัว', 'ยังยืนยันไม่ชัด']);
       expect(container.querySelector('[data-testid="signal-gate-explainer"]')).toBeNull();
     });
   });
@@ -2445,7 +2351,7 @@ describe('MarketSignalSection', () => {
  * tier that pays most for it, and it survives a phone screen.
  */
 describe('the card says it is not a forecast, everywhere it renders', () => {
-  const NOT_A_FORECAST = 'การ์ดนี้อธิบายสิ่งที่ราคาทำไปแล้ว ไม่ได้พยากรณ์สิ่งที่ราคาจะทำ — ผลทดสอบย้อนหลังยังไม่พบว่าทิศทางที่ระบุแม่นกว่าอัตราพื้นฐานของตลาด';
+  const MEASURED_FINDING = 'ผลทดสอบย้อนหลังยังไม่พบว่าทิศทางที่ระบุแม่นกว่าอัตราพื้นฐานของตลาด';
 
   const unavailable: MarketSignalResult = {
     ...result,
@@ -2479,90 +2385,22 @@ describe('the card says it is not a forecast, everywhere it renders', () => {
     ['basic looking at the locked contract preview', 'basic', 'technical.outlook.commodity', result],
   ] as const satisfies readonly (readonly [string, SubscriptionTier, SubscriptionCapability, MarketSignalResult | null])[];
 
-  const SHORT_NOTE = 'สถานะนี้อธิบายแนวโน้มจากข้อมูลที่ผ่านมา ไม่ใช่การคาดการณ์ว่าราคาจะไปทางไหน';
-  const MEASURED_PROVENANCE_TEXT = `วัดจาก ${MARKET_SIGNAL_MEASURED.corpusInstruments} สินทรัพย์ · ${MARKET_SIGNAL_MEASURED.period.thai}`;
-
   /*
-   * WHERE THE THREE LINES ARE NOW, AND WHY THE RULE DID NOT CHANGE.
-   *
-   * The rule was: no render path ships without the disclosure. It still holds,
-   * and it is still checked on every one of the eight surfaces below — what
-   * changed is that the full card has two layers, and the full footer sits at
-   * the bottom of the second one. The beginner layer carries `SHORT_NOTE`,
-   * which says the same thing the finding says without the evidence attached.
-   *
-   * The three surfaces with no advanced layer to open — locked, failed, too few
-   * candles — keep the footer exactly where it was, on the only layer they
-   * have. `finder` is what tells the two shapes apart, and it is deliberately
-   * the ONLY difference between them: everything asserted about the footer is
-   * asserted about all eight.
+   * No render path ships without the warning, and it is one line on every one of
+   * them. What the engine's own back-test found is a measurement, so it stands
+   * with the calculation details, one tap away.
    */
-  const footerFor = async (payload: MarketSignalResult | null, tier: SubscriptionTier): Promise<HTMLElement> => {
-    const onCard = container.querySelector<HTMLElement>('[data-testid="signal-footer"]');
-    if (onCard) return onCard;
-    // The full card: the short note is up here and the footer is one tap away.
-    expect(container.querySelector('[data-testid="signal-short-note"]')!.textContent, `${tier}`).toBe(SHORT_NOTE);
-    expect(payload).not.toBeNull();
-    return (await openAdvanced()).querySelector<HTMLElement>('[data-testid="signal-footer"]')!;
-  };
+  const footer = () => container.querySelector<HTMLElement>('[data-testid="signal-footer"]')!;
 
   it.each(surfaces)('%s reads it', async (_name, tier, capability, payload) => {
     await render(payload, tier, null, capability);
-    const footer = await footerFor(payload, tier);
-    expect(footer).not.toBeNull();
-    expect(footer.textContent).toContain(NOT_A_FORECAST);
-    // The disclaimer it sits above is still there, unchanged.
-    expect(footer.textContent).toContain('ไม่รับประกันทิศทางราคา และไม่ใช่คำแนะนำซื้อขาย');
+    expect(footer().textContent).toBe(DISCLAIMER);
   });
 
-  it('puts the finding above the legal line, not below it', async () => {
+  it('keeps the measured finding with the calculation details, not among the warnings', async () => {
     await render();
-    const lines = [...(await footerFor(result, 'elite')).children].map((line) => line.textContent ?? '');
-    expect(lines[0]).toBe(NOT_A_FORECAST);
-    expect(lines.at(-1)).toContain('ไม่ใช่คำแนะนำซื้อขาย');
-  });
-
-  /*
-   * The one sentence the beginner layer has room for, and the thing that makes
-   * it a summary rather than a replacement: it says what the card is describing
-   * against what a reader assumes it is describing, which is the useful half of
-   * the disclosure. The evidence and the legal line are one tap away, asserted
-   * above on this very surface.
-   */
-  /*
-   * THE LEGAL LINE, AND WHY IT IS ON THE CARD RATHER THAN ONLY BEHIND A TAP.
-   *
-   * `git log -S "no render path can ship without it"` lands on 02c3070, and
-   * that commit decides the placement of the FINDING — "above the disclaimer,
-   * on every one of the four render paths" — because P4a had just measured it.
-   * The disclaimer itself is older (51f4f5f) and the same clause is written
-   * inline on six other surfaces; the versioned instrument is
-   * `INVESTMENT_DISCLAIMER` in `src/lib/legal/documents.ts`. So this line is
-   * convention, not compliance — and the convention is that it sits on the
-   * surface a reader acts from. Only this line came back; the finding and its
-   * provenance stay with the evidence they quote.
-   */
-  it('says on the card that this is not trading advice, on every full-card tier', async () => {
-    for (const [tier, capability] of [
-      ['elite', 'technical.outlook'],
-      ['elite', 'technical.outlook.commodity'],
-      ['pro', 'technical.outlook.commodity'],
-    ] as const) {
-      await render(result, tier, null, capability);
-      const line = container.querySelector('[data-testid="signal-card-disclaimer"]')!;
-      expect(line.textContent, `${tier}/${capability}`).toContain('ไม่ใช่คำแนะนำซื้อขาย');
-      expect(line.getAttribute('class')).not.toMatch(/truncate|line-clamp-|hidden|overflow-hidden/);
-      // The other two lines stay where the evidence is.
-      expect(container.textContent, `${tier}/${capability}`).not.toContain(NOT_A_FORECAST);
-      expect(container.textContent, `${tier}/${capability}`).not.toContain(MEASURED_PROVENANCE_TEXT);
-    }
-  });
-
-  it('says on the beginner layer that the card is not a forecast', async () => {
-    await render();
-    const note = container.querySelector('[data-testid="signal-short-note"]')!;
-    expect(note.textContent).toBe(SHORT_NOTE);
-    expect(note.getAttribute('class')).not.toMatch(/truncate|line-clamp-|hidden|overflow-hidden/);
+    expect(container.textContent).not.toContain(MEASURED_FINDING);
+    expect((await openAdvanced()).textContent).toContain(MEASURED_FINDING);
   });
 
   /*
@@ -2573,9 +2411,9 @@ describe('the card says it is not a forecast, everywhere it renders', () => {
    */
   it('quotes the corpus and the period from the measurement, not from the copy', async () => {
     await render();
-    const footer = await footerFor(result, 'elite');
-    expect(footer.textContent).toContain(`วัดจาก ${MARKET_SIGNAL_MEASURED.corpusInstruments} สินทรัพย์`);
-    expect(footer.textContent).toContain(MARKET_SIGNAL_MEASURED.period.thai);
+    const dialog = await openAdvanced();
+    expect(dialog.textContent).toContain(`วัดจาก ${MARKET_SIGNAL_MEASURED.corpusInstruments} สินทรัพย์`);
+    expect(dialog.textContent).toContain(MARKET_SIGNAL_MEASURED.period.thai);
   });
 
   it('names the run in the breakdown, so a figure on the card can be traced to one', async () => {
@@ -2598,8 +2436,7 @@ describe('the card says it is not a forecast, everywhere it renders', () => {
    */
   it('carries nothing that would truncate, clamp or hide it on a phone', async () => {
     await render();
-    const footer = await footerFor(result, 'elite');
-    const classNames = [footer, ...footer.querySelectorAll('*')]
+    const classNames = [footer(), ...footer().querySelectorAll('*')]
       .map((node) => node.getAttribute('class') ?? '');
 
     for (const className of classNames) {
@@ -2614,9 +2451,8 @@ describe('the card says it is not a forecast, everywhere it renders', () => {
 
   it('renders the sentence as one uninterrupted string, not as fragments a clamp could split', async () => {
     await render();
-    const first = (await footerFor(result, 'elite')).firstElementChild!;
-    expect(first.childElementCount).toBe(0);
-    expect(first.textContent).toHaveLength(NOT_A_FORECAST.length);
+    expect(footer().childElementCount).toBe(0);
+    expect(footer().textContent).toHaveLength(DISCLAIMER.length);
   });
 });
 
@@ -2802,8 +2638,8 @@ describe('the history strip discloses without ranking', () => {
   it('puts the date and the label on each cell without drawing either', async () => {
     await render(withHistory());
     const cells = [...(await historyStrip()).children] as HTMLElement[];
-    expect(cells[7].getAttribute('title')).toBe('12 ส.ค. 2569 · SIDEWAYS');
-    expect(cells[7].getAttribute('aria-label')).toBe('12 ส.ค. 2569 · SIDEWAYS');
+    expect(cells[7].getAttribute('title')).toBe('12 ส.ค. 2569 · ยังไม่ชัดเจน');
+    expect(cells[7].getAttribute('aria-label')).toBe('12 ส.ค. 2569 · ยังไม่ชัดเจน');
     for (const cell of cells) expect(cell.textContent).toBe('');
   });
 
@@ -3012,7 +2848,7 @@ describe('the SIDEWAYS label says when it is talking about', () => {
    *
    * `?.` is kept: the insufficient-data card renders no state line.
    */
-  const headline = () => spokenText(container.querySelector('[data-testid="signal-state-headline"]'));
+  const headline = () => `${spokenText(container.querySelector('[data-testid="signal-state-headline"]'))} · ${container.querySelector('[data-testid="signal-verdict-reason"]')?.textContent ?? ''}`;
   const zoneBarHeadline = () => container
     .querySelector('[data-testid="signal-zone-bar"] [data-zone-row="headline"]')?.textContent ?? '';
   const description = async () => (await openAdvanced())
@@ -3053,10 +2889,9 @@ describe('the SIDEWAYS label says when it is talking about', () => {
    * rectangle; the bar is about the rectangle and prints both trigger prices
    * under the track. Same split as `ZONE_SEGMENT_COPY`, one line apart.
    */
-  it('says the frame once — on the bar — and the direction once, beside the state', async () => {
+  it('says the state and why, and leaves the edge prices to the bar', async () => {
     await render(framed());
-    expect(headline(), 'the state has no Thai beside it').toBe('ตอนนี้ยังไม่มีทิศทางชัดเจน');
-    expect(headline(), 'the gloss is repeating the bar').not.toContain('กรอบ');
+    expect(headline(), 'the state has no reason under it').toMatch(/^ยังไม่ชัดเจน · ตอนนี้/);
     expect(zoneBarHeadline()).toContain('ราคายังอยู่ในกรอบเดิม');
     // …and the edge prices the headline never had, which is why the bar is the
     // half of the pair that was kept.
@@ -3077,7 +2912,7 @@ describe('the SIDEWAYS label says when it is talking about', () => {
    */
   it('names the direction on a card that draws no frame, and keeps its gloss', async () => {
     await render(sideways());
-    expect(headline()).toBe('ตอนนี้ยังไม่มีทิศทางชัดเจน');
+    expect(headline()).toMatch(/^ยังไม่ชัดเจน · ตอนนี้/);
     expect(`${headline()} ${await description()}`).not.toContain('กรอบ');
     expect(container.querySelector('[data-testid="signal-zone-bar"]')).toBeNull();
   });
@@ -3632,7 +3467,7 @@ describe('the beginner layer and the advanced one', () => {
     // The band is this block's own and stays.
     expect(explainer.textContent).toContain('คะแนนรวมยังต่ำกว่าเกณฑ์');
     // The two it was repeating are gone from here…
-    expect(explainer.textContent).not.toContain('EMA/Trend กับ Momentum ชี้คนละทาง');
+    expect(explainer.textContent).not.toContain('เส้นค่าเฉลี่ยราคากับแรงส่ง ชี้คนละทาง');
     expect(explainer.textContent).not.toContain('อีก 10 วันจะประกาศงบ');
     // …and still said, once, where they are explained.
     expect(dialog.querySelector('[data-reason-id="component-conflict"]')!.textContent)
@@ -3656,8 +3491,8 @@ describe('the beginner layer and the advanced one', () => {
     }));
     const dialog = await openAdvanced();
     const explainer = dialog.querySelector('[data-testid="signal-gate-explainer"]')!;
-    expect(explainer.textContent).toContain('Price Structure กับ Momentum ชี้คนละทาง');
-    expect(explainer.textContent).not.toContain('EMA/Trend กับ Momentum ชี้คนละทาง');
+    expect(explainer.textContent).toContain('จุดสูงต่ำของราคากับแรงส่ง ชี้คนละทาง');
+    expect(explainer.textContent).not.toContain('เส้นค่าเฉลี่ยราคากับแรงส่ง ชี้คนละทาง');
   });
 
   /*

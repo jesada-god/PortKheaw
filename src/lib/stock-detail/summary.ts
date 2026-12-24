@@ -248,7 +248,7 @@ export function buildStockSummary({
   /*
    * A reader without the entitlement sees no status rows, rather than two rows
    * wearing padlocks. The page already has one locked surface — the technical
-   * outlook card in Financials names the plan and opens the prompt — and a
+   * outlook card in Analysis names the plan and opens the prompt — and a
    * second one at the top of every stock page would be advertising where the
    * reader came to read.
    */
@@ -262,7 +262,7 @@ export function buildStockSummary({
       if (!component.available) continue;
       const level = componentStatus(component.normalizedScore);
       if (level === 'unknown') continue;
-      statuses.push({ id, name, level, label: labels[level], basis, target: 'Financials' });
+      statuses.push({ id, name, level, label: labels[level], basis, target: 'Analysis' });
     }
   }
 
