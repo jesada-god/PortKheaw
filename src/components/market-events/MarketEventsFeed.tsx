@@ -1,8 +1,9 @@
-import type { FeedDay } from '@/src/lib/market-events/feed';
+import { FEED_AHEAD_DAYS, type FeedDay } from '@/src/lib/market-events/feed';
+import type { ReleaseView } from '@/src/lib/market-events/release-outlook';
 import { MarketEventRow } from './MarketEventRow';
 
 /**
- * The detail feed: every upcoming day, in day order, with what is on it.
+ * The detail feed: the upcoming days, in day order, with what is on it.
  *
  * ===========================================================================
  * TWO CLOCKS ON PURPOSE
@@ -44,6 +45,7 @@ export function MarketEventsFeed({
   days,
   exposureNoteTh,
   hiddenDayKey = null,
+  releases = {},
 }: {
   days: readonly FeedDay[];
   /** How many symbols the reader holds, already turned into a sentence. */
@@ -53,6 +55,11 @@ export function MarketEventsFeed({
    * or null when nothing was removed. See `splitFeedForPanel`.
    */
   hiddenDayKey?: string | null;
+  /**
+   * Figures by event id. The outlook is dropped here: only the day panel may
+   * describe a tendency, beside its disclaimer.
+   */
+  releases?: Record<string, ReleaseView>;
 }) {
   if (days.length === 0) {
     /*
@@ -118,11 +125,18 @@ export function MarketEventsFeed({
 
           <ul className="space-y-3">
             {day.items.map((item) => (
-              <MarketEventRow key={item.id} item={item} />
+              <MarketEventRow
+                key={item.id}
+                item={item}
+                release={releases[item.id] ? { ...releases[item.id], outlook: null } : null}
+              />
             ))}
           </ul>
         </section>
       ))}
+      <p className="text-xs leading-5 text-[var(--text-secondary)]" data-testid="market-events-feed-range">
+        แสดง {FEED_AHEAD_DAYS} วันข้างหน้า วันหลังจากนี้เลื่อนดูได้ในปฏิทินด้านบน
+      </p>
     </div>
   );
 }

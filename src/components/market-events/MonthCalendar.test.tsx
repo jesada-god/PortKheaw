@@ -753,14 +753,21 @@ describe('actual, forecast and previous in the day panel', () => {
   });
 
   it.each([
-    ['สูงกว่าคาด', '▲ สูงกว่าคาด'], ['สูงกว่าคาดเล็กน้อย', '▲ สูงกว่าคาด'],
-    ['ต่ำกว่าคาด', '▼ ต่ำกว่าคาด'], ['ต่ำกว่าคาดเล็กน้อย', '▼ ต่ำกว่าคาด'],
-    ['ตามคาด', 'ตามคาด'], [null, undefined],
-  ] as const)('says where the actual landed in words, never in colour: %s', (comparisonTh, shown) => {
+    ['สูงกว่าคาด', '▲ สูงกว่าคาด', '--positive'], ['สูงกว่าคาดเล็กน้อย', '▲ สูงกว่าคาด', '--positive'],
+    ['ต่ำกว่าคาด', '▼ ต่ำกว่าคาด', '--negative'], ['ต่ำกว่าคาดเล็กน้อย', '▼ ต่ำกว่าคาด', '--negative'],
+    ['ตามคาด', 'ตามคาด', null], [null, undefined, null],
+  ] as const)('says where the actual landed in words and in colour: %s', (comparisonTh, shown, token) => {
     render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': { ...RELEASE, comparisonTh } });
     expect(slot('-comparison')?.textContent).toBe(shown);
-    expect(slot('')!.outerHTML).not.toMatch(/--(positive|negative)/);
-    expect(text()).not.toContain('เขียว');
+    // The number and the words under it, and nothing else in the card.
+    expect(slot('')!.outerHTML.match(/--(positive|negative)/g) ?? []).toEqual(token ? [token, token] : []);
+  });
+
+  it('keeps the old numbers inside the fold, with or without an outlook', () => {
+    const history = [{ periodTh: 'ต.ค. 2569', valueLabel: '3.6%' }];
+    render('2026-12-10T04:00:00.000Z', {}, EVENTS, { 'cpi-dec': { ...RELEASE, history } });
+    expect(slot('-more')?.contains(slot('-history'))).toBe(true);
+    expect(slot('-history')?.textContent).toContain('ต.ค. 25693.6%');
   });
 
   it('draws one card per release, coloured by its importance', () => {

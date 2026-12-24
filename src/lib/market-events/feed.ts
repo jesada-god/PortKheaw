@@ -44,6 +44,9 @@ export interface FeedItem {
   source: MarketEvent['source'];
 }
 
+/** How far ahead the feed lists. The month grid reaches the rest. */
+export const FEED_AHEAD_DAYS = 45;
+
 export interface FeedDay {
   dayKey: string;
   /** "วันนี้", "พรุ่งนี้", or the Buddhist-era date. */
@@ -56,7 +59,8 @@ export interface FeedDay {
 }
 
 /**
- * The detail feed: every upcoming day that has something on it, in day order.
+ * The detail feed: the next {@link FEED_AHEAD_DAYS} days that have something on
+ * them, in day order.
  *
  * ===========================================================================
  * WHAT THIS DELIBERATELY DOES NOT DO
@@ -79,9 +83,10 @@ export function buildEventFeed({
   const todayKey = bangkokDayKey(now);
   if (!todayKey) return [];
   const tomorrowKey = addDays(todayKey, 1);
+  const lastKey = addDays(todayKey, FEED_AHEAD_DAYS);
 
   return groupByBangkokDay(events)
-    .filter(({ dayKey }) => includePast || dayKey >= todayKey)
+    .filter(({ dayKey }) => dayKey <= lastKey && (includePast || dayKey >= todayKey))
     .map(({ dayKey, events: dayEvents }) => {
       const relative = dayKey === todayKey
         ? 'today' as const

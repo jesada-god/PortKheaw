@@ -158,6 +158,35 @@ describe('the feed beside the day panel', () => {
 });
 
 describe('the market events feed', () => {
+  it('shows figures but never a tendency', () => {
+    act(() => root.render(
+      <MarketEventsFeed
+        days={buildEventFeed({ now: '2026-12-15T04:00:00.000Z', events: EVENTS })}
+        exposureNoteTh=""
+        releases={{ ppi: {
+          metricLabel: 'PPI MoM', actualLabel: 'รอประกาศ', actualPending: true, forecastLabel: '—',
+          previousLabel: '0.3%', previousRevised: false, comparisonTh: null, hasSource: true,
+          history: [{ periodTh: 'ต.ค. 2569', valueLabel: '0.1%' }],
+          outlook: {
+            headingTh: 'ถ้าตัวเลขออกมา...', statusTh: null, introTh: null, summary: null, revisionTh: null,
+            cases: [{ id: 'high', titleTh: 'สูงกว่าคาด', stocks: 'มีโอกาสลง', gold: 'มีโอกาสลง', bodyTh: 'เพราะ' }],
+          },
+        } }}
+      />,
+    ));
+    expect(text()).toContain('ครั้งก่อน0.3%');
+    expect(text()).toContain('ต.ค. 25690.1%');
+    expect(text()).not.toContain('มีโอกาส');
+  });
+
+  it('stops 45 days ahead and says where the rest is', () => {
+    render('2026-10-31T04:00:00.000Z');
+    expect(container.querySelector('[data-testid="market-events-day-2026-12-15"]')).not.toBeNull();
+    render('2026-10-30T04:00:00.000Z');
+    expect(container.querySelector('[data-testid="market-events-day-2026-12-15"]')).toBeNull();
+    expect(container.querySelector('[data-testid="market-events-feed-range"]')?.textContent).toContain('ปฏิทินด้านบน');
+  });
+
   it('heads the first two days in words and keeps the checkable date beside them', () => {
     render('2026-12-10T04:00:00.000Z');
     const today = container.querySelector('[data-testid="market-events-day-2026-12-10"]');

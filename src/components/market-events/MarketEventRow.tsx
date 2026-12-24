@@ -99,7 +99,7 @@ export function MarketEventRow({
    * `release` has no source for this row — see `docs/market-events-figures.md`.
    */
   figure?: EventFigureView | null;
-  /** Actual, forecast and previous. Null in the feed, which never shows numbers. */
+  /** Actual, forecast and previous. The feed passes it without the outlook. */
   release?: ReleaseView | null;
   /**
    * Why this is a prop: the panel and the feed can both be on screen showing
@@ -147,22 +147,28 @@ export function MarketEventRow({
 }
 
 /**
- * Where the number landed against consensus, in the owner's three phrases. An
- * arrow and words, never a colour. "เล็กน้อย" is left to the folded detail: the
+ * Where the number landed against consensus, in the owner's three phrases. Green
+ * is above and red is below, even for inflation: it says where the number
+ * landed, not whether that is good. The arrow and the words say the same without
+ * the colour. "เล็กน้อย" is left to the folded detail: the
  * column is about 90px on a 360px phone.
  */
-const COMPARISON: Record<ComparisonLabel, { arrow: string | null; text: string }> = {
-  สูงกว่าคาด: { arrow: '▲', text: 'สูงกว่าคาด' },
-  สูงกว่าคาดเล็กน้อย: { arrow: '▲', text: 'สูงกว่าคาด' },
-  ตามคาด: { arrow: null, text: 'ตามคาด' },
-  ต่ำกว่าคาดเล็กน้อย: { arrow: '▼', text: 'ต่ำกว่าคาด' },
-  ต่ำกว่าคาด: { arrow: '▼', text: 'ต่ำกว่าคาด' },
+const COMPARISON: Record<ComparisonLabel, { arrow: string | null; text: string; tone: string }> = {
+  สูงกว่าคาด: { arrow: '▲', text: 'สูงกว่าคาด', tone: 'text-[var(--positive)]' },
+  สูงกว่าคาดเล็กน้อย: { arrow: '▲', text: 'สูงกว่าคาด', tone: 'text-[var(--positive)]' },
+  ตามคาด: { arrow: null, text: 'ตามคาด', tone: 'text-[var(--text)]' },
+  ต่ำกว่าคาดเล็กน้อย: { arrow: '▼', text: 'ต่ำกว่าคาด', tone: 'text-[var(--negative)]' },
+  ต่ำกว่าคาด: { arrow: '▼', text: 'ต่ำกว่าคาด', tone: 'text-[var(--negative)]' },
 };
 
 /** ตัวเลขจริง | ตลาดคาด | ครั้งก่อน, in three equal columns. */
 function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: string }) {
   const comparison = release.comparisonTh ? COMPARISON[release.comparisonTh] : null;
+  const tone = comparison?.tone ?? 'text-[var(--text)]';
   const label = 'text-[12px] leading-5 text-[var(--text-secondary)]';
+  const history = release.history?.length
+    ? <HistoryList rows={release.history} testId={`${testId}-history`} />
+    : null;
   const side = 'text-[17px] font-medium leading-8 tabular-nums text-[var(--text)]';
   return (
     <div className="flex min-w-0 flex-col gap-[14px]" data-testid={testId}>
@@ -170,12 +176,12 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
         <div className="min-w-0" data-testid={`${testId}-actual`}>
           <dt className={label}>ตัวเลขจริง</dt>
           {/* "รอประกาศ" is a word, not a number, and at 24px it outgrows its column. */}
-          <dd className={release.actualPending ? side : 'text-[24px] font-bold leading-8 tabular-nums text-[var(--text)]'}>
+          <dd className={release.actualPending ? side : `text-[24px] font-bold leading-8 tabular-nums ${tone}`}>
             {release.actualLabel}
           </dd>
           {comparison && (
             <dd
-              className="whitespace-nowrap text-[12px] font-medium leading-5 text-[var(--text)]"
+              className={`whitespace-nowrap text-[12px] font-medium leading-5 ${tone}`}
               data-testid={`${testId}-comparison`}
             >
               {comparison.arrow && <span aria-hidden="true">{comparison.arrow} </span>}
@@ -193,7 +199,27 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
           {release.previousRevised && <dd className={label}>ปรับแล้ว</dd>}
         </div>
       </dl>
-      {release.outlook && <OutlookBlock outlook={release.outlook} testId={`${testId}-outlook`} />}
+      {release.outlook
+        ? <OutlookBlock outlook={release.outlook} testId={`${testId}-outlook`}>{history}</OutlookBlock>
+        : history && <MoreDetail testId={`${testId}-more`}>{history}</MoreDetail>}
+    </div>
+  );
+}
+
+/** The same series, earlier periods, newest first. */
+function HistoryList({ rows, testId }: { rows: NonNullable<ReleaseView['history']>; testId: string }) {
+  return (
+    <div className="pt-1" data-testid={testId}>
+      <p className="font-medium text-[var(--text)]">ตัวเลขย้อนหลัง</p>
+      <dl className="mt-1 space-y-1">
+        {rows.map((row) => (
+          <div key={row.periodTh} className="flex justify-between gap-3">
+            <dt className="min-w-0">{row.periodTh}</dt>
+            <dd className="shrink-0 font-medium tabular-nums text-[var(--text)]">{row.valueLabel}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-1 text-[12px]">เป็นค่าหลังปรับแก้ อาจต่างจากวันที่ประกาศ</p>
     </div>
   );
 }
@@ -204,7 +230,12 @@ function ReleaseBlock({ release, testId }: { release: ReleaseView; testId: strin
  *
  * The leans are words in neutral chips, never green or red. The disclaimer is printed once for the whole day, by the panel.
  */
-function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: string }) {
+function OutlookBlock({ outlook, testId, children }: {
+  outlook: ReleaseOutlook;
+  testId: string;
+  /** Goes last, inside the fold. */
+  children?: ReactNode;
+}) {
   const { cases, summary } = outlook;
   return (
     <div
@@ -241,6 +272,7 @@ function OutlookBlock({ outlook, testId }: { outlook: ReleaseOutlook; testId: st
             <span className="font-medium text-[var(--text)]">ดูต่อ:</span> {summary.watchTh}
           </p>
         )}
+        {children}
       </MoreDetail>
     </div>
   );
