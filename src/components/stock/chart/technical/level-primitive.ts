@@ -1,5 +1,5 @@
 import type { ISeriesApi, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter, SeriesType, Time } from 'lightweight-charts';
-import { EMPTY_OVERLAY, spreadTags, type ChartOverlay, type ChartTag } from './chart-levels';
+import { EMPTY_OVERLAY, spreadTags, spreadTagsAround, type ChartOverlay, type ChartTag } from './chart-levels';
 
 interface BitmapScope {
   context: CanvasRenderingContext2D;
@@ -18,6 +18,9 @@ export const TAG_SPACING = 28;
 const TAG_FONT_SIZE = 13;
 const TAG_PADDING = 8;
 const TAG_RADIUS = 7;
+/** The date axis fades out over this much of its left end. */
+const DATE_FADE_FROM = 10;
+const DATE_FADE_TO = 34;
 
 /** The gutter's width, for a chart this wide. */
 export function gutterWidth(chartWidth: number): number {
@@ -37,11 +40,13 @@ function paneView(draw: (scope: BitmapScope) => void, zOrder: 'bottom' | 'normal
  */
 export class LevelPrimitive implements ISeriesPrimitive<Time> {
   private overlay: ChartOverlay = EMPTY_OVERLAY;
+  private pointer: { price: number; tag: ChartTag } | null = null;
   private fontFamily = 'system-ui, sans-serif';
   private series: ISeriesApi<SeriesType> | null = null;
   private requestUpdate: (() => void) | null = null;
   private readonly panes = [paneView((scope) => this.drawPlot(scope), 'bottom')];
   private readonly gutters = [paneView((scope) => this.drawGutter(scope), 'normal')];
+  private readonly dates = [paneView((scope) => this.fadeDates(scope), 'normal')];
 
   attached(param: SeriesAttachedParameter<Time>): void {
     this.series = param.series;
@@ -55,15 +60,38 @@ export class LevelPrimitive implements ISeriesPrimitive<Time> {
 
   paneViews(): readonly IPrimitivePaneView[] { return this.panes; }
   priceAxisPaneViews(): readonly IPrimitivePaneView[] { return this.gutters; }
+  timeAxisPaneViews(): readonly IPrimitivePaneView[] { return this.dates; }
 
   setOverlay(overlay: ChartOverlay): void {
     this.overlay = overlay;
     this.requestUpdate?.();
   }
 
+  /** The price under the pointer, which the level tags step aside for. */
+  setPointer(pointer: { price: number; tag: ChartTag } | null): void {
+    if (pointer?.price === this.pointer?.price) return;
+    this.pointer = pointer;
+    this.requestUpdate?.();
+  }
+
   setFontFamily(fontFamily: string): void {
     this.fontFamily = fontFamily;
     this.requestUpdate?.();
+  }
+
+  /**
+   * A date centred on a bar at the left edge would be sliced through a digit, so
+   * the axis fades out there. The date under the pointer is on a layer above.
+   */
+  private fadeDates({ context: ctx, bitmapSize: { height }, horizontalPixelRatio: hr }: BitmapScope): void {
+    const fade = ctx.createLinearGradient(DATE_FADE_FROM * hr, 0, DATE_FADE_TO * hr, 0);
+    fade.addColorStop(0, 'rgba(0, 0, 0, 1)');
+    fade.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, DATE_FADE_TO * hr, height);
+    ctx.restore();
   }
 
   private y(price: number, ratio: number): number | null {
@@ -128,10 +156,17 @@ export class LevelPrimitive implements ISeriesPrimitive<Time> {
       const y = this.y(line.price, vr);
       return y == null || y < 0 || y > height ? [] : [{ y, tag: line.tag }];
     });
-    const centres = spreadTags(visible.map((item) => item.y), height, TAG_SPACING * vr);
+    const ys = visible.map((item) => item.y);
+    const half = (TAG_HEIGHT / 2) * vr;
+    const pointed = this.pointer ? this.y(this.pointer.price, vr) : null;
+    const pointerY = pointed == null || pointed < 0 || pointed > height ? null : Math.min(Math.max(pointed, half), height - half);
+    const centres = pointerY == null
+      ? spreadTags(ys, height, TAG_SPACING * vr)
+      : spreadTagsAround(ys, height, TAG_SPACING * vr, pointerY);
     const left = TAG_LEFT * hr;
     const available = width - left - TAG_RIGHT_MARGIN * hr;
     visible.forEach(({ tag }, index) => this.drawTag(ctx, tag, left, centres[index], available, hr, vr));
+    if (this.pointer && pointerY != null) this.drawTag(ctx, this.pointer.tag, left, pointerY, available, hr, vr);
   }
 
   private drawTag(ctx: CanvasRenderingContext2D, tag: ChartTag, left: number, centre: number, width: number, hr: number, vr: number): void {

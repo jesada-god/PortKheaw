@@ -285,4 +285,25 @@ export function spreadTags(positions: readonly number[], height: number, spacing
   return placed;
 }
 
+/**
+ * The same, but every tag keeps clear of one that must not move: the price under
+ * the pointer. The tags nearest it step aside, over or under it.
+ */
+export function spreadTagsAround(positions: readonly number[], height: number, spacing: number, fixed: number): number[] {
+  const order = positions.map((y, index) => ({ y, index })).sort((left, right) => left.y - right.y || left.index - right.index);
+  const roomAbove = Math.max(0, Math.floor((fixed - spacing / 2) / spacing));
+  const roomBelow = Math.max(0, Math.floor((height - fixed - spacing / 2) / spacing));
+  const wanted = order.filter(({ y }) => y < fixed).length;
+  const above = Math.min(Math.max(wanted, order.length - roomBelow), roomAbove);
+  const under = fixed + spacing / 2;
+  const ys = order.map(({ y }) => y);
+  const centres = [
+    ...spreadTags(ys.slice(0, above), fixed - spacing / 2, spacing),
+    ...spreadTags(ys.slice(above).map((y) => y - under), height - under, spacing).map((y) => y + under),
+  ];
+  const placed = new Array<number>(positions.length);
+  order.forEach(({ index }, slot) => { placed[index] = centres[slot]; });
+  return placed;
+}
+
 const mean = (group: { sum: number; count: number }) => group.sum / group.count;

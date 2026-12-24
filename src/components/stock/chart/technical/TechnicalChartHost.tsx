@@ -110,6 +110,24 @@ function layout(fontFamily: string) {
 }
 
 /**
+ * The price the crosshair's horizontal line sits at, while it is over the price
+ * pane. The library snaps that line to the nearest closing or line value of the
+ * pointed bar and does not report where, so the same choice is made here.
+ */
+function pointedPrice(parameter: MouseEventParams<Time>, candles: PriceSeries): number | null {
+  const y = parameter.point?.y;
+  if (y == null || parameter.paneIndex !== 0) return null;
+  let nearest: number | null = null;
+  parameter.seriesData.forEach((data, series) => {
+    if (series.getPane().paneIndex() !== 0 || (series.options().priceScaleId ?? 'right') !== 'right') return;
+    const value = 'close' in data ? data.close : 'value' in data ? data.value : null;
+    const at = value == null ? null : series.priceToCoordinate(value);
+    if (at != null && (nearest == null || Math.abs(at - y) < Math.abs(nearest - y))) nearest = at;
+  });
+  return candles.coordinateToPrice(nearest ?? y);
+}
+
+/**
  * Volume points derived from the *same* bar array as the candles, so the two
  * series can never occupy different time slots. A slot whose volume the provider
  * did not report becomes a whitespace point: it holds its place on the timeline
@@ -163,6 +181,8 @@ export interface TechnicalChartHostProps {
   pricePrecision?: number;
   /** Shown price ÷ bar price. The crosshair reads converted; bars never move. */
   priceScale?: number;
+  /** Bars of a day or longer: the crosshair gives their date without a time. */
+  dateOnly?: boolean;
   onVisibleRangeChange?(range: VisibleLogicalRange | null): void;
   /** Epoch seconds of the bar pointed at or tapped; `null` when there is none. */
   onPointBar?(time: number | null): void;
@@ -198,6 +218,7 @@ export function TechnicalChartHost({
   datasetKey,
   pricePrecision = 2,
   priceScale = 1,
+  dateOnly = false,
   onVisibleRangeChange,
   onPointBar,
   onTapBar,
@@ -288,11 +309,25 @@ export function TechnicalChartHost({
     // A mouse points by hovering. A finger has no hover, so its tap picks a bar
     // and keeps it until the same bar, or empty space, is tapped.
     let hovering = false;
+    let libraryLabelShown = true;
     let tapped: number | null = null;
     const crosshair = (parameter: MouseEventParams<Time>) => {
       hovering = parameter.time != null;
       if (hovering) tapped = null;
       pointHandlerRef.current?.(hovering ? Number(parameter.time) : tapped);
+      const series = candleRef.current;
+      const price = series ? pointedPrice(parameter, series) : null;
+      // Over the price pane our own label is drawn, so level tags can make room.
+      const libraryLabel = price == null;
+      if (libraryLabel !== libraryLabelShown) {
+        libraryLabelShown = libraryLabel;
+        chart.applyOptions({ crosshair: { horzLine: { labelVisible: libraryLabel } } });
+      }
+      const colors = getChartThemeColors();
+      primitive.setPointer(!series || price == null ? null : {
+        price,
+        tag: { text: series.priceFormatter().format(price), color: colors.background, background: colors.text, bold: true },
+      });
     };
     const click = (parameter: MouseEventParams<Time>) => {
       const time = parameter.time == null ? null : Number(parameter.time);
@@ -403,6 +438,10 @@ export function TechnicalChartHost({
       },
     });
   }, [ready, seriesKind, pricePrecision, priceScale]);
+
+  useLayoutEffect(() => {
+    if (ready && !disposedRef.current) chartRef.current?.applyOptions({ timeScale: { timeVisible: !dateOnly } });
+  }, [ready, dateOnly]);
 
   /**
    * The default view: fit everything, unless fitting would squeeze the bars

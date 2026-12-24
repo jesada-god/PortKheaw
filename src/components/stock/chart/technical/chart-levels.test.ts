@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OptionsSrResult } from '@/src/lib/analytics/options-sr';
 import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
 import {
-  EMPTY_OVERLAY, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, fitPriceRange, spreadTags, tagColor, zoneNearEdge,
+  EMPTY_OVERLAY, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, fitPriceRange, spreadTags, spreadTagsAround, tagColor, zoneNearEdge,
 } from './chart-levels';
 import { distanceText, money, scalePlan, scaleRow } from './price-scale';
 
@@ -105,6 +105,17 @@ describe('tag positions', () => {
   });
   it('shares the shift between two tags at one price', () => {
     expect(spreadTags([100, 100], 400, 28)).toEqual([86, 114]);
+  });
+  it('keeps every tag clear of the price under the pointer, wherever it is', () => {
+    const tags = [20, 100, 104, 300, 390];
+    for (let pointer = 13; pointer <= 387; pointer += 1) {
+      const all = [...spreadTagsAround(tags, 400, 28, pointer), pointer].sort((left, right) => left - right);
+      all.slice(1).forEach((y, index) => expect(y - all[index]).toBeGreaterThanOrEqual(28 - 1e-9));
+      expect(all[0]).toBeGreaterThanOrEqual(13);
+      expect(all.at(-1)).toBeLessThanOrEqual(387);
+    }
+    // A tag that is not in the way stays where it was.
+    expect(spreadTagsAround([100, 300], 400, 28, 200)).toEqual([100, 300]);
   });
 });
 

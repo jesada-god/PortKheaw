@@ -36,7 +36,7 @@ describe('Phase 11 market UI production contract', () => {
 
   it('drives the chart from the persisted interval/range selection', () => {
     expect(candleChart).not.toContain('aggregateSessionAwareIntraday');
-    expect(candleChart).toContain('No candle is mocked, interpolated, forward-filled, or replaced by another provider');
+    expect(candleChart).toContain('แอปจะไม่สร้างหรือประมาณแท่งราคาขึ้นมาแทนข้อมูลจริง');
     expect(candleChart).toContain('TechnicalAnalysisChart');
     expect(candleChart).not.toContain('TechnicalIndicatorControls');
     expect(chart).toContain('compatibleSelection');

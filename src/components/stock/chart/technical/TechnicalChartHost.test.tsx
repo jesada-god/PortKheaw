@@ -338,6 +338,17 @@ describe('TechnicalChartHost — indicator panes never fetch', () => {
     await act(async () => root.unmount());
   });
 
+  it('dates a daily bar without a time, and an intraday one with it', async () => {
+    const { root } = mount();
+    const timeVisible = () => (lightweight.charts[0].applyOptions as ReturnType<typeof vi.fn>).mock.calls
+      .map(([options]) => (options as { timeScale?: { timeVisible?: boolean } }).timeScale?.timeVisible).filter((value) => value != null).at(-1);
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(data)} dateOnly />));
+    expect(timeVisible()).toBe(false);
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(data)} />));
+    expect(timeVisible()).toBe(true);
+    await act(async () => root.unmount());
+  });
+
   it('prints no EMA name or value over the candles', async () => {
     const { host, root } = mount();
     await act(async () => root.render(

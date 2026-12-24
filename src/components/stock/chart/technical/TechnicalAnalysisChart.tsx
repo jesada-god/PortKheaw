@@ -487,6 +487,7 @@ export function TechnicalAnalysisChart({
             datasetKey={datasetKey}
             pricePrecision={pricePrecision}
             priceScale={priceScale}
+            dateOnly={!intraday}
             onVisibleRangeChange={onVisibleRangeChange}
             onPointBar={onPointBar}
             onTapBar={onTapBar}

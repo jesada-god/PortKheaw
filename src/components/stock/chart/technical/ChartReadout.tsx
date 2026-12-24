@@ -22,6 +22,7 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 function when(time: number, interval: CandleInterval): string {
   if (interval === '1D') return thaiBarDay(time);
   if (interval === 'Week') return `สัปดาห์ ${thaiBarDay(time)}`;
+  if (interval === 'Month') return new Date(time * 1_000).toLocaleDateString('th-TH', { month: 'short', year: 'numeric', timeZone: barTimeZone(time) });
   const clock = new Date(time * 1_000).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: barTimeZone(time) });
   return `${thaiBarDay(time)} ${clock}`;
 }

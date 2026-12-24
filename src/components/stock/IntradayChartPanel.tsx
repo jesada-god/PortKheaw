@@ -116,7 +116,7 @@ export function MarketCandleChartPanel(props: Props) {
 
   const request = useCallback(async (force = false) => {
     if (!active || !appActive) return;
-    if (!navigator.onLine) { setError({ code: 'offline', message: 'You are offline, so no provider request was made.', retryable: true }); return; }
+    if (!navigator.onLine) { setError({ code: 'offline', message: 'ไม่มีอินเทอร์เน็ต จึงยังโหลดแท่งราคาไม่ได้', retryable: true }); return; }
     const plan = planChartRequest({
       force,
       hasCache: cache.current.has(requestKey),
@@ -172,7 +172,7 @@ export function MarketCandleChartPanel(props: Props) {
       } catch (cause) {
         if (!shouldApplyResponse(generation.current, requestGeneration, controller.signal.aborted)) return;
         setResultState(null);
-        setError({ code: (cause as { code?: string }).code, message: cause instanceof Error ? cause.message : 'Market candles are unavailable.', diagnostics: (cause as { diagnostics?: string }).diagnostics, retryable: (cause as { retryable?: boolean }).retryable });
+        setError({ code: (cause as { code?: string }).code, message: (cause as { code?: string }).code && cause instanceof Error ? cause.message : limitationMessage(undefined), diagnostics: (cause as { diagnostics?: string }).diagnostics, retryable: (cause as { retryable?: boolean }).retryable });
       } finally {
         if (generation.current === requestGeneration) setLoading(false);
       }
@@ -317,7 +317,7 @@ export function MarketCandleChartPanel(props: Props) {
   );
   return <div className="space-y-4" data-testid="market-candle-chart-panel">
     {loading && !result && <Skeleton className="h-[420px] w-full rounded-xl" />}
-    {error && !loading && <div role="alert" className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-amber-500/20 p-4 text-center text-sm text-amber-200"><p>{error.message}</p><p className="mt-1 text-[13px] text-slate-500">No candle is mocked, interpolated, forward-filled, or replaced by another provider.</p>{process.env.NODE_ENV === 'development' && error.diagnostics && <details className="mt-2 max-w-xl text-left text-xs text-slate-500"><summary>Development diagnostics</summary><p className="mt-1 break-words">{error.diagnostics}</p></details>}{error.retryable !== false && <button type="button" disabled={cooldown > 0} onClick={() => void request(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 disabled:opacity-40">{cooldown ? `ลองใหม่ใน ${cooldown}s` : 'ลองใหม่'}</button>}</div>}
+    {error && !loading && <div role="alert" className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-amber-500/20 p-4 text-center text-sm text-amber-200"><p>{error.message}</p><p className="mt-1 text-[13px] text-[var(--text-muted)]">แอปจะไม่สร้างหรือประมาณแท่งราคาขึ้นมาแทนข้อมูลจริง</p>{process.env.NODE_ENV === 'development' && error.diagnostics && <details className="mt-2 max-w-xl text-left text-xs text-slate-500"><summary>Development diagnostics</summary><p className="mt-1 break-words">{error.diagnostics}</p></details>}{error.retryable !== false && <button type="button" disabled={cooldown > 0} onClick={() => void request(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 disabled:opacity-40">{cooldown ? `ลองใหม่ใน ${cooldown}s` : 'ลองใหม่'}</button>}</div>}
     {result && displayPrices.length === 1 && <div role="status" className="rounded-xl border border-amber-500/20 p-5 text-sm text-amber-200">ช่วงนี้มีข้อมูลจริงเพียง 1 แท่ง อาจเป็นหลักทรัพย์เพิ่งเข้าตลาดหรือช่วงที่เลือกสั้นเกินไป กรุณาเลือก range ที่ยาวขึ้น</div>}
     {result && displayPrices.length >= 2 && <TechnicalAnalysisChart
       symbol={result.symbol}
