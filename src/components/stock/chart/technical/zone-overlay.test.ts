@@ -5,7 +5,7 @@ import { ZONE_OPACITY, buildPlanOverlay, buildZoneOverlay, zoneChartLabel } from
 function zone(overrides: Partial<SRZone>): SRZone {
   return {
     id: 'z', role: 'supply', origin: 'supply', rank: 1, low: 144.85, high: 150.59, mid: 147.72, distancePct: 6.96,
-    score: 82, strengthLabel: 'แข็งแรงมาก', touches: 2, heldCount: 1, brokenCount: 1, holdRatePct: 50,
+    score: 82, strengthLabel: 'แข็งแรงมาก', touches: 2, heldCount: 1, brokenCount: 1, pendingCount: 0, holdRatePct: 50,
     lastTestedDate: null, createdDate: '2026-12-01T00:00:00.000Z', confluences: [], isFresh: false, isFlipped: false,
     mergedCount: 1, scoreBreakdown: [],
     ...overrides,

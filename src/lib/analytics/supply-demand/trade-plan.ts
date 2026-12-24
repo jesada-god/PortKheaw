@@ -131,31 +131,39 @@ export function buildZoneTradePlan(
 }
 
 export interface PositionSize {
-  /** Fractional shares the risk budget allows (capped by capital). */
+  /** Whole shares only: what is shown is what every other figure is computed from. */
   shares: number;
-  wholeShares: number;
   notional: number;
   /** Loss if the stop fills exactly; a gap can exceed it. */
   maxLoss: number;
   /** Gain at the first target, before fees. */
   gainAtTarget: number;
-  /** True when capital, not the risk budget, limited the size. */
-  cappedByCapital: boolean;
+  /** What stopped the size from being larger. Names the reason when `shares` is 0. */
+  limitedBy: 'risk' | 'capital';
+  /** Money the reader allowed this trade to lose. */
+  riskBudget: number;
+  riskPerShare: number;
 }
+
+/** Rounds down, forgiving the float error that would turn an exact 4 into 3.9999. */
+const wholeShares = (value: number) => Math.floor(value + 1e-9);
 
 /** Fixed-fractional sizing: risk `riskPercent` of `capital` between entry and stop. */
 export function sizeZonePosition(capital: number, riskPercent: number, entry: number, stop: number, target: number): PositionSize | null {
-  const perShare = entry - stop;
-  if (!(capital > 0) || !(riskPercent > 0) || !(perShare > 0) || !(entry > 0)) return null;
-  const byRisk = (capital * riskPercent) / 100 / perShare;
-  const byCapital = capital / entry;
+  const riskPerShare = entry - stop;
+  if (!(capital > 0) || !(riskPercent > 0) || !(riskPerShare > 0) || !(entry > 0)) return null;
+  const riskBudget = (capital * riskPercent) / 100;
+  const byRisk = wholeShares(riskBudget / riskPerShare);
+  const byCapital = wholeShares(capital / entry);
   const shares = Math.min(byRisk, byCapital);
   return {
     shares,
-    wholeShares: Math.floor(shares),
     notional: shares * entry,
-    maxLoss: shares * perShare,
+    maxLoss: shares * riskPerShare,
     gainAtTarget: shares * (target - entry),
-    cappedByCapital: byCapital < byRisk,
+    // Too little money for one share is the plainer reason when both apply.
+    limitedBy: byCapital === 0 || byCapital < byRisk ? 'capital' : 'risk',
+    riskBudget,
+    riskPerShare,
   };
 }

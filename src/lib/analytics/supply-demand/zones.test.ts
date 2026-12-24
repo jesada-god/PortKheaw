@@ -86,6 +86,53 @@ describe('detectSupplyDemandZones', () => {
   });
 });
 
+describe('touch statistics', () => {
+  /** Straight legs between closes; opens sit halfway into each move, so turns are strict extremes. */
+  function legs(...stops: [close: number, bars: number][]): ZoneBar[] {
+    const closes = [110];
+    for (const [to, count] of stops) {
+      const from = closes.at(-1)!;
+      for (let step = 1; step <= count; step += 1) closes.push(from + ((to - from) * step) / count);
+    }
+    return closes.map((close, index) => {
+      const open = index ? (close + closes[index - 1]) / 2 : close;
+      return bar(index, open, Math.max(open, close) + 0.5, Math.min(open, close) - 0.5, close);
+    });
+  }
+  const zoneAt = (bars: ZoneBar[], price: number) => {
+    const detection = detectSupplyDemandZones(bars);
+    if (detection.status !== 'available') throw new Error('expected zones');
+    return detection.zones.find((zone) => zone.low <= price && zone.high >= price)!;
+  };
+  // A low at 100 makes the box 99.5-100. Price comes back and closes at 98.9,
+  // through its floor; the new low is merged later and stretches the box to 98.4.
+  const bars = legs([114, 6], [100, 8], [112, 8], [98.9, 8], [112, 10], [113, 3]);
+  const breakIndex = 30;
+
+  it('still counts the break after the low that made it has widened the box', () => {
+    const before = zoneAt(bars.slice(0, breakIndex + 1), 99.8);
+    expect(before).toMatchObject({ low: 99.5, touches: 1, brokenCount: 1 });
+
+    const after = zoneAt(bars, 99.8);
+    expect(after.low).toBeCloseTo(98.4, 6);
+    expect(after.mergedCount).toBe(2);
+    // The close that broke it is inside today's box, and must stay a break.
+    expect(bars[breakIndex].close).toBeGreaterThan(after.low);
+    expect(after).toMatchObject({ touches: 1, heldCount: 0, brokenCount: 1, pendingCount: 0 });
+  });
+
+  it('dates the last test by the last bar inside the zone, not by the first', () => {
+    const zone = zoneAt(bars, 99.8);
+    const inside = bars.flatMap((item, index) => (item.low <= zone.high && item.high >= zone.low ? [index] : []));
+    expect(zone.lastTestedTime).toBe(bars[inside.at(-1)!].time);
+    expect(inside.at(-1)!).toBeGreaterThan(breakIndex); // the visit began on that bar
+  });
+
+  it('leaves an unfinished test pending: neither held nor broken', () => {
+    expect(zoneAt(legs([114, 6], [100, 8], [112, 8], [100, 8]), 99.8)).toMatchObject({ touches: 1, heldCount: 0, brokenCount: 0, pendingCount: 1 });
+  });
+});
+
 describe('classifySupplyDemandZones', () => {
   it('decides the role from the accepted price every time — never a support above price', () => {
     const detection = detectSupplyDemandZones(sineBars(160));

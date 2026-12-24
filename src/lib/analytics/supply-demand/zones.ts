@@ -9,7 +9,9 @@
  *     1.5 × ATR and which leaves a Fair Value Gap). Each candidate is a
  *     wick-to-body band clamped to [0.25, 0.80] × ATR, candidates closer than
  *     0.5 × ATR are clustered into one box, and every box is then measured for
- *     touch / hold / break against the bars it has lived through.
+ *     touch / hold / break. Each test is judged against the edges that were
+ *     KNOWN when it began, never against today's box: a box that later grew down
+ *     to a new low would otherwise swallow the very close that broke it.
  *
  *  2. `classifySupplyDemandZones(detection, price, confluence)` — decides each
  *     box's role from the accepted price *every time* (low > price → supply,
@@ -71,6 +73,8 @@ interface Candidate {
   low: number;
   high: number;
   index: number;
+  /** The bar whose close confirms this candidate; before it, nobody knew. */
+  confirmedIndex: number;
   orderBlock: boolean;
   strongDeparture: boolean;
 }
@@ -158,6 +162,7 @@ function swingCandidates(bars: readonly ZoneBar[], atr: readonly (number | null)
         origin,
         ...band,
         index,
+        confirmedIndex: index + config.pivotRight,
         orderBlock: false,
         strongDeparture: departedStrongly(bars, index, origin, band, localAtr, config),
       });
@@ -194,6 +199,8 @@ function orderBlockCandidates(bars: readonly ZoneBar[], atr: readonly (number | 
         origin,
         ...band,
         index: step,
+        // The gap needs the bar after the impulse.
+        confirmedIndex: index + 1,
         orderBlock: true,
         strongDeparture: departedStrongly(bars, step, origin, band, localAtr, config),
       });
@@ -245,28 +252,56 @@ interface TouchStatistics {
   touches: number;
   held: number;
   broken: number;
-  lastTestedIndex: number | null;
+  /** 1 while the newest test is still inside its validation window. */
+  pending: number;
+  lastInsideIndex: number | null;
 }
 
 /**
- * Touch / hold / break against the box, after the candle that created it.
+ * Touch / hold / break, point in time.
+ *
+ * At every bar the box is the union of the cluster's candidates confirmed by an
+ * EARLIER bar, so a reader standing on that day could have drawn it. A test
+ * freezes the edges it started with and is judged by them to the end; counting
+ * starts only once the first candidate is confirmed.
  *
  * A touch is a bar overlapping the box after price has left it (and the
  * cooldown has elapsed), approached from the side the previous close sat on.
  * From above it is a support test: a close below the box is a break, a close
  * back above it a hold. From below the reverse. A break is a confirmed close
  * and counts as soon as it happens; a hold needs its full validation window, so
- * a still-forming outcome is never booked as a success.
+ * a still-forming outcome is `pending`, never booked as a success or a failure.
+ *
+ * `lastInsideIndex` is the last bar that traded inside the box as drawn today —
+ * the end of the visit, not the day it began.
  */
-function measureTouches(bars: readonly ZoneBar[], low: number, high: number, createdIndex: number, config: SupplyDemandConfig): TouchStatistics {
+function measureTouches(bars: readonly ZoneBar[], cluster: Cluster, config: SupplyDemandConfig): TouchStatistics {
+  const byConfirmation = [...cluster.candidates].sort((left, right) => left.confirmedIndex - right.confirmedIndex);
+  const createdIndex = Math.min(...cluster.candidates.map((candidate) => candidate.index));
   let touches = 0;
   let held = 0;
   let broken = 0;
-  let lastTestedIndex: number | null = null;
+  let pending = 0;
+  let lastInsideIndex: number | null = null;
+  let low = Number.POSITIVE_INFINITY;
+  let high = Number.NEGATIVE_INFINITY;
+  let known = 0;
   let leftZone = false;
   let lastInteraction = Number.NEGATIVE_INFINITY;
   for (let index = createdIndex + 1; index < bars.length; index += 1) {
     const bar = bars[index];
+    if (bar.low <= cluster.high && bar.high >= cluster.low) lastInsideIndex = index;
+    while (known < byConfirmation.length && byConfirmation[known].confirmedIndex < index) {
+      low = Math.min(low, byConfirmation[known].low);
+      high = Math.max(high, byConfirmation[known].high);
+      known += 1;
+    }
+    if (known === 0) {
+      // Not a zone yet, but price may already have walked away from its candle.
+      const origin = byConfirmation[0];
+      if (index > origin.index && (bar.low > origin.high || bar.high < origin.low)) leftZone = true;
+      continue;
+    }
     const overlaps = bar.low <= high && bar.high >= low;
     if (!overlaps) { leftZone = true; continue; }
     if (!leftZone || index - lastInteraction < config.touchCooldownBars) continue;
@@ -274,7 +309,6 @@ function measureTouches(bars: readonly ZoneBar[], low: number, high: number, cre
     const approach = previousClose > high ? 'above' : previousClose < low ? 'below' : null;
     if (!approach) continue;
     touches += 1;
-    lastTestedIndex = index;
     lastInteraction = index;
     leftZone = false;
     const end = index + config.validationBars;
@@ -288,8 +322,9 @@ function measureTouches(bars: readonly ZoneBar[], low: number, high: number, cre
     }
     if (outcome === 'break') broken += 1;
     else if (outcome === 'hold') held += 1;
+    else if (end >= bars.length) pending = 1;
   }
-  return { touches, held, broken, lastTestedIndex };
+  return { touches, held, broken, pending, lastInsideIndex: touches > 0 ? lastInsideIndex : null };
 }
 
 export function detectSupplyDemandZones(
@@ -321,7 +356,7 @@ export function detectSupplyDemandZones(
     const latest = cluster.candidates.reduce((best, candidate) => (candidate.index > best.index ? candidate : best));
     // Majority decides where the box was born; a tie goes to the newest reaction.
     const origin: ZoneOrigin = demandVotes === supplyVotes ? latest.origin : demandVotes > supplyVotes ? 'demand' : 'supply';
-    const statistics = measureTouches(bars, cluster.low, cluster.high, createdIndex, config);
+    const statistics = measureTouches(bars, cluster, config);
     const low = round(cluster.low);
     const high = round(cluster.high);
     return {
@@ -334,7 +369,8 @@ export function detectSupplyDemandZones(
       touches: statistics.touches,
       heldCount: statistics.held,
       brokenCount: statistics.broken,
-      lastTestedTime: statistics.lastTestedIndex == null ? null : bars[statistics.lastTestedIndex].time,
+      pendingCount: statistics.pending,
+      lastTestedTime: statistics.lastInsideIndex == null ? null : bars[statistics.lastInsideIndex].time,
       hasOrderBlock: cluster.candidates.some((candidate) => candidate.orderBlock),
       strongDeparture: cluster.candidates.some((candidate) => candidate.strongDeparture),
       mergedCount: cluster.candidates.length,
@@ -432,7 +468,9 @@ export function classifySupplyDemandZones(
     // Born on one side, now on the other: price closed through it.
     const isFlipped = (role === 'supply' && zone.origin === 'demand') || (role === 'demand' && zone.origin === 'supply');
     const { score, parts, tags } = scoreZone(zone, detection.atr, confluence);
-    const resolved = zone.heldCount + zone.brokenCount;
+    // Out of every finished visit, like the counts beside it. A visit that ended
+    // neither way is not a hold.
+    const finished = zone.touches - zone.pendingCount;
     const result: SRZone = {
       id: zone.id,
       role,
@@ -447,7 +485,8 @@ export function classifySupplyDemandZones(
       touches: zone.touches,
       heldCount: zone.heldCount,
       brokenCount: zone.brokenCount,
-      holdRatePct: resolved > 0 ? round((zone.heldCount / resolved) * 100, 1) : null,
+      pendingCount: zone.pendingCount,
+      holdRatePct: finished > 0 ? round((zone.heldCount / finished) * 100, 1) : null,
       lastTestedDate: zone.lastTestedTime == null ? null : new Date(zone.lastTestedTime * 1_000).toISOString(),
       createdDate: new Date(zone.createdTime * 1_000).toISOString(),
       confluences: isFlipped ? ['FLIP', ...tags] : tags,

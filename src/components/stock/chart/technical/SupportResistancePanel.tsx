@@ -6,12 +6,17 @@ import { InfoHint } from '@/src/components/ui/InfoHint';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import type { VisibleRangeVolumeProfile } from '@/src/lib/analytics/institutional-sr/visible-range-profile';
 import type { ConfluenceTag, SRZone, ZoneOrigin, ZoneRole, ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { thaiBarDay } from '@/src/lib/analytics/trading-day';
 import { ZoneTradePlanCard } from './ZoneTradePlanCard';
 
 /**
  * Shown wherever zone context is. The backtest behind it: 50 US stocks, five
  * sectors, walk-forward with no look-ahead, judged on holdout tickers from 2022
  * against a random day matched on side, width, distance and trend.
+ *
+ * Re-run on 2026-12-24 with the point-in-time touch statistics: 70.9% bounce
+ * against 70.8% for the random day over 16,669 unseen touches, and −0.104 R per
+ * trade after costs over 7,467 (95% CI −0.132 to −0.076). Nothing to soften.
  */
 export const ZONE_BACKTEST_DISCLAIMER =
   'ผล backtest หุ้นสหรัฐ 50 ตัว (5 เซ็กเตอร์) แบบไม่รู้อนาคต: ราคาเด้งจากโซนบ่อยพอๆ กับวันสุ่มที่มีระยะและความกว้างเท่ากัน '
@@ -25,6 +30,8 @@ export interface SupplyDemandZoneContext {
   touches: number;
   heldCount: number;
   brokenCount: number;
+  /** 1 while the newest test has not played out yet. */
+  pendingCount: number;
   holdRatePct: number | null;
   lastTestedDate: string | null;
   confluences: ConfluenceTag[];
@@ -63,6 +70,7 @@ export function toSupplyDemandRow(zone: SRZone, contextEntitled: boolean): Suppl
       touches: zone.touches,
       heldCount: zone.heldCount,
       brokenCount: zone.brokenCount,
+      pendingCount: zone.pendingCount,
       holdRatePct: zone.holdRatePct,
       lastTestedDate: zone.lastTestedDate,
       confluences: zone.confluences,
@@ -107,8 +115,17 @@ function signedPercent(value: number): string {
 }
 
 function thaiDate(iso: string | null): string | null {
-  if (!iso) return null;
-  return new Date(iso).toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
+  return iso ? thaiBarDay(Date.parse(iso) / 1_000) : null;
+}
+
+/** Fewer finished tests than this and a percentage would overstate what is known. */
+export const MIN_TESTS_FOR_RATE = 5;
+
+/** "2 จาก 2 ครั้ง" while the sample is small, "5 (71%)" once it is not. */
+function holdText(context: SupplyDemandZoneContext): string {
+  const finished = context.touches - context.pendingCount;
+  if (finished < MIN_TESTS_FOR_RATE || context.holdRatePct == null) return `${context.heldCount} จาก ${finished} ครั้ง`;
+  return `${context.heldCount} (${Math.round(context.holdRatePct)}%)`;
 }
 
 /** "โซนต้านที่ 1" / "โซนรับที่ 2" / "ราคาอยู่ในโซน". */
@@ -156,8 +173,17 @@ export function zoneStatisticsText(row: SupplyDemandRow): string {
   const prefix = row.isFlipped ? (row.origin === 'demand' ? 'เคยเป็นแนวรับ · ' : 'เคยเป็นแนวต้าน · ') : '';
   if (context.touches === 0) return `${prefix}ยังไม่ถูกทดสอบหลังเกิดโซน`;
   const { hold, failure } = verbs(row);
-  const rate = context.holdRatePct == null ? '—' : `${Math.round(context.holdRatePct)}%`;
-  return `${prefix}ชน ${context.touches} · ${hold} ${context.heldCount} (${rate}) · ${failure} ${context.brokenCount}${last ? ` · ล่าสุด ${last}` : ''}`;
+  const finished = context.touches - context.pendingCount;
+  const parts = finished === 0 ? [] : [
+    ...(finished >= MIN_TESTS_FOR_RATE ? [`ชน ${finished} ครั้ง`] : []),
+    `${hold} ${holdText(context)}`,
+    `${failure} ${context.brokenCount}`,
+  ];
+  return prefix + [
+    ...parts,
+    ...(context.pendingCount > 0 ? ['กำลังทดสอบอยู่'] : []),
+    ...(last ? [`ล่าสุด ${last}`] : []),
+  ].join(' · ');
 }
 
 export function zoneTagLabels(row: SupplyDemandRow): string[] {
@@ -368,14 +394,18 @@ function ZoneDetails({ row, currency, basisLabel }: { row: SupplyDemandRow; curr
         <dt className="text-slate-500">ชนทั้งหมด</dt><dd className="text-right font-mono tabular-nums text-slate-200">{context.touches}</dd>
         <dt className="text-slate-500">{hold}</dt><dd className="text-right font-mono tabular-nums text-slate-200">{context.heldCount}</dd>
         <dt className="text-slate-500">{failure}</dt><dd className="text-right font-mono tabular-nums text-slate-200">{context.brokenCount}</dd>
-        <dt className="text-slate-500">อัตรา{hold}</dt><dd className="text-right font-mono tabular-nums text-slate-200">{context.holdRatePct == null ? '—' : `${Math.round(context.holdRatePct)}%`}</dd>
-        <dt className="text-slate-500">ทดสอบล่าสุด</dt><dd className="text-right text-slate-200">{thaiDate(context.lastTestedDate) ?? '—'}</dd>
+        {context.pendingCount > 0 && <><dt className="text-slate-500">กำลังทดสอบ</dt><dd className="text-right font-mono tabular-nums text-slate-200">{context.pendingCount}</dd></>}
+        {context.touches - context.pendingCount >= MIN_TESTS_FOR_RATE && context.holdRatePct != null && (
+          <><dt className="text-slate-500">อัตรา{hold}</dt><dd className="text-right font-mono tabular-nums text-slate-200">{Math.round(context.holdRatePct)}%</dd></>
+        )}
+        <dt className="text-slate-500">อยู่ในโซนล่าสุด</dt><dd className="text-right text-slate-200">{thaiDate(context.lastTestedDate) ?? '—'}</dd>
         <dt className="text-slate-500">Timeframe</dt><dd className="text-right font-mono text-slate-200">{basisLabel}</dd>
       </dl>
       <div className="mt-2 space-y-1 border-t border-slate-800 pt-2 text-[11px] leading-relaxed text-slate-400">
         <p><b className="text-slate-300">ชน</b> = ราคากลับเข้ามาในโซนหลังจากออกไปแล้ว</p>
         <p><b className="text-slate-300">{hold}</b> = ปิดกลับออกไปฝั่งเดิมภายใน 3 แท่งโดยไม่ปิดทะลุ</p>
         <p><b className="text-slate-300">{failure}</b> = ราคาปิดทะลุอีกฝั่งของโซน</p>
+        <p>นับจากขอบโซนที่รู้ ณ วันนั้น ไม่ใช้ขอบที่ขยายภายหลัง</p>
         <p className="text-slate-500">สถิติข้างบนคือประวัติของโซนนี้ ไม่ใช่โอกาสที่จะรับ/ต้านได้ในครั้งหน้า</p>
       </div>
     </DetailPopover>

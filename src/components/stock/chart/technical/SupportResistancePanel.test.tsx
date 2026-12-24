@@ -5,12 +5,12 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
 import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
-import { SupportResistancePanel, toSupplyDemandRow, zoneAlertText } from './SupportResistancePanel';
+import { SupportResistancePanel, toSupplyDemandRow, zoneAlertText, zoneStatisticsText } from './SupportResistancePanel';
 
 function zone(overrides: Partial<SRZone>): SRZone {
   return {
     id: 'z', role: 'supply', origin: 'supply', rank: 1, low: 144.85, high: 150.59, mid: 147.72, distancePct: 6.96,
-    score: 82, strengthLabel: 'แข็งแรงมาก', touches: 7, heldCount: 5, brokenCount: 2, holdRatePct: 71.4,
+    score: 82, strengthLabel: 'แข็งแรงมาก', touches: 7, heldCount: 5, brokenCount: 2, pendingCount: 0, holdRatePct: 71.4,
     lastTestedDate: '2026-12-03T00:00:00.000Z', createdDate: '2026-11-01T00:00:00.000Z',
     confluences: ['OB', 'FVG', 'VPVR_HVN'], isFresh: false, isFlipped: false, mergedCount: 3,
     scoreBreakdown: [{ id: 'base', label: 'คะแนนฐาน', points: 30 }],
@@ -83,7 +83,7 @@ describe('SupportResistancePanel — Supply / Demand zones', () => {
     expect(host.querySelector('[data-testid$="-score"]')).toBeNull();
     expect(host.textContent).not.toMatch(/\/100|แข็งแรง/);
     expect(host.querySelector('[data-testid="sr-backtest-disclaimer"]')?.textContent).toContain('ไม่ใช่สัญญาณซื้อขาย');
-    expect(host.querySelector('[data-testid="sr-zone-supply-2-summary"]')?.textContent).toMatch(/^ชน 7 · ต้านอยู่ 5 \(71%\) · ทะลุ 2 · ล่าสุด /);
+    expect(host.querySelector('[data-testid="sr-zone-supply-2-summary"]')?.textContent).toBe('ชน 7 ครั้ง · ต้านอยู่ 5 (71%) · ทะลุ 2 · ล่าสุด 3 ธ.ค. 2569');
     expect(host.querySelector('[data-testid="sr-zone-supply-2-tags"]')?.textContent).toContain('Order Block');
     expect(host.querySelector('[data-testid="sr-zone-supply-2-tags"]')?.textContent).toContain('ยุบรวม 3 โซน');
 
@@ -103,6 +103,19 @@ describe('SupportResistancePanel — Supply / Demand zones', () => {
     expect(host.querySelector('[data-testid="sr-nearest"]')?.textContent)
       .toBe('🔔 ราคาใกล้เข้าโซนรับที่ 1 ($132.40 – $134.30) · ห่าง -0.83%');
     await view.unmount();
+  });
+
+  it('counts instead of quoting a rate until five tests have finished', () => {
+    const text = (overrides: Partial<SRZone>) => zoneStatisticsText(toSupplyDemandRow(zone({ role: 'demand', origin: 'demand', ...overrides }), true));
+    const lastTestedDate = '2026-12-16T14:30:00.000Z';
+    expect(text({ touches: 2, heldCount: 2, brokenCount: 0, holdRatePct: 100, lastTestedDate }))
+      .toBe('รับอยู่ 2 จาก 2 ครั้ง · หลุด 0 · ล่าสุด 16 ธ.ค. 2569');
+    // Five touches, but the fifth has not played out: four are finished.
+    expect(text({ touches: 5, heldCount: 3, brokenCount: 1, pendingCount: 1, holdRatePct: 75, lastTestedDate }))
+      .toBe('รับอยู่ 3 จาก 4 ครั้ง · หลุด 1 · กำลังทดสอบอยู่ · ล่าสุด 16 ธ.ค. 2569');
+    expect(text({ touches: 1, heldCount: 0, brokenCount: 0, pendingCount: 1, holdRatePct: null, lastTestedDate }))
+      .toBe('กำลังทดสอบอยู่ · ล่าสุด 16 ธ.ค. 2569');
+    expect(text({ touches: 5, heldCount: 3, brokenCount: 2, holdRatePct: 60, lastTestedDate })).toContain('รับอยู่ 3 (60%)');
   });
 
   it('never names a zone above the price as support in the alert', () => {
@@ -165,8 +178,9 @@ describe('SupportResistancePanel — Supply / Demand zones', () => {
     expect(host.querySelector('[data-testid="sr-plan-target-2"]')?.textContent).toContain('$144.85');
     // 2.48 reward on 2.10 risk is below 1:2 — the plan says so.
     expect(host.querySelector('[data-testid="sr-plan-rr"]')?.textContent).toContain('ต่ำกว่า 1:2');
-    // $1,000 at 1% risks $10 over a $2.10 stop.
-    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toContain('$10.00');
+    // $1,000 at 1% allows $10 over a $2.10 stop: 4 whole shares, so $8.40 at risk.
+    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent)
+      .toBe('ซื้อได้ 4 หุ้น ใช้เงิน $537.20 · ขาดทุนสูงสุดถ้าโดน stop ≈ $8.40 · กำไรถ้าถึงเป้าแรก ≈ $9.92');
     expect(host.querySelector('[data-testid="sr-plan-holder"]')?.textContent).toContain('$136.78');
     expect(host.querySelector('[data-testid="sr-plan"]')?.textContent).toContain('ไม่ได้เพิ่มโอกาสชนะ');
 
@@ -175,7 +189,12 @@ describe('SupportResistancePanel — Supply / Demand zones', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(capital, '5000');
       capital.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toContain('$50.00');
+    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toContain('$48.30');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(capital, '100');
+      capital.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(host.querySelector('[data-testid="sr-plan-size-result"]')?.textContent).toBe('ซื้อไม่ได้แม้ 1 หุ้น: ทุนน้อยกว่าราคา 1 หุ้น ($134.30)');
 
     await act(async () => host.querySelector<HTMLInputElement>('[data-testid="sr-plan-chart-toggle"]')!.click());
     expect(onTogglePlanOnChart).toHaveBeenLastCalledWith(true);

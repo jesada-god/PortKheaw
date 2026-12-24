@@ -5,7 +5,7 @@ import { buildZoneTradePlan, sizeZonePosition } from './trade-plan';
 function zone(overrides: Partial<SRZone>): SRZone {
   return {
     id: 'z', role: 'supply', origin: 'supply', rank: 1, low: 0, high: 0, mid: 0, distancePct: 0,
-    score: 50, strengthLabel: 'ปานกลาง', touches: 0, heldCount: 0, brokenCount: 0, holdRatePct: null,
+    score: 50, strengthLabel: 'ปานกลาง', touches: 0, heldCount: 0, brokenCount: 0, pendingCount: 0, holdRatePct: null,
     lastTestedDate: null, createdDate: '2026-12-01T00:00:00.000Z', confluences: [], isFresh: true, isFlipped: false,
     mergedCount: 1, scoreBreakdown: [],
     ...overrides,
@@ -72,19 +72,38 @@ describe('buildZoneTradePlan', () => {
 });
 
 describe('sizeZonePosition', () => {
-  it('risks the stated % of capital between entry and stop', () => {
+  it('computes every figure from the whole shares it shows', () => {
+    const size = sizeZonePosition(1_000, 1, 126.97, 117.35, 166.77)!;
+    expect(size.shares).toBe(1);
+    expect(size.notional).toBeCloseTo(126.97, 10);
+    expect(size.maxLoss).toBeCloseTo(9.62, 10);
+    expect(size.gainAtTarget).toBeCloseTo(39.8, 10);
+    expect(size.limitedBy).toBe('risk');
+  });
+
+  it('rounds down, so the loss stays inside the risk budget', () => {
     const size = sizeZonePosition(1_000, 1, 130, 127.8, 140)!;
-    expect(size.maxLoss).toBeCloseTo(10, 10);
-    expect(size.shares).toBeCloseTo(10 / 2.2, 10);
-    expect(size.wholeShares).toBe(4);
-    expect(size.gainAtTarget).toBeCloseTo((10 / 2.2) * 10, 10);
-    expect(size.cappedByCapital).toBe(false);
+    expect(size.shares).toBe(4);
+    expect(size.maxLoss).toBeCloseTo(8.8, 10);
+    expect(size.maxLoss).toBeLessThanOrEqual(size.riskBudget);
+    expect(size.gainAtTarget).toBeCloseTo(40, 10);
+  });
+
+  it('does not lose a share to floating point', () => {
+    // 30 / 0.1 is 299.99999999999994 when the stop distance is 100.1 - 100.
+    expect(sizeZonePosition(100_000, 0.03, 100.1, 100, 101)!.shares).toBe(300);
+  });
+
+  it('says what blocked the trade when not even one share fits', () => {
+    expect(sizeZonePosition(1_000, 0.5, 126.97, 117.35, 166.77)).toMatchObject({ shares: 0, notional: 0, maxLoss: 0, limitedBy: 'risk', riskBudget: 5 });
+    expect(sizeZonePosition(100, 50, 126.97, 117.35, 166.77)).toMatchObject({ shares: 0, limitedBy: 'capital' });
   });
 
   it('never sizes past the capital when the stop is very tight', () => {
     const size = sizeZonePosition(1_000, 2, 100, 99.9, 101)!;
-    expect(size.notional).toBeCloseTo(1_000, 10);
-    expect(size.cappedByCapital).toBe(true);
+    expect(size.shares).toBe(10);
+    expect(size.notional).toBeLessThanOrEqual(1_000);
+    expect(size.limitedBy).toBe('capital');
     expect(size.maxLoss).toBeCloseTo(1, 10);
   });
 

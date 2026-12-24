@@ -1,7 +1,7 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { sizeZonePosition, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { sizeZonePosition, type PositionSize, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
 
 const RISK_CHOICES = [0.5, 1, 2] as const;
 
@@ -13,9 +13,10 @@ function signed(value: number): string {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 }
 
-function shares(value: number): string {
-  if (value >= 1) return `${Math.floor(value).toLocaleString('en-US')} หุ้น`;
-  return `${value.toFixed(3)} หุ้น (เศษหุ้น)`;
+/** Why not even one share fits, in the reader's own numbers. */
+export function zeroSharesReason(size: PositionSize, entry: number, currency: string): string {
+  if (size.limitedBy === 'capital') return `ซื้อไม่ได้แม้ 1 หุ้น: ทุนน้อยกว่าราคา 1 หุ้น (${money(entry, currency)})`;
+  return `ซื้อไม่ได้แม้ 1 หุ้น: 1 หุ้นเสี่ยง ${money(size.riskPerShare, currency)} แต่ยอมเสียได้ ${money(size.riskBudget, currency)}`;
 }
 
 export interface ZoneTradePlanCardProps {
@@ -118,12 +119,16 @@ export function ZoneTradePlanCard({ plan, currency, onChart, onToggleChart }: Zo
             {RISK_CHOICES.map((choice) => <option key={choice} value={choice}>{choice}%</option>)}
           </select>
         </div>
-        {size ? (
+        {size && size.shares === 0 ? (
           <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300" data-testid="sr-plan-size-result">
-            ซื้อได้ <b className="font-mono">{shares(size.shares)}</b> ({money(size.notional, currency)})
+            {zeroSharesReason(size, plan.entry, currency)}
+          </p>
+        ) : size ? (
+          <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300" data-testid="sr-plan-size-result">
+            ซื้อได้ <b className="font-mono">{size.shares.toLocaleString('en-US')} หุ้น</b> ใช้เงิน <b className="font-mono">{money(size.notional, currency)}</b>
             {' · '}ขาดทุนสูงสุดถ้าโดน stop ≈ <b className="font-mono text-rose-300">{money(size.maxLoss, currency)}</b>
             {' · '}กำไรถ้าถึงเป้าแรก ≈ <b className="font-mono text-emerald-300">{money(size.gainAtTarget, currency)}</b>
-            {size.cappedByCapital && <span className="text-amber-300"> · จำกัดตามทุน (stop แคบมาก)</span>}
+            {size.limitedBy === 'capital' && <span className="text-slate-400"> · จำกัดตามทุน</span>}
           </p>
         ) : (
           <p className="mt-1.5 text-[11px] text-slate-500">กรอกทุนเพื่อคำนวณจำนวนหุ้น</p>

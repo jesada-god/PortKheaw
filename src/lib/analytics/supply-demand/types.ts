@@ -59,9 +59,11 @@ export interface SRZone {
   touches: number;
   heldCount: number;
   brokenCount: number;
-  /** `null` while the zone has no resolved test — never a manufactured rate. */
+  /** 1 while the newest test has not played out yet, otherwise 0. */
+  pendingCount: number;
+  /** Holds ÷ finished tests; `null` while none has finished. */
   holdRatePct: number | null;
-  /** ISO timestamp of the latest test, `null` for a zone never re-tested. */
+  /** ISO timestamp of the LAST bar inside the zone, `null` for a zone never re-tested. */
   lastTestedDate: string | null;
   /** ISO timestamp of the candle the zone was born from. */
   createdDate: string;
@@ -118,6 +120,7 @@ export interface DetectedZone {
   touches: number;
   heldCount: number;
   brokenCount: number;
+  pendingCount: number;
   lastTestedTime: number | null;
   hasOrderBlock: boolean;
   strongDeparture: boolean;
