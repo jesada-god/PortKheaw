@@ -145,7 +145,8 @@ export async function runValuationJob(options: JobOptions) {
   const { store, sources, session, universe } = options;
   const now = options.now ?? Date.now;
   const log = options.log ?? ((event, detail) => console.info(JSON.stringify({ event, ...detail })));
-  const deadline = now() + (options.readBudgetMs ?? 25_000);
+  const started = now();
+  const deadline = started + (options.readBudgetMs ?? 20_000);
 
   if (await store.getState('universe') !== options.universeVersion) {
     await store.syncUniverse(universe);
@@ -194,7 +195,7 @@ export async function runValuationJob(options: JobOptions) {
   if (unpriced.length) log('valuation_unpriced', { session, count: unpriced.length, symbols: unpriced.slice(0, 20) });
   const valued = await store.saveResults(items);
   if (complete) await store.setState('valued', { session, model: MODEL_VERSION });
-  return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length };
+  return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length, tookMs: now() - started };
 }
 
 /** The published yield; the last stored one if the source is down and it is still recent. */

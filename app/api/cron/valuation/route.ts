@@ -7,6 +7,7 @@ import { loadShareSplits } from '@/src/lib/market-data/providers/yahoo/splits';
 import { runValuationJob } from '@/src/lib/valuation/job';
 import { loadMonthlyCloses, PRICE_DELAY_MS } from '@/src/lib/valuation/sources/bars';
 import { createHttp } from '@/src/lib/valuation/sources/http';
+import { loadMarketYields } from '@/src/lib/valuation/sources/market-yield';
 import { loadTreasuryYields } from '@/src/lib/valuation/sources/treasury';
 import { getValuationStore, ValuationStoreError } from '@/src/lib/valuation/store';
 import { CALIBRATION, VALUATION_UNIVERSE } from '@/src/lib/valuation/universe';
@@ -58,7 +59,7 @@ export async function GET(request: NextRequest) {
       store, session, calibration: CALIBRATION, universe: VALUATION_UNIVERSE,
       universeVersion: createHash('sha256').update(JSON.stringify(VALUATION_UNIVERSE)).digest('hex').slice(0, 16),
       sources: {
-        sec, splits: (symbol) => loadShareSplits(symbol), yields: () => loadTreasuryYields(http),
+        sec, splits: (symbol) => loadShareSplits(symbol), yields: () => loadTreasuryYields(http, loadMarketYields),
         closes: (symbols, day, from) => loadMonthlyCloses(symbols, { http, keyId, secretKey, session: day, from }),
       },
     });
