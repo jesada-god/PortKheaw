@@ -1,5 +1,5 @@
 import { normalizeLogoImage } from './logo-image';
-import { LOGO_INDEXING, logoDomain, type LogoSource } from './logo-source';
+import { LOGO_INDEXING, LOGO_NO_CREDITS, logoDomain, type LogoSource } from './logo-source';
 import { isCurrentLogoVersion } from './logo-url';
 
 /**
@@ -18,9 +18,12 @@ import { isCurrentLogoVersion } from './logo-url';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-export const LOGO_RECHECK_MS = 60 * DAY;
+/** Every check costs the provider's credits, changed or not; our copy is the main one. */
+export const LOGO_RECHECK_MS = 365 * DAY;
 export const LOGO_MISSING_MS = 3 * DAY;
 export const LOGO_UNAVAILABLE_MS = 5 * MINUTE;
+/** Out of credits: nothing changes until they renew or somebody buys more. */
+export const LOGO_NO_CREDITS_MS = 6 * 60 * MINUTE;
 /**
  * A logo still being drawn is asked for again after 30 seconds, as the provider
  * says, for the five minutes it keeps that work open. Asking only after that
@@ -148,7 +151,10 @@ export class LogoFiles {
       if (bytes) return { status: 'found', version: manual.version, bytes, refreshDue: false };
     }
     if (!state) return null;
-    const due = state.nextCheckAt <= this.now();
+    // A held logo counts from its last good check, so files stored under a shorter rule wait too.
+    const dueAt = state.version && !state.reason
+      ? Math.max(state.nextCheckAt, state.checkedAt + LOGO_RECHECK_MS) : state.nextCheckAt;
+    const due = dueAt <= this.now();
     if (state.version) {
       const bytes = await this.deps.storage.read(filePath(symbol, state.version));
       if (bytes) {
@@ -235,6 +241,7 @@ export class LogoFiles {
       indexingSince = open ? since : null;
       recheckIn = open ? LOGO_INDEXING_MS : LOGO_INDEXING_REST_MS;
     }
+    if (fetched.status === 'unavailable' && fetched.reason === LOGO_NO_CREDITS) recheckIn = LOGO_NO_CREDITS_MS;
     const outcome = image ? (image.ok ? 'stored' : image.reason) : fetched.status;
     const reason = fetched.status === 'unavailable' ? fetched.reason
       : image?.ok || fetched.status === 'unchanged' ? null : outcome;

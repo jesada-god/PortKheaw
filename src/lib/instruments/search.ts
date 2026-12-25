@@ -23,14 +23,6 @@ export interface InstrumentSearchOutcome {
 
 const CACHE_SECONDS = 30;
 
-/**
- * How many hits of one search may have a logo fetched for them. A lookup spends
- * the logo provider's monthly credits, and typing walks through a long tail of
- * tickers nobody will open; the closest matches are the ones worth it. A logo
- * already stored is shown whatever its position.
- */
-const SEARCH_LOGO_FETCH_LIMIT = 5;
-
 const cache = new Map<string, { expiresAt: number; outcome: InstrumentSearchOutcome }>();
 
 /**
@@ -39,6 +31,9 @@ const cache = new Map<string, { expiresAt: number; outcome: InstrumentSearchOutc
  * The search RPC predates the metadata columns and returns its own row shape, so
  * the logos are read alongside rather than by changing a function every search
  * depends on. A failure here costs a monogram, never a search result.
+ *
+ * Only logos already held are shown. A new one costs the provider's monthly
+ * credits, which are kept for stocks a reader opens or follows.
  */
 async function readPersistedLogos(
   client: ReturnType<typeof createClient<Database>>,
@@ -51,10 +46,9 @@ async function readPersistedLogos(
     .select('symbol,logo_url')
     .in('symbol', [...new Set(symbols)]);
   if (error) return logos;
-  const closest = new Set(symbols.slice(0, SEARCH_LOGO_FETCH_LIMIT));
   for (const row of (data ?? []) as unknown as Array<{ symbol: string; logo_url: string | null }>) {
     const persisted = normalizeLogoUrl(row.logo_url);
-    logos.set(row.symbol, closest.has(row.symbol) || isLogoFileUrl(persisted) ? servedLogoUrl(row.symbol, persisted) : persisted);
+    logos.set(row.symbol, isLogoFileUrl(persisted) ? servedLogoUrl(row.symbol, persisted) : persisted);
   }
   return logos;
 }

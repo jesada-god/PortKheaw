@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  LOGO_INDEXING_MS, LOGO_MISSING_MS,
+  LOGO_INDEXING_MS, LOGO_MISSING_MS, LOGO_NO_CREDITS_MS,
   LOGO_RECHECK_MS,
   LOGO_UNAVAILABLE_MS,
   LogoFiles,
@@ -110,6 +110,26 @@ describe('LogoFiles', () => {
     expect((await instance().resolve('NVDA')).status).toBe('found');
   });
 
+  it('leaves the provider alone for six hours once the credits are spent', async () => {
+    source.mockResolvedValueOnce({ status: 'unavailable', reason: 'lookup-http-402' });
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'none', retryAfterMs: LOGO_NO_CREDITS_MS });
+    clock += LOGO_NO_CREDITS_MS - 1;
+    expect((await instance().resolve('NVDA')).status).toBe('none');
+    expect(source).toHaveBeenCalledTimes(1);
+    clock += 1;
+    expect((await instance().resolve('NVDA')).status).toBe('found');
+  });
+
+  it('keeps a logo stored under the old 60-day rule for a year too', async () => {
+    await instance().resolve('NVDA');
+    const state = JSON.parse(Buffer.from(storage.objects.get('NVDA/state.json')!).toString());
+    storage.objects.set('NVDA/state.json', Buffer.from(JSON.stringify({ ...state, nextCheckAt: clock + 60 * 86_400_000 })));
+    clock += 61 * 86_400_000;
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'found', refreshDue: false });
+    clock += 305 * 86_400_000;
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'found', refreshDue: true });
+  });
+
   it('asks for a logo still being drawn every 30 seconds for five minutes, then rests', async () => {
     source.mockResolvedValue({ status: 'unavailable', reason: 'lookup-http-202' });
     const files = instance();
@@ -132,7 +152,7 @@ describe('LogoFiles', () => {
     expect(source).toHaveBeenCalledTimes(1);
   });
 
-  it('is due after 60 days, and keeps the old file when that check fails', async () => {
+  it('is due after a year, and keeps the old file when that check fails', async () => {
     const files = instance();
     const first = await files.resolve('NVDA');
     if (first.status !== 'found') throw new Error('expected a logo');
@@ -148,7 +168,7 @@ describe('LogoFiles', () => {
     }
   });
 
-  it('tells the source which picture it holds, and settles for 60 days when unchanged', async () => {
+  it('tells the source which picture it holds, and settles for a year when unchanged', async () => {
     const files = instance();
     const first = await files.resolve('NVDA');
     expect(source).toHaveBeenLastCalledWith('NVDA', null);

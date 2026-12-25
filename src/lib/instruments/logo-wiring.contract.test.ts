@@ -68,11 +68,11 @@ describe('instrument logo wiring', () => {
     expect(client).toContain('result.companyName');
   });
 
-  it('warms search results after the response, never in front of it', () => {
+  it('spends no logo credits on search results nobody has opened', () => {
     const route = read('app/api/market/search/route.ts');
-    expect(route).toContain('after(');
-    expect(route).toContain('ensureInstrumentLogos');
-    expect(route).toContain('SEARCH_LOGO_WARM_LIMIT');
+    expect(route).not.toContain('ensureInstrumentLogo');
+    expect(read('src/lib/instruments/search.ts'))
+      .toContain('isLogoFileUrl(persisted) ? servedLogoUrl(row.symbol, persisted) : persisted');
   });
 
   it('never times a logo out — a lazy or cached image is not a failure', () => {
