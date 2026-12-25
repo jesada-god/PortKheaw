@@ -46,6 +46,7 @@ import {
   formatMarketCapitalization,
   resolveAssetPresentationPolicy,
 } from '@/src/lib/stock-detail/profile-presentation';
+import { useLanguage } from '@/src/i18n/LanguageProvider';
 import type { CompanyProfileLanguage } from '@/src/lib/stock-detail/profile-presentation';
 import { formatMarketDataAsOf } from '@/src/lib/presentation/datetime';
 import { resolveCompanyIdentity } from '@/src/lib/stock-detail/identity';
@@ -294,10 +295,10 @@ export function StockDetailClient({
       ?? 0;
     return seconds > 0 ? Date.parse(evaluatedAt) + seconds * 1_000 : 0;
   });
-  // Thai is the reader's language for the card's own wording. The DESCRIPTION
+  // The card's own wording follows the language the reader chose. The DESCRIPTION
   // still falls back to English when there is no Thai version of it, which the
   // card resolves separately.
-  const [profileLanguage, setProfileLanguage] = useState<CompanyProfileLanguage>('th');
+  const [profileLanguage, setProfileLanguage] = useState<CompanyProfileLanguage>(useLanguage());
   const presentation = resolveAssetPresentationPolicy(instrumentAssetType);
   const tabs = tabsFor(presentation);
   const [lastKnownExtended, setLastKnownExtended] = useState<{

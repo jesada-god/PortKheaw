@@ -7,6 +7,8 @@ import { NavigationRuntime } from '@/src/components/layout/NavigationRuntime';
 import MainLayout from '@/src/components/layout/MainLayout';
 import { StockBubblesRuntime } from '@/src/components/stock-bubbles/StockBubblesRuntime';
 import { Toaster } from '@/src/components/ui/Toast';
+import { LanguageProvider } from '@/src/i18n/LanguageProvider';
+import { resolveRequestLanguage } from '@/src/i18n/server';
 import { appConfig } from '@/src/config/app';
 import { ThemeProvider } from '@/src/themes/ThemeProvider';
 import { themeBootstrap } from '@/src/themes/bootstrap';
@@ -144,13 +146,20 @@ export default async function RootLayout({children}: {children: React.ReactNode}
    * being able to flash one the reader is not entitled to.
    */
   const premiumThemesAllowed = hasCapability(entitlement.effectiveAccessTier, 'theme.premium');
+  /*
+   * The markup is Thai in both languages, so `lang` is too until the runtime has
+   * put English on the page and says so itself. `data-language` only holds the
+   * first paint back for that moment (see globals.css).
+   */
+  const { language, remembered } = await resolveRequestLanguage(entitlement.authenticated);
   return (
     <html lang="th" data-theme="portkheaw" suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: themeBootstrap(premiumThemesAllowed) }} />
       </head>
-      <body className={`${plexSansThai.variable} bg-[var(--bg)] text-[var(--text)] antialiased selection:bg-[var(--accent-soft)]`}>
+      <body className={`${plexSansThai.variable} bg-[var(--bg)] text-[var(--text)] antialiased selection:bg-[var(--accent-soft)]`} data-language={language}>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: ZOD_JITLESS_BOOTSTRAP }} />
+        <LanguageProvider language={language} remembered={remembered}>
         <ThemeProvider premiumThemesAllowed={premiumThemesAllowed}>
           <EntitlementProvider
             tier={entitlement.effectiveAccessTier}
@@ -171,6 +180,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
             <Toaster />
           </EntitlementProvider>
         </ThemeProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

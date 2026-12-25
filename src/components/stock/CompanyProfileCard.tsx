@@ -1,5 +1,6 @@
 'use client';
 
+import { useLanguage } from '@/src/i18n/LanguageProvider';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
 import type {
@@ -140,7 +141,7 @@ export function CompanyProfileCard({
   // Thai is the reader's language. It used to default to English whenever there
   // was no description, which put the whole card into English over a fact about
   // one paragraph.
-  const [localLanguage, setLocalLanguage] = useState<CompanyProfileLanguage>('th');
+  const [localLanguage, setLocalLanguage] = useState<CompanyProfileLanguage>(useLanguage());
   const language = controlledLanguage ?? localLanguage;
   const setLanguage = onLanguageChange ?? setLocalLanguage;
   const [attempt, setAttempt] = useState(0);
