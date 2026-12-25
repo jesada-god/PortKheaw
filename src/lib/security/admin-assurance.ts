@@ -57,6 +57,11 @@ export interface AssuranceState extends AssuranceInput {
    * action (step-up). Always false when `satisfied` is false.
    */
   fresh?: boolean;
+  /**
+   * True when the console locked only because of age, in a session that did
+   * present a factor recently enough for the device PIN to reopen it.
+   */
+  pinEligible?: boolean;
 }
 
 /**
@@ -71,6 +76,19 @@ export interface AssuranceState extends AssuranceInput {
  */
 export const ADMIN_FACTOR_MAX_AGE_SECONDS = 12 * 60 * 60;
 export const ADMIN_STEP_UP_MAX_AGE_SECONDS = 30 * 60;
+
+/** How long after the factor the device PIN may keep reopening the console. */
+export const ADMIN_PIN_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
+
+/** The session a token belongs to. Same trust rule as the readers below. */
+export function sessionIdFromToken(accessToken: string | null | undefined): string | null {
+  try {
+    const payload = JSON.parse(base64UrlDecode((accessToken ?? '').split('.')[1])) as { session_id?: unknown };
+    return typeof payload.session_id === 'string' && payload.session_id ? payload.session_id : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * When the second factor was last presented in this session, from the
@@ -102,17 +120,26 @@ export function factorPresentedAtFromToken(accessToken: string | null | undefine
  * Apply the age rules to a decided state. A factor whose time cannot be read
  * is treated as not fresh, and — for the console cap — as still valid, so a
  * token shape change can never lock every operator out.
+ *
+ * A PIN unlock (`admin-pin.ts`) reopens a console that is past the cap for one
+ * more cap's length. It never makes the factor fresh, so step-up still needs it.
  */
 export function applyFactorAge(
   state: AssuranceState,
   presentedAtSeconds: number | null,
   nowSeconds: number = Math.floor(Date.now() / 1000),
+  pinUnlockedAtSeconds: number | null = null,
 ): AssuranceState {
   if (!state.satisfied) return { ...state, fresh: false };
   if (presentedAtSeconds === null) return { ...state, fresh: false };
   const age = nowSeconds - presentedAtSeconds;
   if (age > ADMIN_FACTOR_MAX_AGE_SECONDS) {
-    return { ...state, satisfied: false, requirement: 'verify', fresh: false };
+    const pinEligible = age <= ADMIN_PIN_MAX_AGE_SECONDS;
+    const unlockAge = pinUnlockedAtSeconds === null ? null : nowSeconds - pinUnlockedAtSeconds;
+    if (pinEligible && unlockAge !== null && unlockAge >= 0 && unlockAge <= ADMIN_FACTOR_MAX_AGE_SECONDS) {
+      return { ...state, fresh: false };
+    }
+    return { ...state, satisfied: false, requirement: 'verify', fresh: false, pinEligible };
   }
   return { ...state, fresh: age <= ADMIN_STEP_UP_MAX_AGE_SECONDS };
 }

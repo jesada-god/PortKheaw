@@ -27,8 +27,9 @@
  *
  *   `admin.access.granted`          `admin-guard.ts`, on every console render.
  *   `admin.authorization.denied`    middleware and `admin-guard.ts`.
- *   `admin.assurance.denied`        middleware, on a missing second factor.
- *   `admin.destructive.performed`   the lockdown toggle.
+ *   `admin.assurance.denied`        middleware, on a missing second factor, and a
+ *                                   wrong quick-unlock PIN.
+ *   `admin.destructive.performed`   the lockdown toggle, and setting the PIN.
  *   `security.subscription.override` the access-preview action.
  *   `security.rate_limit.repeated`  `request-guard.ts`, on either layer refusing.
  *

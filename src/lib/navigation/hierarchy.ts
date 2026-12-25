@@ -1,5 +1,5 @@
 import { primaryNavItems } from '@/src/config/navigation';
-import { isAuthShellPath } from '@/src/lib/auth/paths';
+import { isAuthShellPath, withoutConsoleCode } from '@/src/lib/auth/paths';
 
 /**
  * Where every page sits, and which page is one level above it.
@@ -39,7 +39,8 @@ export function isAuthPath(pathname: string): boolean {
   return isAuthShellPath(pathname);
 }
 
-export function parentPath(pathname: string): string {
+export function parentPath(address: string): string {
+  const pathname = withoutConsoleCode(address);
   const match = PARENTS.find(([prefix]) => (
     prefix.endsWith('/') ? pathname.startsWith(prefix) && pathname.length > prefix.length : pathname === prefix
   ));

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { KeyRound, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
+import { AdminPinUnlock } from './AdminPinControl';
 import { createClient } from '@/src/lib/supabase/client';
 
 /**
@@ -45,6 +46,10 @@ export interface AdminSecurityControlProps {
   requirement: 'enroll' | 'verify' | 'satisfied';
   /** Where to send the operator once the requirement is met. */
   returnTo: string;
+  /** Offer this device's PIN before the app. The action decides whether it counts. */
+  pinUnlock?: boolean;
+  /** Go straight back once the app is verified, when there is nothing left to set up. */
+  returnAfterVerify?: boolean;
 }
 
 type Enrollment = { factorId: string; qr: string; secret: string };
@@ -90,7 +95,9 @@ function toFactors(rows: ReadonlyArray<{
   }));
 }
 
-export function AdminSecurityControl({ requirement, returnTo }: AdminSecurityControlProps) {
+export function AdminSecurityControl({
+  requirement, returnTo, pinUnlock = false, returnAfterVerify = false,
+}: AdminSecurityControlProps) {
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const [, startTransition] = useTransition();
@@ -102,6 +109,7 @@ export function AdminSecurityControl({ requirement, returnTo }: AdminSecurityCon
   const [problem, setProblem] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<string | null>(null);
   const [satisfied, setSatisfied] = useState(requirement === 'satisfied');
+  const [useApp, setUseApp] = useState(!pinUnlock);
 
   /** Read the account's factors from Supabase. Used by the handlers below. */
   const refreshFactors = useCallback(async () => {
@@ -190,6 +198,10 @@ export function AdminSecurityControl({ requirement, returnTo }: AdminSecurityCon
     setCode('');
     setEnrollment(null);
     setSatisfied(true);
+    if (returnAfterVerify && !enrollment) {
+      router.replace(returnTo);
+      return;
+    }
     setOutcome(enrollment ? 'เปิดใช้ยืนยันตัวตนสองชั้นเรียบร้อยแล้ว' : 'ยืนยันตัวตนเรียบร้อยแล้ว');
     await refreshFactors();
     // The cookie now carries an `aal2` session. `refresh()` is what makes the
@@ -222,6 +234,15 @@ export function AdminSecurityControl({ requirement, returnTo }: AdminSecurityCon
     return <Notice tone="warn">ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน</Notice>;
   }
 
+  if (!useApp && !satisfied) {
+    return (
+      <AdminPinUnlock
+        returnTo={returnTo}
+        onUseApp={(message) => { setUseApp(true); setProblem(message ?? null); }}
+      />
+    );
+  }
+
   const stepUpFactor = !enrollment && !satisfied && verified.length > 0 ? verified[0].id : null;
 
   return (
@@ -234,7 +255,7 @@ export function AdminSecurityControl({ requirement, returnTo }: AdminSecurityCon
           <h1 className="text-lg font-semibold text-[var(--text)]">ความปลอดภัยบัญชีผู้ดูแลระบบ</h1>
         </div>
         <p className="text-sm text-[var(--text-muted)]">
-          บัญชีผู้ดูแลระบบต้องยืนยันตัวตนสองชั้นทุกครั้งที่เข้าใช้งานคอนโซล
+          บัญชีผู้ดูแลระบบต้องยืนยันตัวตนสองชั้นก่อนเข้าใช้งานคอนโซล
           เพื่อไม่ให้ผู้ที่ได้เซสชันไปสามารถใช้สิทธิ์ผู้ดูแลได้
         </p>
       </header>

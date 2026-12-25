@@ -97,6 +97,15 @@ export function isAdminConsolePath(pathname: string): boolean {
 }
 
 /**
+ * The console route behind the address in the browser, which carries a code (see
+ * `console-address.ts`). For client code that asks which page the reader is on:
+ * it matches the shape only, so the code itself never has to be in the bundle.
+ */
+export function withoutConsoleCode(pathname: string): string {
+  return pathname.replace(/^\/admin-[0-9a-f]{24}(?=\/|$)/, ADMIN_CONSOLE_PATH);
+}
+
+/**
  * Everything under `/auth` renders on the standalone PortKheaw auth shell —
  * no sidebar, no bottom navigation — so the welcome/sign-in artwork owns the
  * whole viewport instead of sharing it with app chrome the visitor cannot use.
