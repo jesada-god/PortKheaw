@@ -173,12 +173,12 @@ authoritative for that instance. They are in
 |---|---|
 | Origin allowlist | `NEXORA_ALLOWED_ORIGINS`; missing `Origin` refused in production |
 | Connection rate | 30 per address / 60s → `429` |
-| Concurrent per address | 12 → `429` |
+| Concurrent per address | 24 → `429`; on Railway the address is `X-Real-IP` |
 | Concurrent per account | 8 → close `4400` |
 | Concurrent total | 2000 → `503` (backpressure, not capacity) |
 | Subscribe frames | 60 per client / 60s |
 | Subscriptions per client | 60 `(symbol, channel)` pairs |
-| Instance symbol set | 30 — this is the provider quota protection |
+| Instance symbol set | 30 — this is the provider quota protection; 10 are kept for stock pages |
 | Inbound frame size | 16 KiB → close `1009` |
 | Malformed frames | 10 → close `4400` |
 | Probe after silence | 30s (transport ping) |

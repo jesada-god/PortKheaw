@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { UpstreamState } from './upstream';
 
 /**
@@ -60,9 +61,10 @@ export const SUBSCRIBE_RATE_WINDOW_MS = 60_000;
  *
  * A NAT puts many readers behind one address, so this is set well above one
  * household. The global cap below is what protects the process from the case
- * this one cannot see.
+ * this one cannot see. A stock page holds two: its own, and the one the bubbles
+ * and the watchlist share.
  */
-export const MAX_CONNECTIONS_PER_IP = 12;
+export const MAX_CONNECTIONS_PER_IP = 24;
 
 /**
  * Total concurrent connections this instance will hold.
@@ -84,6 +86,12 @@ export const MAX_TOTAL_CONNECTIONS = 2_000;
  * watches one symbol on three channels; a watchlist page a few dozen.
  */
 export const MAX_SUBSCRIPTIONS_PER_CLIENT = 60;
+
+/** Places in the instance's symbol set a watchlist or the bubbles may not open. */
+export const SYMBOLS_RESERVED_FOR_STOCK_PAGES = 10;
+
+/** How often a list of stocks gets its latest prices. */
+export const LIST_PRICE_INTERVAL_MS = 1_000;
 
 /**
  * Unparseable frames a client may send before it is disconnected.
@@ -119,6 +127,24 @@ export const WATCHDOG_INTERVAL_MS = 15_000;
  */
 export const CLOSE_IDLE = 4408;
 export const CLOSE_MALFORMED = 4400;
+
+/**
+ * The address the per-address limits count.
+ *
+ * Behind Railway's edge every socket comes from the edge itself, so readers who
+ * never met would share one allowance. Railway sets `X-Real-IP` to the reader's
+ * address; anywhere else the header is the caller's own claim and is ignored.
+ */
+export function resolveClientAddress(
+  realIp: string | string[] | undefined,
+  socketAddress: string | undefined,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  if (env.RAILWAY_ENVIRONMENT_NAME || env.RAILWAY_PROJECT_ID) {
+    if (typeof realIp === 'string' && isIP(realIp.trim())) return realIp.trim();
+  }
+  return socketAddress ?? 'unknown';
+}
 
 /** True only for a genuine local development process (never in production). */
 export function isDevelopment(env: Record<string, string | undefined> = process.env): boolean {

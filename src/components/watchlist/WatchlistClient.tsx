@@ -10,6 +10,7 @@ import { EmptyState } from '@/src/components/ui/EmptyState';
 import { useToast } from '@/src/components/ui/Toast';
 import type { MarketDataEnvelope, SymbolSearchResult } from '@/src/lib/market-data/types';
 import type { WatchlistItemRecord, WatchlistQuote, WatchlistRecord } from '@/src/lib/watchlist/types';
+import { useLivePrices, type LivePrice } from '@/src/hooks/useLivePrices';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import {
   formatBangkokDateTime,
@@ -35,7 +36,9 @@ function displayTime(value: string | null) {
   return formatBangkokDateTime(value);
 }
 
-function freshnessLabel(quote: WatchlistQuote | undefined, referenceTime: string) {
+function freshnessLabel(quote: WatchlistQuote | undefined, referenceTime: string, live?: LivePrice) {
+  // The rendered time belongs to the rendered price, not to one that moved since.
+  if (live) return live.live ? 'เรียลไทม์' : live.trading ? 'อัปเดตเมื่อสักครู่' : 'ราคาล่าสุดที่มี';
   if (!quote || quote.freshness.status === 'unavailable') return 'ข้อมูลยังไม่พร้อม';
   const labels: Record<string, string> = {
     realtime: 'เรียลไทม์',
@@ -93,7 +96,12 @@ export function WatchlistClient({
   const isOnline = useOnlineStatus();
 
   const existingSymbols = useMemo(() => new Set(items.map((item) => item.symbol)), [items]);
+  const symbols = useMemo(() => items.map((item) => item.symbol), [items]);
+  const livePrices = useLivePrices(symbols);
   /*
+   * Sorted by the rendered prices, not the live ones, so rows never trade places
+   * under the reader's thumb.
+   *
    * Sorting lives in the watchlist library, not in this component: the same
    * comparator is what the tests assert, and a row with no accepted quote sorts
    * last on every price-driven order rather than being read as zero.
@@ -298,7 +306,10 @@ export function WatchlistClient({
             be read as a column.
           */
           <ul className="divide-y divide-[var(--hairline)]">{sortedItems.map((item) => {
-            const data = quotes[item.symbol]; const quote = data?.quote; const change = quote?.changePercent;
+            const data = quotes[item.symbol]; const quote = data?.quote;
+            const live = livePrices.get(item.symbol);
+            const price = live?.price ?? quote?.price ?? null;
+            const change = live?.changePercent ?? quote?.changePercent;
             const instrument = instruments[item.symbol];
             const context = watchlistContextLine({
               changePercent: change ?? null,
@@ -321,10 +332,10 @@ export function WatchlistClient({
                   three has real data behind it.
                 */}
                 {context && <span className="block truncate text-xs text-[var(--text-secondary)]" data-testid={`watchlist-context-${item.symbol}`}>{context}</span>}
-                <span className={`block truncate text-[11px] ${quote ? 'text-[var(--text-muted)]' : 'text-[var(--warning)]'}`}>{freshnessLabel(data, renderedAt)}</span>
+                <span className={`block truncate text-[11px] ${price !== null ? 'text-[var(--text-muted)]' : 'text-[var(--warning)]'}`}>{freshnessLabel(data, renderedAt, live)}</span>
               </button>
               <button onClick={() => router.push(`/stock/${encodeURIComponent(item.symbol)}`)} className="shrink-0 text-right">
-                <span className="figure-data block text-[var(--text)]">{quote ? `${quote.price.toLocaleString('th-TH', { maximumFractionDigits: 4 })}` : '—'}</span>
+                <span className="figure-data block text-[var(--text)]">{price !== null ? price.toLocaleString('th-TH', { maximumFractionDigits: 4 }) : '—'}</span>
                 <span className={`figure flex items-center justify-end text-xs font-bold ${change == null ? 'text-[var(--text-muted)]' : change >= 0 ? 'text-[var(--positive)]' : 'text-[var(--negative)]'}`}>
                   {change != null && (change >= 0 ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />)}{change == null ? 'ไม่มี quote' : `${Math.abs(change).toFixed(2)}%`}
                 </span>
