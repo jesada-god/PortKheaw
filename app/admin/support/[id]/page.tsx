@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { OpsPage, OpsUnread } from '@/src/components/admin/ops/OpsPage';
 import { TicketStatusControl } from '@/src/components/admin/TicketStatusControl';
 import { ReplyForm } from '@/src/components/support/ReplyForm';
 import { StatusChip } from '@/src/components/support/StatusChip';
@@ -50,13 +50,13 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
   if (!ticket) notFound();
   const [audit, queue] = await Promise.all([
     readTicketAudit(supabase, id),
-    listTicketsForAdminPage(supabase, {}).then((page) => page.items, () => []),
+    listTicketsForAdminPage(supabase, {}).then((page) => page.items, () => null),
   ]);
 
   return (
     <OpsPage title={ticket.subject} subtitle={`${ticket.reference} · ${SUPPORT_CATEGORY_LABEL[ticket.category]}`} back={{ href: '/admin/support', label: 'เรื่องทั้งหมด' }}>
       <div className="ops-split" data-detail>
-        <TicketList tickets={queue} hrefBase="/admin/support" emptyMessage="ไม่มีเรื่อง" />
+        {queue ? <TicketList tickets={queue} hrefBase="/admin/support" emptyMessage="ไม่มีเรื่อง" /> : <OpsUnread what="รายการทั้งหมด" />}
         <div className="ops-stack">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -94,8 +94,10 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
 
         <section className="min-w-0 space-y-3">
           <h2 className="text-sm font-semibold text-[var(--text)]">บันทึกการตรวจสอบ</h2>
-          <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-            {audit.map((entry) => (
+          {!audit && <OpsUnread what="บันทึกการตรวจสอบ" />}
+          {audit?.length === 0 && <p className="ops-dim">ยังไม่มีการกระทำที่บันทึกไว้</p>}
+          <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] empty:hidden">
+            {audit?.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 truncate text-[var(--text)]">{actionText(entry.action)}</span>
                 <span className="shrink-0 text-xs text-[var(--text-muted)]">

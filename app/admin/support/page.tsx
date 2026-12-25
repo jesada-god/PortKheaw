@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { OpsPage, OpsUnread } from '@/src/components/admin/ops/OpsPage';
 import { TicketList } from '@/src/components/support/TicketList';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
@@ -40,7 +40,8 @@ export default async function AdminSupportPage({
   const before = typeof params.before === 'string' ? params.before : null;
 
   const supabase = await createClient();
-  let tickets: Awaited<ReturnType<typeof listTicketsForAdminPage>>['items'] = [];
+  // `null` is "could not be read", which must never be drawn as "nothing here".
+  let tickets: Awaited<ReturnType<typeof listTicketsForAdminPage>>['items'] | null = null;
   let nextCursor: string | null = null;
   if (supabase) {
     try {
@@ -48,7 +49,7 @@ export default async function AdminSupportPage({
       tickets = page.items;
       nextCursor = page.nextCursor;
     } catch {
-      tickets = [];
+      tickets = null;
     }
   }
 
@@ -77,11 +78,13 @@ export default async function AdminSupportPage({
           </Button>
         </form>
 
-        <TicketList
-          tickets={tickets}
-          hrefBase="/admin/support"
-          emptyMessage="ไม่มีเรื่องที่ตรงกับเงื่อนไขนี้"
-        />
+        {tickets ? (
+          <TicketList
+            tickets={tickets}
+            hrefBase="/admin/support"
+            emptyMessage="ไม่มีเรื่องที่ตรงกับเงื่อนไขนี้"
+          />
+        ) : <OpsUnread what="เรื่องที่ผู้ใช้แจ้ง" />}
         <OlderPageLink
           basePath="/admin/support"
           nextCursor={nextCursor}

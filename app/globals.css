@@ -1172,3 +1172,12 @@ html[data-nav-back]::view-transition-new(root) { mix-blend-mode: normal; animati
 html[data-nav-back] .dock { view-transition-name: dock; }
 html[data-nav-back]::view-transition-old(dock) { display: none; }
 html[data-nav-back]::view-transition-new(dock) { animation: none; }
+
+/*
+ * English only: the page arrives in Thai and is translated as soon as the
+ * dictionary is in, so the first paint waits for it. The animation is the way
+ * out: if nothing ever reports ready, the page shows itself.
+ */
+@keyframes i18n-reveal { from { visibility: hidden; } to { visibility: visible; } }
+body[data-language='en'] { animation: i18n-reveal 1ms linear 2.5s both; }
+html[data-i18n='ready'] body { animation: none; }

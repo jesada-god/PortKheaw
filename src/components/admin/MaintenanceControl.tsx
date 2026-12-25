@@ -29,7 +29,8 @@ import { setMaintenanceAction } from '@/app/admin/system/actions';
  */
 
 export interface MaintenanceControlProps {
-  enabled: boolean;
+  /** `null` when the switch could not be read. */
+  enabled: boolean | null;
   message: string | null;
   expectedResumeAt: string | null;
   startedAt: string | null;
@@ -135,8 +136,8 @@ export function MaintenanceControl({
           className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1 text-sm font-medium text-[var(--text)]"
           data-testid="maintenance-status"
         >
-          <span aria-hidden="true">{shownEnabled ? '🟠' : '🟢'}</span>
-          {shownEnabled ? 'กำลังปรับปรุงระบบ' : 'เปิดใช้งาน'}
+          <span aria-hidden="true">{shownEnabled === null ? '⚪' : shownEnabled ? '🟠' : '🟢'}</span>
+          {shownEnabled === null ? 'อ่านสถานะไม่ได้' : shownEnabled ? 'กำลังปรับปรุงระบบ' : 'เปิดใช้งาน'}
         </p>
       </div>
 
@@ -188,7 +189,8 @@ export function MaintenanceControl({
 
       {!confirming && (
         <div className="flex min-w-0 flex-wrap gap-2">
-          {shownEnabled ? (
+          {/* Not known: both ways stay open, so an unreadable switch can still be thrown. */}
+          {shownEnabled !== false && (
             <Button
               type="button"
               disabled={pending}
@@ -197,7 +199,8 @@ export function MaintenanceControl({
             >
               เปิดใช้งานแอป
             </Button>
-          ) : (
+          )}
+          {!shownEnabled && (
             <Button
               type="button"
               variant="danger"
@@ -290,8 +293,8 @@ export function MaintenanceControl({
           <ul className="mt-2 min-w-0 space-y-1 text-xs text-[var(--text-muted)]">
             {audit.map((entry) => (
               <li key={entry.id} className="flex min-w-0 flex-wrap gap-x-2">
-                <span className={entry.enabled ? 'text-[var(--negative)]' : 'text-[var(--positive)]'}>
-                  {entry.enabled ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
+                <span className={entry.enabled === null ? undefined : entry.enabled ? 'text-[var(--negative)]' : 'text-[var(--positive)]'}>
+                  {entry.enabled === null ? 'แก้ไข (ไม่ได้บันทึกสถานะ)' : entry.enabled ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
                 </span>
                 <span className="min-w-0 break-words">{when(entry.at)}</span>
               </li>

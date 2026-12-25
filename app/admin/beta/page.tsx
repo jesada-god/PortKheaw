@@ -86,13 +86,14 @@ export default async function AdminBetaPage({
   ]);
 
   const program = state.data;
-  const stage = normalizeBetaStage(program?.stage);
+  // No row is "not set up" and a failed read is "not known"; neither is "closed".
+  const stage = program ? normalizeBetaStage(program.stage) : null;
   const inviteTotal = totalFrom(invites.data);
   const pages = totalPages(inviteTotal, PAGE_SIZE);
   const running = report.data.find((row) => row.stage === stage);
-  const cap = program?.effective_cap ?? 0;
-  const capLabel = cap < 0 ? 'ไม่จำกัด' : formatCount(cap);
-  const overCap = cap >= 0 && (program?.active_invites ?? 0) > cap;
+  const cap = program?.effective_cap ?? null;
+  const capLabel = cap === null ? '—' : cap < 0 ? 'ไม่จำกัด' : formatCount(cap);
+  const overCap = program !== null && cap !== null && cap >= 0 && program.active_invites > cap;
 
   const link = (next: Record<string, string | undefined>): string => {
     const search = new URLSearchParams();
@@ -113,15 +114,15 @@ export default async function AdminBetaPage({
       <section className="min-w-0 space-y-3">
         <h2 className="ops-h2">สถานะปัจจุบัน</h2>
         <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
-          <StatCard label="สถานะ" value={BETA_STAGE_LABEL[stage]} />
+          <StatCard label="สถานะ" value={stage ? BETA_STAGE_LABEL[stage] : state.unavailable ? '—' : 'ยังไม่ได้ตั้งค่า'} />
           <StatCard label="โควตา" value={capLabel} />
           <StatCard
             label="คำเชิญที่ใช้งานอยู่"
-            value={formatCount(program?.active_invites ?? 0)}
+            value={program ? formatCount(program.active_invites) : '—'}
             tone={overCap ? 'attention' : 'neutral'}
             hint={overCap ? 'มากกว่าโควตาของสถานะนี้' : undefined}
           />
-          <StatCard label="สมัครแล้วและชำระเงิน" value={formatCount(running?.paid ?? 0)} />
+          <StatCard label="สมัครแล้วและชำระเงิน" value={running ? formatCount(running.paid) : '—'} />
         </div>
         <p className="text-xs text-[var(--text-muted)]">
           สถานะนี้ควบคุมเฉพาะ “การสมัครแพ็กเกจใหม่” เท่านั้น
@@ -130,7 +131,7 @@ export default async function AdminBetaPage({
           {program?.enforced_from ? ` เริ่มบังคับใช้ ${when(program.enforced_from)}` : ''}
         </p>
 
-        <BetaStageControl currentStage={stage} currentCap={program?.participant_cap ?? null} />
+        {!state.unavailable && <BetaStageControl currentStage={stage} currentCap={program?.participant_cap ?? null} />}
       </section>
 
       <section className="min-w-0 space-y-3">
@@ -138,7 +139,7 @@ export default async function AdminBetaPage({
           รายชื่อผู้ได้รับเชิญ{inviteTotal > 0 ? ` (${formatCount(inviteTotal)})` : ''}
         </h2>
 
-        <AddBetaInvite disabled={!stageAcceptsCap(stage)} />
+        {!state.unavailable && <AddBetaInvite disabled={!stage || !stageAcceptsCap(stage)} />}
 
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">
           <Input
@@ -207,6 +208,7 @@ export default async function AdminBetaPage({
       <section className="min-w-0 space-y-3">
         <h2 className="ops-h2">Funnel ของรอบที่กำลังใช้งาน</h2>
         {report.unavailable && <ReadFailed what="รายงาน Funnel" />}
+        {!report.unavailable && !running && <p className="ops-dim">ยังไม่มีข้อมูลของรอบนี้</p>}
         {running && (
           <>
             <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
@@ -314,7 +316,8 @@ export default async function AdminBetaPage({
 
       <section className="min-w-0 space-y-3">
         <h2 className="ops-h2">เปรียบเทียบระหว่างรอบ</h2>
-        <div className="ops-card">
+        {report.data.length === 0 && (report.unavailable ? <ReadFailed what="รายงานเปรียบเทียบ" /> : <p className="ops-dim">ยังไม่มีข้อมูล</p>)}
+        <div className="ops-card" hidden={report.data.length === 0}>
           <table className="ops-table">
             <thead>
               <tr className="border-b border-[var(--border)] text-left text-[var(--text)]">
@@ -362,7 +365,7 @@ function ReadFailed({ what }: { what: string }) {
   return (
     <p className="flex items-start gap-2 rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--negative)]">
       <AlertTriangle aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-      <span className="min-w-0">อ่าน{what}ไม่สำเร็จ ส่วนอื่นของหน้านี้ยังใช้งานได้ตามปกติ</span>
+      <span className="min-w-0">อ่าน{what}ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่</span>
     </p>
   );
 }

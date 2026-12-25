@@ -1,6 +1,18 @@
 /** Error codes in words. Names no supplier: this file reaches the browser. */
 export const FAILURE_TEXT: Readonly<Record<string, string>> = {
   timeout: 'รอคำตอบนานเกินไป',
+  request_failed: 'ติดต่อผู้ให้บริการไม่ได้',
+  'internal-error': 'โปรแกรมทำงานผิดพลาด',
+  job_threw: 'โปรแกรมหยุดกลางคัน',
+  step_failed: 'บางขั้นทำไม่สำเร็จ',
+  news_unreadable: 'อ่านข่าวจากฐานข้อมูลไม่ได้',
+  figures_unavailable: 'ดึงตัวเลขเศรษฐกิจไม่ได้',
+  http_500: 'เซิร์ฟเวอร์ตอบว่าผิดพลาด',
+  http_502: 'ปลายทางไม่ตอบ',
+  http_503: 'บริการไม่พร้อมชั่วคราว',
+  http_504: 'ปลายทางตอบช้าเกินไป',
+  NEWS_PROVIDER_NOT_CONFIGURED: 'ยังไม่ได้ตั้งค่ากุญแจแหล่งข่าว',
+  NEWS_PROVIDER_BAD_REQUEST: 'แหล่งข่าวไม่รับคำขอของเรา',
   'rate-limited': 'ถูกจำกัดจำนวนครั้งที่เรียก',
   'provider-unauthorized': 'กุญแจใช้ไม่ได้',
   forbidden: 'บัญชีไม่มีสิทธิ์ใช้ข้อมูลนี้',
@@ -18,6 +30,10 @@ export const FAILURE_TEXT: Readonly<Record<string, string>> = {
   http_401: 'กุญแจใช้ไม่ได้',
   http_403: 'กุญแจไม่มีสิทธิ์',
   store_timeout: 'ฐานข้อมูลตอบช้าเกินไป',
+  prices_missing: 'บางตัวไม่มีราคา',
+  alerts_waiting: 'มีรายการเกินที่ตรวจได้ใน 1 รอบ ที่เหลือรอรอบหน้า',
+  push_failed: 'ส่งเข้าเครื่องไม่ได้',
+  push_refused: 'เครื่องปลายทางไม่รับ',
   store_error: 'เขียนฐานข้อมูลไม่ได้',
 };
 export const failureText = (code: string | null | undefined) =>

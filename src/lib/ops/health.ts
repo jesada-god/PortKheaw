@@ -1,7 +1,8 @@
 import { isTradingDate, marketSession } from '@/src/lib/market-data/market-session';
+import { colourOf, fixOf } from './colour';
 import { failureText } from './failure-text';
 import {
-  OPS_SERVICES,
+  BROWSER_STAGES, OPS_SERVICES,
   type OpsEvidence, type OpsEventRow, type OpsJobId, type OpsJobRow, type OpsLevel,
   type OpsNewsStep, type OpsReport, type OpsServiceId, type OpsServiceState, type OpsStoreData, type OpsTally,
 } from './types';
@@ -40,7 +41,8 @@ const UPSTREAM: Readonly<Record<OpsServiceId, readonly OpsServiceId[]>> = {
   web: ['db', 'price'],
 };
 
-type Draft = Omit<OpsServiceState, 'cause' | 'because'> & { own: boolean };
+/** `level` here is how bad it looks: `slow` for some of it, `down` for all of it. `colourOf` then picks the colour. */
+type Draft = Omit<OpsServiceState, 'cause' | 'because' | 'fix' | 'overdue'> & { own: boolean };
 
 const timeOf = (at: number) => new Intl.DateTimeFormat('th-TH', {
   timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit',
@@ -86,6 +88,10 @@ function recovering(rows: readonly OpsEventRow[]): boolean {
     && leading(rows.slice(passes), (row) => row.status === 'failed') >= RECOVERY_PASSES;
 }
 
+/** Why the latest call failed. "We stopped asking" is not why, so what led to it is preferred. */
+const failedCode = (rows: readonly OpsEventRow[]): string | null =>
+  (rows.find((row) => row.status === 'failed' && row.code !== 'circuit_open') ?? rows.find((row) => row.status === 'failed'))?.code ?? null;
+
 interface Sum { total: number; passed: number; failed: number; averageMs: number | null }
 function sum(rows: readonly OpsTally[]): Sum {
   let total = 0; let good = 0; let failed = 0; let msTotal = 0; let msCount = 0;
@@ -107,21 +113,21 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
   const minuteNow = Math.floor(now / MINUTE);
   const rowsOf = (service: OpsServiceId, stage?: string) => storeReady
     ? store.recent.filter((row) => row.service === service && attempted(row) && (!stage || row.stage === stage)) : [];
-  const windowOf = (service: OpsServiceId, minutes: number, skipStage?: string) => sum(
-    storeReady ? store.minutes.filter((row) => row.service === service && row.stage !== skipStage
+  const windowOf = (service: OpsServiceId, minutes: number, skip?: ReadonlySet<string>) => sum(
+    storeReady ? store.minutes.filter((row) => row.service === service && !skip?.has(row.stage)
       && row.minute > minuteNow - minutes && row.minute <= minuteNow) : [],
   );
   const draft = (
     id: OpsServiceId, level: OpsLevel, headline: string, detail: string,
-    extra: { code?: string | null; own?: boolean; lastAt?: number | null } = {},
+    extra: { code?: string | null; own?: boolean; lastAt?: number | null; backAt?: number | null } = {},
   ): Draft => ({
-    id, level, headline, detail, code: extra.code ?? null, own: extra.own ?? false,
+    id, level, headline, detail, code: extra.code ?? null, own: extra.own ?? false, backAt: extra.backAt ?? null,
     lastAt: extra.lastAt ?? rowsOf(id)[0]?.at ?? null,
   });
   const noData = (id: OpsServiceId, detail?: string) => draft(id, 'none', 'ยังไม่มีข้อมูล',
     detail ?? (storeReady ? 'ไม่มีการเรียกใน 60 นาทีที่ผ่านมา' : 'ยังไม่ได้เปิดที่เก็บเหตุการณ์'));
   const failing = (id: OpsServiceId, rows: readonly OpsEventRow[], detail: string) => {
-    const code = rows.find((row) => row.status === 'failed')?.code ?? null;
+    const code = failedCode(rows);
     return draft(id, 'down', failureText(code), detail, { code, own: true });
   };
 
@@ -151,7 +157,7 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
       return failing(id, rows, `ไม่ผ่านเลย ${near.failed} ครั้งใน 5 นาที`);
     }
     if (near.total && near.passed / near.total < target) {
-      const code = rows.find((row) => row.status === 'failed')?.code ?? null;
+      const code = failedCode(rows);
       return draft(id, 'slow', 'พังเป็นบางครั้ง', `ผ่าน ${near.passed} จาก ${near.total} ครั้ง · ${failureText(code)}`, { code, own: true });
     }
     if (near.averageMs !== null && near.averageMs > slowMs) {
@@ -218,28 +224,28 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
 
   function gemini(): Draft {
     if (store.aiPausedUntil && store.aiPausedUntil > now) {
-      return draft('gemini', 'none', 'แอดมินหยุดไว้', `เปิดเองเวลา ${timeOf(store.aiPausedUntil)} น.`, { code: 'paused' });
+      return draft('gemini', 'none', 'แอดมินหยุดไว้', `เปิดเองเวลา ${timeOf(store.aiPausedUntil)} น.`, { code: 'paused', backAt: store.aiPausedUntil });
     }
     const quota = evidence.gemini;
     const waiting = evidence.news?.due ?? 0;
     const full = quota !== null && quota.limit > 0 && quota.usedToday >= quota.limit;
     if (full && waiting > 0) {
-      return draft('gemini', 'down', 'โควตาวันนี้เต็ม', `ใช้ ${quota.usedToday}/${quota.limit} · ข่าวรอสรุป ${waiting} · เริ่มใหม่ 07:00 น.`, { code: 'quota_full', own: true });
+      return draft('gemini', 'down', 'โควตาวันนี้เต็ม', `ใช้ ${quota.usedToday}/${quota.limit} · ข่าวรอสรุป ${waiting}`, { code: 'quota_full', own: true });
     }
     const rows = rowsOf('gemini').slice(0, 10);
-    const limited = rows.filter((row) => row.code === 'http_429').length;
+    const limited = rows.filter((row) => row.code === 'http_429' || row.code === 'rate-limited').length;
     if (leading(rows, (row) => row.status === 'failed') >= 3 || limited >= 2) return failing('gemini', rows, 'พังติดกันหลายครั้ง ข่าวจะค้างรอสรุป');
     if (recovering(rows)) return draft('gemini', 'slow', 'กำลังฟื้นตัว', 'ผ่านแล้วแต่ยังไม่ครบ 3 ครั้งติดกัน', { code: 'recovering', own: true });
     const good = rows.filter(passed);
     if (rows.length && good.length / rows.length < 0.9) {
-      const code = rows.find((row) => row.status === 'failed')?.code ?? null;
+      const code = failedCode(rows);
       return draft('gemini', 'slow', 'พังเป็นบางครั้ง', `ผ่าน ${good.length} จาก ${rows.length} ครั้ง · ${failureText(code)}`, { code, own: true });
     }
     const timed = good.filter((row) => row.ms !== null);
     const average = timed.reduce((total, row) => total + row.ms!, 0) / (timed.length || 1);
     if (average > 12_000) return draft('gemini', 'slow', 'ตอบช้า', `เฉลี่ย ${seconds(average)}`, { code: 'slow' });
     if (quota && quota.limit > 0 && quota.usedToday >= quota.limit * 0.8) {
-      return draft('gemini', 'slow', full ? 'โควตาวันนี้หมด' : 'โควตาใกล้เต็ม', `ใช้ ${quota.usedToday}/${quota.limit}`, { code: 'quota_near' });
+      return draft('gemini', 'slow', full ? 'โควตาวันนี้หมด' : 'โควตาใกล้เต็ม', `ใช้ ${quota.usedToday}/${quota.limit}`, { code: full ? 'quota_full' : 'quota_near' });
     }
     const lastAt = rows[0]?.at ?? evidence.news?.lastSummaryAt ?? null;
     if (lastAt === null || now - lastAt > 60 * MINUTE) {
@@ -290,7 +296,9 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
         problems.push({ level: 'slow', job: run.job, code: 'missed', text: `${rule.label}ขาดไป 1 รอบ` });
       } else if (rule.everyMinutes === null && run.startedAt < lastSnapshotDue(now) && now - lastSnapshotDue(now) > 20 * MINUTE) {
         problems.push({ level: 'slow', job: run.job, code: 'missed', text: `${rule.label}ขาดไป 1 รอบ` });
-      } else if (run.status === 'partial') problems.push({ level: 'slow', job: run.job, code: 'partial', text: `${rule.label}เสร็จบางส่วน` });
+      } else if (run.status === 'partial') problems.push({
+        level: 'slow', job: run.job, code: 'partial', text: `${rule.label}เสร็จบางส่วน${run.code ? ` (${failureText(run.code)})` : ''}`,
+      });
     }
     if (!seen.length) return noData('cron', evidence.alertRuns ? 'ยังไม่เคยมีรอบงาน' : 'อ่านประวัติรอบงานไม่ได้');
     const lastAt = Math.max(...seen.map((run) => run.finishedAt));
@@ -305,13 +313,13 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
 
   function web(): Draft {
     // Browser crashes are counted apart: an extension can cause one.
-    const rows = rowsOf('web').filter((row) => row.stage !== 'browser');
-    const near = windowOf('web', 10, 'browser');
+    const rows = rowsOf('web').filter((row) => !BROWSER_STAGES.has(row.stage));
+    const near = windowOf('web', 10, BROWSER_STAGES);
     if (!rows.length && !near.total) return noData('web');
     const rate = near.total ? near.failed / near.total : 0;
     if (near.total >= 20 && rate > 0.05) return failing('web', rows, `พัง ${near.failed} จาก ${near.total} คำขอใน 10 นาที`);
     if (rate >= 0.01) {
-      const code = rows.find((row) => row.status === 'failed')?.code ?? null;
+      const code = failedCode(rows);
       return draft('web', 'slow', 'มีบางคำขอพัง', `พัง ${near.failed} จาก ${near.total} คำขอใน 10 นาที`, { code, own: true });
     }
     return general('web', rows, near, 0.99, 5_000);
@@ -321,13 +329,17 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
   const byId = new Map(drafts.map((entry) => [entry.id, entry]));
   const services = OPS_SERVICES.map((id): OpsServiceState => {
     const { own, ...state } = byId.get(id)!;
-    if (state.level === 'ok' || state.level === 'none') return { ...state, cause: null, because: null };
+    if (state.level === 'ok' || state.level === 'none') return { ...state, cause: null, because: null, fix: null, overdue: false };
     const upstream = UPSTREAM[id].map((source) => byId.get(source)!).find((source) => source.level === 'down'
       && (source.lastAt === null || state.lastAt === null || Math.abs(source.lastAt - state.lastAt) < RELATED_WITHIN_MS || !own));
     if (upstream && (!own || (state.code !== null && state.code === upstream.code))) {
-      return { ...state, level: 'slow', cause: 'follow', because: upstream.id };
+      return { ...state, level: 'slow', cause: 'follow', because: upstream.id, fix: null, overdue: false };
     }
-    return { ...state, cause: 'root', because: state.level === 'down' ? upstream?.id ?? null : null };
+    const colour = colourOf(state, {
+      rows: rowsOf(id).filter((row) => !BROWSER_STAGES.has(row.stage) && (id !== 'news' || row.stage === 'fetch')),
+      open: storeReady ? store.incidents.find((row) => row.service === id && row.closedAt === null) : undefined, now,
+    });
+    return { ...state, ...colour, cause: 'root', because: state.level === 'down' ? upstream?.id ?? null : null };
   });
 
   const measured = services.filter((state) => state.level !== 'none').length;
@@ -368,8 +380,11 @@ export function newsSteps(input: { evidence: OpsEvidence; store: OpsStoreData; r
   const last = (stage: string) => store.state === 'ready'
     ? store.recent.find((row) => row.service === 'news' && row.stage === stage) : undefined;
   const facts = evidence.news;
+  // Whether readers were given the list, which is the last step of all.
+  const shown = store.state === 'ready' ? store.recent.find((row) => row.service === 'web' && row.stage === 'news-read') : undefined;
   const fromRow = (row: OpsEventRow | undefined): OpsLevel => !row || row.status === 'skipped' ? 'none'
-    : row.status === 'failed' ? 'down' : row.status === 'ok' ? 'ok' : 'slow';
+    : row.status === 'failed' ? fixOf(row.service, row.code) && row.code !== 'check_failed' ? 'down' : 'slow'
+      : row.status === 'ok' ? 'ok' : 'slow';
   const fetchRow = last('fetch');
   const dedupe = last('dedupe');
   const save = last('save');
@@ -382,7 +397,7 @@ export function newsSteps(input: { evidence: OpsEvidence; store: OpsStoreData; r
       value: facts ? `ไม่ผ่าน ${facts.failed}` : 'ยังไม่มีข้อมูล',
     },
     {
-      id: 'show', label: 'แสดงในแอป', level: facts ? facts.doneToday > 0 ? 'ok' : 'none' : 'none',
+      id: 'show', label: 'แสดงในแอป', level: shown?.status === 'failed' ? fromRow(shown) : facts && facts.doneToday > 0 ? 'ok' : 'none',
       value: facts ? `24 ชม. ${facts.doneToday} ข่าว` : 'ยังไม่มีข้อมูล',
     },
   ];

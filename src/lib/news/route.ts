@@ -1,6 +1,7 @@
 import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import { symbolSchema } from '@/src/lib/market-data/validation';
 import { NEWS_MAX_COUNT, selectLatestNews } from './feed';
 import { MARKET_WIDE_NEWS_LIMIT } from './market-wide';
@@ -20,6 +21,11 @@ import type { NewsArticle, NewsOverview } from './types';
 
 const topicListSchema = z.string().max(4_000).transform((value) =>
   [...new Set(value.split(',').map((item) => item.trim()).filter(Boolean))].slice(0, 200));
+
+/** Whether readers were given the news, whatever happened behind it. */
+const recordRead = (startedAt: number, ok: boolean) => recordOpsEvent({
+  service: 'web', stage: 'news-read', status: ok ? 'ok' : 'failed', code: ok ? null : 'news_unreadable', ms: Date.now() - startedAt,
+});
 
 export interface NewsRouteDependencies {
   getStore: () => NewsStore | null;
@@ -81,6 +87,7 @@ export async function handleNewsRequest(
     }, { status: 400, headers });
   }
 
+  const startedAt = Date.now();
   try {
     const articles = await readNews<NewsArticle[]>(deps.getStore, [], (store) => {
       if (symbol) return latest(store.listBySymbols([canonicalNewsSymbol(symbol.data)], NEWS_MAX_COUNT * NEWS_READ_MARGIN), NEWS_MAX_COUNT);
@@ -92,8 +99,10 @@ export async function handleNewsRequest(
       return latest(loadMarketStories(store, MARKET_WIDE_NEWS_LIMIT), MARKET_WIDE_NEWS_LIMIT);
     });
     const overview = symbol ? null : await currentOverview(deps);
+    recordRead(startedAt, true);
     return NextResponse.json({ data: { articles, nextCursor: null, overview }, error: null, meta: { ...meta, status: 'live' } }, { headers });
   } catch (cause) {
+    recordRead(startedAt, false);
     console.error(JSON.stringify({ event: 'news_read_failed', route: '/api/news', detail: cause instanceof NewsStoreError ? cause.message : 'unknown error' }));
     return NextResponse.json({
       data: null,

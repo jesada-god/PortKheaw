@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { evaluateOps, newsSteps } from '@/src/lib/ops/health';
 import { emptyStore, eventRow, healthyEvidence, MIN, OPEN_AT } from '@/src/lib/ops/fixtures';
 import type { OpsLiveView } from '@/src/lib/ops/live';
-import { OPS_SERVICES, type OpsStoreData } from '@/src/lib/ops/types';
+import { OPS_SERVICES, type OpsEvidence, type OpsStoreData } from '@/src/lib/ops/types';
 
 const retry = vi.fn();
 const pause = vi.fn();
@@ -22,8 +22,8 @@ vi.mock('./OpsScene', async () => {
 const { OpsMonitor } = await import('./OpsMonitor');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function look(overrides: Partial<OpsStoreData> = {}, failed = 0): OpsLiveView {
-  const evidence = healthyEvidence(OPEN_AT);
+function look(overrides: Partial<OpsStoreData> = {}, failed = 0, facts: Partial<OpsEvidence> = {}): OpsLiveView {
+  const evidence = healthyEvidence(OPEN_AT, facts);
   evidence.news!.failed = failed;
   const store = emptyStore({ lastId: 7, ...overrides });
   const report = evaluateOps({ evidence, store, now: OPEN_AT });
@@ -117,6 +117,60 @@ describe('a store that is not there yet', () => {
   });
 });
 
+describe('the last seven days', () => {
+  const answer = (week: unknown) => fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(String(url).includes('view=week') ? week : look())));
+  it('is asked for only when its part is opened, and starts on the latest trouble', async () => {
+    const row = (slot: number, passed: number, failed: number) => ({ slot, service: 'price', passed, failed, empty: 0, msTotal: 400, msCount: 2 });
+    answer({ state: 'ready', week: { slot: 100, rows: [row(98, 7, 5), row(100, 30, 0)] } });
+    await show(look());
+    expect(fetchMock).not.toHaveBeenCalled();
+    await press('ความเร็วและข้อมูล');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/admin-0123456789abcdef01234567/live?view=week']);
+    expect(box.querySelectorAll('.ops-week-bars i')).toHaveLength(9 * 28);
+    expect($('ops-week-detail')?.textContent).toContain('พัง 5');
+    await press('ถัดไป');
+    expect($('ops-week-detail')?.textContent).toContain('ไม่มีการเรียก');
+    await press('ถัดไป');
+    expect($('ops-week-detail')?.textContent).toContain('ผ่าน 30');
+  });
+  it('says there is no data before its migration is run', async () => {
+    answer({ state: 'missing' });
+    await show(look());
+    await press('ความเร็วและข้อมูล');
+    expect($('ops-week')?.textContent).toContain('ยังไม่มีข้อมูล');
+  });
+});
+
+describe('yellow and red', () => {
+  const refused = [1, 2, 3].map((ago) => eventRow('options', 'failed', OPEN_AT - ago * MIN, { code: 'http_403' }));
+  const broken = look({ recent: refused, events: [...refused].reverse() }, 0, { gemini: { usedToday: 200, limit: 200, tokensIn: 0, tokensOut: 0 } });
+  it('lists only the red ones, says where to go, and copies what a fixer needs', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    await show(broken);
+    await press('ต้องแก้1');
+    expect([...$('ops-todo')!.querySelectorAll('[data-service]')].map((one) => one.getAttribute('data-service'))).toEqual(['options']);
+    expect($('ops-todo')?.textContent).toContain('กุญแจหรือสิทธิ์');
+    await press('คัดลอกให้ Claude');
+    expect(writeText.mock.calls[0]![0]).toContain('code=http_403');
+    expect($('ops-todo')?.textContent).toContain('คัดลอกแล้ว');
+    writeText.mockRejectedValue(new Error('denied'));
+    await press('คัดลอกให้ Claude');
+    expect($('ops-todo')?.textContent).toContain('คัดลอกอัตโนมัติไม่ได้');
+  });
+  it('gives the time a spent allowance comes back, in yellow', async () => {
+    await show(broken);
+    const model = $('ops-services')!.querySelector('[data-service=gemini]')!;
+    expect(model.getAttribute('data-level')).toBe('slow');
+    expect(model.textContent).toContain('กลับมา 07:00 น. · อีก 8 ชม.');
+  });
+  it('says so when there is nothing to fix', async () => {
+    await show(look());
+    await press('ต้องแก้');
+    expect($('ops-todo')?.textContent).toContain('ไม่มีอะไรต้องแก้');
+  });
+});
+
 describe('the two buttons', () => {
   it('asks first, and sends the same id when the first answer never came back', async () => {
     retry.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: true, message: 'ส่งแล้ว' });
@@ -157,7 +211,7 @@ describe('requests to outside services', () => {
     ] });
     expect($('ops-tight')?.textContent).toContain('AV 21/25');
     expect($('ops-tight')?.textContent).not.toContain('YH');
-    await press('ความเร็วและข้อมูล');
+    await press('โควตา');
     expect($('ops-usage')?.textContent).toContain('21 / 25');
     expect($('ops-usage')?.textContent).toContain('1,900');
   });
@@ -165,7 +219,7 @@ describe('requests to outside services', () => {
   it('says it has nothing yet instead of showing zero', async () => {
     await show(look());
     expect($('ops-tight')).toBeNull();
-    await press('ความเร็วและข้อมูล');
+    await press('โควตา');
     expect($('ops-usage')?.textContent).toContain('ยังไม่มีข้อมูล');
   });
 });

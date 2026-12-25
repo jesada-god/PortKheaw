@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { checkAnalyticsRateLimit } from '@/src/lib/analytics/rate-limit';
 import { tickerKey } from '@/src/lib/financials/service';
@@ -14,7 +15,7 @@ const failure = (code: string, message: string, status: number, headers = {}) =>
 const answer = (data: ValuationView) => NextResponse.json({ data: hideDataSources(data) }, { headers: HEADERS });
 
 /** Reads one stored row. A stock never valued is queued for the job; nothing is fetched here. */
-export async function GET(request: Request, context: { params: Promise<{ symbol: string }> }) {
+async function getHandler(request: Request, context: { params: Promise<{ symbol: string }> }) {
   const parsed = symbolSchema.safeParse((await context.params).symbol);
   if (!parsed.success) return failure('invalid-request', 'Malformed symbol', 400);
   const forwardedFor = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
@@ -37,3 +38,5 @@ export async function GET(request: Request, context: { params: Promise<{ symbol:
     return failure('upstream-unavailable', 'Valuation is unavailable', 503);
   }
 }
+
+export const GET = watchRoute('valuation-read', getHandler);

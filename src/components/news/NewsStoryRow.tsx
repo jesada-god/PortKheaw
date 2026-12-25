@@ -37,6 +37,7 @@ export function NewsStoryRow({
       <NewsThumbnail imageUrl={article.imageUrl} saveData={saveData} priority={priority} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
+          data-en={article.title}
           className={home
             ? 'line-clamp-3 text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]'
             : 'line-clamp-3 text-sm font-semibold leading-[var(--leading-thai)] text-slate-100'}

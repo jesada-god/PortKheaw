@@ -79,6 +79,8 @@ function applyFreshnessCacheHeaders(
  */
 export interface MarketResponseOptions {
   sharedCache?: boolean;
+  /** Named by a route that nothing else watches, so its successes are counted as well as its failures. */
+  route?: string;
 }
 
 /** What the reader was finally given. A mistyped symbol is an answer, not a fault. */
@@ -88,10 +90,15 @@ function recordRouteFailure(code: string): void {
 
 const stageOfRoute = (route: string) => route.replace(/^\/api\//, '').replace(/\/?\[[^\]]*\]/g, '');
 
+function recordRouteSuccess(route: string, startedAt: number): void {
+  recordOpsEvent({ service: 'web', stage: stageOfRoute(route), status: 'ok', ms: Date.now() - startedAt });
+}
+
 export async function marketDataResponse<T>(
   operation: () => Promise<ProviderResult<T>>,
   options: MarketResponseOptions = {},
 ): Promise<NextResponse<MarketDataEnvelope<T>>> {
+  const startedAt = Date.now();
   try {
     const result = await operation();
     const response = NextResponse.json(hideDataSources({
@@ -103,6 +110,7 @@ export async function marketDataResponse<T>(
       },
     }));
     applyFreshnessCacheHeaders(response, result.freshness, options.sharedCache === true);
+    if (options.route) recordRouteSuccess(options.route, startedAt);
     return response;
   } catch (cause) {
     const error = cause instanceof ZodError
@@ -159,7 +167,7 @@ export async function observedMarketDataResponse<T>(
     ? freshnessStatus
     : result ? 'provider-or-fresh-cache' : 'none';
   // A failure was recorded where it was caught, with its real code.
-  if (response.ok) recordOpsEvent({ service: 'web', stage: stageOfRoute(context.route), status: 'ok', ms: Date.now() - startedAt });
+  if (response.ok) recordRouteSuccess(context.route, startedAt);
   console.info(JSON.stringify({
     event: 'market_data_request', requestId, route: context.route,
     symbol: context.symbol, provider: result?.provider ?? null,
@@ -176,6 +184,7 @@ export async function companyProfileMarketDataResponse(
   operation: () => Promise<CompanyProfileResult>,
   options: MarketResponseOptions = {},
 ): Promise<NextResponse> {
+  const startedAt = Date.now();
   try {
     const result = await operation();
     const response = NextResponse.json(hideDataSources({
@@ -196,6 +205,7 @@ export async function companyProfileMarketDataResponse(
     if (result.retryAfterSeconds > 0) {
       response.headers.set('Retry-After', String(result.retryAfterSeconds));
     }
+    recordRouteSuccess('/api/market/profile', startedAt);
     return response;
   } catch (cause) {
     const error = cause instanceof ZodError
@@ -243,6 +253,7 @@ export async function historicalMarketDataResponse(
   operation: () => Promise<ProviderResult<HistoricalPrices>>,
   options: MarketResponseOptions = {},
 ): Promise<NextResponse<MarketDataEnvelope<HistoricalPrices | HistoricalUnavailableData>>> {
+  const startedAt = Date.now();
   try {
     const result = await operation();
     const response = NextResponse.json(hideDataSources({
@@ -254,6 +265,7 @@ export async function historicalMarketDataResponse(
       },
     }));
     applyFreshnessCacheHeaders(response, result.freshness, options.sharedCache === true);
+    recordRouteSuccess('/api/market/history', startedAt);
     return response;
   } catch (cause) {
     const error = cause instanceof ZodError

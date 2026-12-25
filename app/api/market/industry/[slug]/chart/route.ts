@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -16,7 +17,7 @@ const timeframeSchema = z.enum(['1D', '1W', '1M', '3M', '1Y']);
  * limit on the ACCOUNT as well as the address, which is the bound that a
  * shared NAT does not break and a proxy pool does not dodge.
  */
-export async function GET(
+async function getHandler(
   request: NextRequest,
   context: { params: Promise<{ slug: string }> },
 ) {
@@ -52,3 +53,5 @@ export async function GET(
     },
   );
 }
+
+export const GET = watchRoute('industry-chart', getHandler);

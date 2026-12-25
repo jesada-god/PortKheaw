@@ -7,20 +7,27 @@ import { createClient } from '@/src/lib/supabase/server';
  *
  * Only for an operator who has presented the second factor: the frame is drawn
  * around the page that asks for it too. Row-level security decides what is
- * counted, and any failure is simply no badge.
+ * counted. A count that could not be read is `null`, which the menu marks: a
+ * missing badge means "nothing waiting" and may not be used for "not known".
  */
+const UNREAD: OpsCounts = { support: null, refunds: null, billing: null };
+
 export async function loadOpsCounts(): Promise<OpsCounts | null> {
   try {
     if (!(await resolveAdminAssurance()).satisfied) return null;
     const client = await createClient();
-    if (!client) return null;
+    if (!client) return UNREAD;
     const [support, refunds, billing] = await Promise.all([
       client.from('support_tickets').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']),
       client.from('refund_requests').select('id', { count: 'exact', head: true }).in('status', ['pending', 'reviewing', 'approved']),
-      client.rpc('admin_open_billing_issues', { input_user_id: null, input_limit: 50 }),
+      client.rpc('admin_open_billing_issues', { input_user_id: null, input_limit: 200 }),
     ]);
-    return { support: support.count ?? 0, refunds: refunds.count ?? 0, billing: billing.data?.length ?? 0 };
+    return {
+      support: support.error ? null : support.count,
+      refunds: refunds.error ? null : refunds.count,
+      billing: billing.error ? null : billing.data?.length ?? null,
+    };
   } catch {
-    return null;
+    return UNREAD;
   }
 }

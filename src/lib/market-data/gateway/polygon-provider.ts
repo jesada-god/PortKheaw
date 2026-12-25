@@ -133,7 +133,8 @@ export class PolygonMarketDataProvider implements MarketDataProviderV2 {
       recordProviderHttp('polygon', 'quote', performance.now() - startedAt, null);
       return payload;
     } catch (cause) {
-      recordProviderHttp('polygon', 'quote', performance.now() - startedAt, cause instanceof MarketDataError ? cause.code : 'internal-error');
+      recordProviderHttp('polygon', 'quote', performance.now() - startedAt, cause instanceof MarketDataError ? cause.code : 'internal-error',
+        cause instanceof MarketDataError ? cause.retryAfterSeconds : undefined);
       throw cause;
     }
   }

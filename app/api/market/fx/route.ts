@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access';
@@ -12,7 +13,7 @@ import { currencySchema, fxApiEnvelopeSchema } from '@/src/lib/market-data/fx/ty
  * signed-out caller left and stops being reachable without one. It already
  * answered `private`, so nothing about caching changes.
  */
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const access = await guardAuthenticatedMarketRoute(request, 'fx-rate');
   if (access.refusal) return access.refusal;
 
@@ -32,3 +33,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ data: null, error: 'ไม่สามารถโหลดอัตราแลกเปลี่ยนได้' }, { status: 503 });
   }
 }
+
+export const GET = watchRoute('fx', getHandler);

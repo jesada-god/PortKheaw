@@ -37,10 +37,11 @@ describe('prices', () => {
     }).level).toBe('ok');
   });
   it('is down when half of at least five calls failed', () => {
-    const state = run('price', {}, {
-      minutes: [minuteRow('price', OPEN_AT, { ok: 2, failed: 4 })], recent: [eventRow('price', 'failed', OPEN_AT)],
+    const of = (code: string) => run('price', {}, {
+      minutes: [minuteRow('price', OPEN_AT, { ok: 2, failed: 4 })], recent: [eventRow('price', 'failed', OPEN_AT, { code })],
     });
-    expect(state).toMatchObject({ level: 'down', cause: 'root', code: 'timeout' });
+    expect(of('internal-error')).toMatchObject({ level: 'down', cause: 'root', code: 'internal-error', fix: 'code' });
+    expect(of('timeout')).toMatchObject({ level: 'slow', cause: 'root', code: 'timeout', fix: null, detail: 'พัง 4 จาก 6 ครั้งใน 5 นาที' });
   });
   it('is slow when the average answer takes over three seconds', () => {
     expect(run('price', {}, {
@@ -82,18 +83,22 @@ describe('news that answers 200 with nothing', () => {
 
 describe('Gemini', () => {
   const full = { usedToday: 200, limit: 200, tokensIn: 0, tokensOut: 0 };
-  it('is down when the allowance is spent and stories are waiting', () => {
+  it('waits, and says until when, once the allowance is spent and stories are waiting', () => {
     const news = { ...healthyEvidence(OPEN_AT).news!, due: 12, pending: 12 };
-    expect(run('gemini', { gemini: full, news })).toMatchObject({ level: 'down', code: 'quota_full', headline: 'โควตาวันนี้เต็ม' });
+    expect(run('gemini', { gemini: full, news })).toMatchObject({
+      level: 'slow', fix: null, code: 'quota_full', headline: 'โควตาวันนี้เต็ม', backAt: Date.parse('2026-12-17T00:00:00Z'),
+    });
   });
   it('is only a warning when the allowance is spent and nothing waits', () => {
     expect(run('gemini', { gemini: full })).toMatchObject({ level: 'slow', headline: 'โควตาวันนี้หมด' });
   });
-  it('is down on three failures in a row or repeated 429s', () => {
-    const three = Array.from({ length: 3 }, (_, index) => eventRow('gemini', 'failed', OPEN_AT - index));
-    expect(run('gemini', {}, { recent: three }).level).toBe('down');
+  it('sees three failures in a row and repeated 429s, and is red only for what waiting cannot mend', () => {
+    const three = (code: string) => run('gemini', {}, { recent: Array.from({ length: 3 }, (_, index) => eventRow('gemini', 'failed', OPEN_AT - index, { code })) });
+    expect(three('http_403')).toMatchObject({ level: 'down', fix: 'key', detail: 'พังติดกันหลายครั้ง ข่าวจะค้างรอสรุป' });
+    expect(three('model-unavailable')).toMatchObject({ level: 'down', fix: 'code' });
+    expect(three('timeout')).toMatchObject({ level: 'slow', fix: null, detail: 'พังติดกันหลายครั้ง ข่าวจะค้างรอสรุป' });
     const limited = [eventRow('gemini', 'failed', OPEN_AT, { code: 'http_429' }), eventRow('gemini', 'ok', OPEN_AT - 1), eventRow('gemini', 'failed', OPEN_AT - 2, { code: 'http_429' })];
-    expect(run('gemini', {}, { recent: limited })).toMatchObject({ level: 'down', headline: 'เรียกถี่เกินที่ให้ใช้' });
+    expect(run('gemini', {}, { recent: limited })).toMatchObject({ level: 'slow', headline: 'เรียกถี่เกินที่ให้ใช้', backAt: null });
   });
   it('is not measured while an operator has paused it', () => {
     expect(run('gemini', {}, { aiPausedUntil: OPEN_AT + MIN })).toMatchObject({ level: 'none', code: 'paused' });
@@ -165,8 +170,20 @@ describe('cause and consequence', () => {
 });
 
 describe('web', () => {
+  it('is never coloured by how fast pages opened on readers’ phones', () => {
+    const recent = [eventRow('web', 'slow', OPEN_AT, { stage: 'page-load', ms: 9_000 })];
+    expect(run('web', {}, { recent, minutes: [minuteRow('web', OPEN_AT, { stage: 'page-load', slow: 9, msTotal: 81_000, msCount: 9 })] }).level).toBe('none');
+  });
+  it('shows the last news step broken when readers could not be given the list', () => {
+    const evidence = healthyEvidence(OPEN_AT);
+    const step = (status: 'ok' | 'failed', code: string | null = null) => {
+      const store = emptyStore({ recent: [eventRow('web', status, OPEN_AT, { stage: 'news-read', code })] });
+      return newsSteps({ evidence, store, report: evaluateOps({ evidence, store, now: OPEN_AT }) }).at(-1)!.level;
+    };
+    expect([step('ok'), step('failed', 'http_500'), step('failed', 'news_unreadable')]).toEqual(['ok', 'down', 'slow']);
+  });
   it('needs twenty requests before it is called down', () => {
-    const recent = [eventRow('web', 'failed', OPEN_AT)];
+    const recent = [eventRow('web', 'failed', OPEN_AT, { code: 'http_500' })];
     expect(run('web', {}, { recent, minutes: [minuteRow('web', OPEN_AT, { ok: 3, failed: 1 })] }).level).toBe('slow');
     expect(run('web', {}, { recent, minutes: [minuteRow('web', OPEN_AT, { ok: 18, failed: 2 })] }).level).toBe('down');
   });
@@ -185,10 +202,10 @@ it('describes the five news steps from evidence', () => {
 });
 
 describe('nothing passing at all', () => {
-  it('is red after three failures in a row, even with too few calls to call it a rate', () => {
-    const rows = [1, 2, 3].map((minute) => eventRow('chart', 'failed', OPEN_AT - minute * MIN));
+  it('is called failing after three failures in a row, even with too few calls to call it a rate', () => {
+    const rows = [1, 2, 3].map((minute) => eventRow('chart', 'failed', OPEN_AT - minute * MIN, { code: 'invalid-provider-response' }));
     const store = emptyStore({ recent: rows, minutes: rows.map((row) => minuteRow('chart', row.at, { failed: 1 })) });
     const chart = evaluateOps({ evidence: healthyEvidence(OPEN_AT), store, now: OPEN_AT }).services.find((state) => state.id === 'chart');
-    expect(chart).toMatchObject({ level: 'down', cause: 'root', headline: 'รอคำตอบนานเกินไป' });
+    expect(chart).toMatchObject({ level: 'down', cause: 'root', headline: 'ผู้ให้บริการส่งข้อมูลผิดรูปแบบ', fix: 'code' });
   });
 });

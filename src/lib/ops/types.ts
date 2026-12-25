@@ -6,6 +6,9 @@ export const OPS_SERVICES = [
 ] as const;
 export type OpsServiceId = typeof OPS_SERVICES[number];
 
+/** Sent by readers' browsers. An extension or a slow phone can cause one, so none decides a colour. */
+export const BROWSER_STAGES: ReadonlySet<string> = new Set(['browser', 'page-load']);
+
 /** `empty` is an answer with nothing in it: neither a success nor an error. */
 export const OPS_STATUSES = ['ok', 'slow', 'failed', 'empty', 'skipped'] as const;
 export type OpsStatus = typeof OPS_STATUSES[number];
@@ -109,8 +112,15 @@ export interface OpsEvidence {
   usage: OpsUsageRow[] | null;
 }
 
-/** `none` is "no data yet", which is neither healthy nor broken. */
+/**
+ * `ok` green: works. `slow` yellow: not right, and waiting is enough. `down` red:
+ * waiting is not enough, somebody has to fix it. `none` grey: no data yet, closed
+ * or switched off, which is neither healthy nor broken. See `colour.ts`.
+ */
 export type OpsLevel = 'ok' | 'slow' | 'down' | 'none';
+
+/** Where a person has to go to put a red one right. */
+export type OpsFix = 'code' | 'key' | 'db' | 'billing' | 'timer';
 
 export interface OpsServiceState {
   id: OpsServiceId;
@@ -123,6 +133,12 @@ export interface OpsServiceState {
   detail: string;
   code: string | null;
   lastAt: number | null;
+  /** Set on a red one, and only there. */
+  fix: OpsFix | null;
+  /** When it works again, where that is known. */
+  backAt: number | null;
+  /** Red because it was meant to clear by itself and has not. */
+  overdue: boolean;
 }
 
 export interface OpsReport {

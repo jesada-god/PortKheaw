@@ -3,14 +3,16 @@ import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NEWS_MIGRATION, readMigration } from '@/src/test/news-db';
-import { parseOpsSnapshot } from './store';
+import { slotStart } from './history';
+import { parseOpsSnapshot, parseOpsWeek } from './store';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const ADMIN = '00000000-0000-4000-8000-000000000001';
 const READER = '00000000-0000-4000-8000-000000000002';
 const FILE = '202612250003_ops_center.sql';
-const ROLLBACK = readFileSync(resolve(process.cwd(), 'docs/operations/ops-center-rollback.sql'), 'utf8');
+const ALERTS = '202612250004_ops_alerts.sql';
+const rollback = (name: string) => readFileSync(resolve(process.cwd(), `docs/operations/${name}-rollback.sql`), 'utf8');
 
 let db: PGlite;
 const value = async <T = unknown>(sql: string, params: unknown[] = []) => (await db.query<{ value: T }>(sql, params)).rows[0]!.value;
@@ -38,7 +40,7 @@ beforeAll(async () => {
   await db.exec(readMigration(NEWS_MIGRATION));
   await db.exec(readMigration(FILE));
   // Replaying a migration must be harmless.
-  await db.exec(readMigration(FILE));
+  for (const file of [FILE, ALERTS, ALERTS]) await db.exec(readMigration(file));
 });
 afterAll(() => db.close());
 beforeEach(async () => {
@@ -96,7 +98,7 @@ describe('who may do what', () => {
   it('refuses a signed-in reader who is not an operator', async () => {
     await as(READER);
     await db.exec('set role authenticated');
-    for (const call of ['admin_ops_snapshot(null)', `admin_ops_retry_news('${READER}', 'r')`, `admin_ops_pause_ai('${READER}', 60, 'r')`]) {
+    for (const call of ['admin_ops_snapshot(null)', 'admin_ops_history()', `admin_record_email_reveal('r')`, `admin_ops_retry_news('${READER}', 'r')`, `admin_ops_pause_ai('${READER}', 60, 'r')`]) {
       await expect(db.query(`select public.${call}`)).rejects.toThrow('ADMIN_REQUIRED');
     }
   });
@@ -106,7 +108,7 @@ describe('who may do what', () => {
       for (const table of ['ops_events', 'ops_minute', 'ops_job_runs', 'ops_incidents', 'ops_controls', 'ops_actions']) {
         await expect(db.query(`select * from public.${table}`)).rejects.toThrow('permission denied');
       }
-      for (const call of ['ops_snapshot(null)', 'ops_cleanup()', `ops_record('[]', '[]', '[]')`, 'ops_ai_paused_until()', `ops_sync_incidents('[]', '{}')`]) {
+      for (const call of ['ops_snapshot(null)', 'ops_cleanup()', `ops_record('[]', '[]', '[]')`, 'ops_ai_paused_until()', 'ops_due_alerts()', 'ops_mark_alerted(1, false)', `ops_sync_incidents('[]', '{}')`]) {
         await expect(db.query(`select public.${call}`)).rejects.toThrow('permission denied');
       }
     }
@@ -161,6 +163,78 @@ describe('incidents', () => {
   });
 });
 
+describe('when it broke and who was told', () => {
+  const sync = (open: object[]) => db.query('select public.ops_sync_incidents($1, $2)', [JSON.stringify(open), ['price']]);
+  const down = (extra: object = {}) => ({ service: 'price', code: 'timeout', level: 'down', headline: 'x', ...extra });
+  const due = async () => (await value<Array<{ id: number; closed_at: string | null }>>('select public.ops_due_alerts() as value'));
+  const mark = async (recovered: boolean) => { for (const row of await due()) await db.query('select public.ops_mark_alerted($1, $2)', [row.id, recovered]); };
+  const age = () => value<number>('select round(extract(epoch from now() - opened_at) / 60)::int as value from public.ops_incidents order by id desc limit 1');
+  const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+
+  it('starts at the first failure, never in the future or before the last recovery', async () => {
+    await sync([down({ opened_at: minutesAgo(12) })]);
+    expect(await age()).toBe(12);
+    // A later check does not move it.
+    await sync([down({ opened_at: minutesAgo(3) })]);
+    expect(await age()).toBe(12);
+    await sync([]);
+    await sync([down({ opened_at: minutesAgo(12) })]);
+    expect(await age()).toBe(0);
+    await db.exec('truncate public.ops_incidents');
+    await sync([down({ opened_at: minutesAgo(-60) })]);
+    expect(await age()).toBe(0);
+    await db.exec('truncate public.ops_incidents');
+    await sync([down()]);
+    expect(await age()).toBe(0);
+  });
+  it('announces a failure once and its recovery once', async () => {
+    await sync([down({ level: 'slow' })]);
+    expect(await due()).toEqual([]);
+    await sync([down()]);
+    expect(await due()).toMatchObject([{ closed_at: null }]);
+    await mark(false); await sync([down()]);
+    expect(await due()).toEqual([]);
+    await sync([]);
+    expect(await due()).toHaveLength(1);
+    await mark(true);
+    expect(await due()).toEqual([]);
+  });
+  it('says nothing of a recovery nobody heard break', async () => {
+    await sync([down()]); await sync([]);
+    expect(await due()).toEqual([]);
+  });
+  it('waits half an hour before announcing the same service again', async () => {
+    await sync([down()]); await mark(false); await sync([]); await mark(true);
+    await sync([down()]);
+    expect(await due()).toEqual([]);
+    await db.exec(`update public.ops_incidents set alerted_at = alerted_at - interval '31 minutes' where alerted_at is not null`);
+    expect(await due()).toHaveLength(1);
+  });
+});
+
+describe('the last seven days', () => {
+  it('adds the counts up by quarter of a day in Bangkok', async () => {
+    const at = (slotsAgo: number, stage: string, ok: number, failed: number) => db.query(
+      `insert into public.ops_minute (minute, service, stage, ok, failed, ms_total, ms_count)
+       select to_timestamp((floor((extract(epoch from now()) + 25200) / 21600) - $1::int) * 21600 - 25200), 'price', $2, $3, $4, 100, 1`, [slotsAgo, stage, ok, failed]);
+    await at(0, 'quote', 5, 1); await at(0, 'quote-fallback', 2, 0); await at(0, 'browser', 0, 9); await at(0, 'page-load', 9, 0);
+    await at(27, 'quote', 1, 0); await at(28, 'quote', 1, 0);
+    const week = parseOpsWeek(await value('select public.admin_ops_history() as value'))!;
+    expect(week.rows).toEqual([
+      { slot: week.slot - 27, service: 'price', passed: 1, failed: 0, empty: 0, msTotal: 100, msCount: 1 },
+      { slot: week.slot, service: 'price', passed: 7, failed: 1, empty: 0, msTotal: 200, msCount: 2 },
+    ]);
+    expect(slotStart(week.slot)).toBeLessThanOrEqual(Date.now());
+    expect(slotStart(week.slot + 1)).toBeGreaterThan(Date.now());
+    expect([0, 6, 12, 18]).toContain((new Date(slotStart(week.slot)).getUTCHours() + 7) % 24);
+  });
+});
+
+it('writes down that an operator looked at whole addresses, and no address', async () => {
+  await db.query(`select public.admin_record_email_reveal('req')`);
+  expect((await db.query('select actor, action, after_summary from public.audit')).rows).toEqual([{ actor: ADMIN, action: 'accounts.email.revealed', after_summary: {} }]);
+});
+
 it('no longer calls the scheduler healthy after a failed run', async () => {
   await db.exec(`insert into public.alert_evaluation_runs values ('failed', now(), now())`);
   expect(await value('select scheduler_status as value from public.platform_readiness()')).toBe('unknown');
@@ -169,9 +243,14 @@ it('no longer calls the scheduler healthy after a failed run', async () => {
 });
 
 it('can be undone and applied again', async () => {
-  await db.exec(ROLLBACK);
+  await db.exec(rollback('ops-alerts'));
+  await db.exec(`select public.ops_sync_incidents('[{"service":"price","code":"timeout","level":"down","headline":"x","opened_at":"2026-12-01T00:00:00Z"}]', '{price}')`);
+  expect(await value('select count(*)::int as value from public.ops_incidents')).toBe(1);
+  await db.exec(readMigration(ALERTS));
+  await db.exec(rollback('ops-center'));
   expect(await value(`select count(*)::int as value from pg_class where relname like 'ops\\_%' and relkind = 'r'`)).toBe(0);
   expect(await value(`select count(*)::int as value from pg_proc where proname ~ '^(admin_)?ops_'`)).toBe(0);
   await db.exec(readMigration(FILE));
+  await db.exec(readMigration(ALERTS));
   expect(await value('select count(*)::int as value from public.ops_controls')).toBe(1);
 });

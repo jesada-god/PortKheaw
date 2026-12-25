@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react';
+import Link from 'next/link';
 import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { OpsMonitor } from '@/src/components/admin/ops/OpsMonitor';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
@@ -11,6 +12,7 @@ import {
   type ReliabilityRow,
 } from '@/src/lib/admin/reliability';
 import { billingConfigResult } from '@/src/lib/billing/billing-server';
+import { readAlertReadiness } from '@/src/lib/ops/alert-ready';
 import { loadOpsLive } from '@/src/lib/ops/live';
 import { createClient } from '@/src/lib/supabase/server';
 import { serverEnv } from '@/src/config/env/server';
@@ -113,8 +115,8 @@ export default async function AdminReliabilityPage() {
   await requireAdminPage();
 
   const client = await createClient();
-  const [readiness, gateway, view] = await Promise.all([
-    readinessCheck(), gatewayCheck(), client ? loadOpsLive(client, null) : null,
+  const [readiness, gateway, view, alerts] = await Promise.all([
+    readinessCheck(), gatewayCheck(), client ? loadOpsLive(client, null) : null, client ? readAlertReadiness(client) : null,
   ]);
   const observed = Object.fromEntries(view?.report.services.map((state) => [state.id, state]) ?? []);
   const report = buildReliabilityReport({
@@ -138,7 +140,17 @@ export default async function AdminReliabilityPage() {
    * live picture answers "is it working for readers"; these rows answer "is it
    * set up", with the technical detail one disclosure down.
    */
-  const diagnostics = (
+  const diagnostics = (<>
+    {alerts && (
+      <section className="ops-card ops-gap" data-testid="ops-alert-ready" data-ok={alerts.ok}>
+        <div className="ops-row">
+          <h2 className="ops-h2">แจ้งเตือนเมื่อระบบล่ม</h2>
+          <span className="ops-tag" style={{ '--k': LEVEL_COLOR[alerts.ok ? 'ok' : 'degraded'] } as CSSProperties}>{alerts.ok ? 'พร้อม' : 'ยังไม่พร้อม'}</span>
+        </div>
+        <p>{alerts.text}</p>
+        <p className="ops-dim">เปิด ปิด หรือส่งทดสอบได้ที่ <Link href="/settings" prefetch={false} className="underline underline-offset-4">หน้าตั้งค่า</Link></p>
+      </section>
+    )}
     <section className="ops-card ops-gap" data-testid="reliability-overall" data-level={report.overall}>
       <div className="ops-row">
         <h2 className="ops-h2">การตั้งค่าและเวอร์ชัน</h2>
@@ -148,7 +160,7 @@ export default async function AdminReliabilityPage() {
         {report.rows.map((row) => <StatusRow key={row.id} row={row} />)}
       </ul>
     </section>
-  );
+  </>);
 
   return (
     <OpsPage title="ความพร้อมระบบ" subtitle="แสง 1 ดวง = 1 เหตุการณ์จริง">

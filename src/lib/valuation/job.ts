@@ -43,6 +43,7 @@ export interface JobOptions {
   log?: (event: string, detail: Record<string, unknown>) => void;
 }
 
+const report: NonNullable<JobOptions['log']> = (event, detail) => console.info(JSON.stringify({ event, ...detail }));
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 
 interface Submissions { name?: string; sic?: string; filings?: { recent?: { accessionNumber?: string[]; form?: string[] } } }
@@ -144,7 +145,7 @@ export function valueAll(companies: readonly StoredCompany[], context: {
 export async function runValuationJob(options: JobOptions) {
   const { store, sources, session, universe } = options;
   const now = options.now ?? Date.now;
-  const log = options.log ?? ((event, detail) => console.info(JSON.stringify({ event, ...detail })));
+  const log = options.log ?? report;
   const started = now();
   const deadline = started + (options.readBudgetMs ?? 20_000);
 
@@ -195,18 +196,18 @@ export async function runValuationJob(options: JobOptions) {
   if (unpriced.length) log('valuation_unpriced', { session, count: unpriced.length, symbols: unpriced.slice(0, 20) });
   const valued = await store.saveResults(items);
   if (complete) await store.setState('valued', { session, model: MODEL_VERSION });
-  return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length, tookMs: now() - started };
+  return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length, ...(complete ? {} : { pricesMissing: true }), tookMs: now() - started };
 }
 
 /** The published yield; the last stored one if the source is down and it is still recent. */
-async function bondYield({ store, sources, log }: JobOptions, session: string): Promise<number> {
+async function bondYield({ store, sources, log = report }: JobOptions, session: string): Promise<number> {
   try {
     const points = await sources.yields();
     await store.setState('yields', points.slice(-15));
     const value = yieldOn(points, session);
     if (value !== null) return value;
   } catch (error) {
-    log?.('valuation_yield_failed', { reason: message(error) });
+    log('valuation_yield_failed', { reason: message(error) });
   }
   const value = yieldOn((await store.getState('yields') ?? []) as YieldPoint[], session);
   if (value === null) throw new Error('No recent 10-year yield');

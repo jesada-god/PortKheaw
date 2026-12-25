@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const access = await guardOrphanMarketRoute(request, '/api/market/overview');
   if (access.refusal) return access.refusal;
 
-  const response = await marketDataResponse(() => getMarketDataProvider().getMarketOverview());
+  const response = await marketDataResponse(() => getMarketDataProvider().getMarketOverview(), { route: '/api/market/overview' });
   response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }

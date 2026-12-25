@@ -1,6 +1,7 @@
 import 'server-only';
 import { recordProviderCall } from '@/src/lib/monitoring/provider-call-meter';
 import { recordOpsEvent } from '@/src/lib/ops/record';
+import { modelRetryAfter } from '@/src/lib/ops/retry-after';
 import { isMarketWideNews } from '../market-wide';
 import type { NewsFetchResult, NewsProvider } from '../providers/contract';
 import { loadMarketStories } from '../market-list';
@@ -107,6 +108,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
   let received = 0;
   let remaining: number | null = null;
   let fetchCode: string | null = null;
+  let retryAfter: number | undefined;
   const fetchStartedAt = now();
   try {
     await fetchNews();
@@ -119,7 +121,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
     service: 'news', stage: 'fetch', provider, ms: now() - fetchStartedAt,
     status: fetchCode ? 'failed' : report.fetched > 0 ? 'ok' : 'empty',
     code: fetchCode ?? (report.fetched > 0 ? null : received > 0 ? 'unreadable' : 'empty'),
-    meta: { fetched: report.fetched, raw: received, remaining },
+    meta: { fetched: report.fetched, raw: received, remaining, retryAfter },
   });
   if (report.fetched > 0) {
     recordOpsEvent({
@@ -173,6 +175,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
         return true;
       }
       fetchCode ??= result.error.code;
+      if (fetchCode === result.error.code) retryAfter = result.error.retryAfterSeconds ?? retryAfter;
       problem(`fetch ${query}`, result.error.code);
       return !['NEWS_PROVIDER_INVALID_KEY', 'NEWS_PROVIDER_RATE_LIMITED'].includes(result.error.code) && now() < deadlineAt;
     };
@@ -235,7 +238,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
     const callStartedAt = now();
     const metered = (outcome: 'success' | 'error', cause?: unknown) => recordProviderCall({
       provider: 'gemini', operation: 'news-overview', source: 'provider', outcome, durationMs: now() - callStartedAt,
-      ...(outcome === 'error' ? { errorCode: errorCode(cause) } : {}),
+      ...(outcome === 'error' ? { errorCode: errorCode(cause), meta: { retryAfter: modelRetryAfter(cause) } } : {}),
     });
     let answer;
     try {
@@ -264,7 +267,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
         content: claim.content, sourceDepth: claim.source_depth,
       }));
     } catch (cause) {
-      recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'error', durationMs: now() - callStartedAt, errorCode: errorCode(cause) });
+      recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'error', durationMs: now() - callStartedAt, errorCode: errorCode(cause), meta: { retryAfter: modelRetryAfter(cause) } });
       return fail(`gemini: ${errorName(cause)}`);
     }
     recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'success', durationMs: now() - callStartedAt, meta: { tokensIn: answer.inputTokens, tokensOut: answer.outputTokens } });

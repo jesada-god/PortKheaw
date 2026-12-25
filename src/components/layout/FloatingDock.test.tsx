@@ -6,7 +6,8 @@ import { renderToString } from 'react-dom/server';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import FloatingDock, { CANCEL_PX, HOLD_MS, SLOP_PX } from './FloatingDock';
+import FloatingDock from './FloatingDock';
+import { CANCEL_PX, HOLD_MS, SLOP_PX } from './useDockGesture';
 import { adminNavItem, isNavItemActive, primaryNavItems } from '@/src/config/navigation';
 
 const pathname = vi.hoisted(() => ({ current: '/' }));

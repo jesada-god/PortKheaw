@@ -46,7 +46,7 @@ export function NewsReader({ article }: { article: NewsArticleDetail }) {
   return (
     <article className="min-w-0 space-y-3 break-words" data-testid="news-reader">
       <header className="min-w-0 space-y-2 pb-2">
-        <h1 className="text-[length:var(--text-title)] font-bold leading-[var(--leading-thai)] text-[var(--text)] md:text-[28px]">
+        <h1 data-en={article.title} className="text-[length:var(--text-title)] font-bold leading-[var(--leading-thai)] text-[var(--text)] md:text-[28px]">
           {summary?.title_th ?? article.title}
         </h1>
         {summary && !repeats(summary.one_liner, summary.title_th) && !repeats(summary.one_liner, summary.what_happened) && (

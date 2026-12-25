@@ -375,6 +375,8 @@ export class CompanyProfileTranslationService {
         source: 'provider',
         outcome: 'error',
         durationMs: this.now() - startedAt,
+        errorCode: cause instanceof CompanyProfileTranslationError ? cause.code : 'request_failed',
+        meta: { retryAfter: cause instanceof CompanyProfileTranslationError ? cause.retryAfterSeconds : undefined },
       });
       throw cause;
     }

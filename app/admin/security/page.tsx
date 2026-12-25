@@ -93,12 +93,12 @@ export default async function AdminSecurityPage({
 }
 
 interface LockdownState {
-  enabled: boolean;
+  enabled: boolean | null;
   reason: string | null;
   startedAt: string | null;
 }
 
-const LOCKDOWN_UNKNOWN: LockdownState = { enabled: false, reason: null, startedAt: null };
+const LOCKDOWN_UNKNOWN: LockdownState = { enabled: null, reason: null, startedAt: null };
 
 /**
  * The operator's view of the switch.
@@ -108,11 +108,9 @@ const LOCKDOWN_UNKNOWN: LockdownState = { enabled: false, reason: null, startedA
  * incident state to somebody the database does not call an operator, even if
  * every layer above it were wrong.
  *
- * An unreadable switch renders as "not locked down". That is the honest answer
- * for a *display*: it grants nothing, the control still posts to an action that
- * resolves the real state server-side, and the alternative — rendering a
- * lockdown that is not in effect — would send an operator hunting for an
- * incident that is not happening.
+ * An unreadable switch renders as "could not be read" — neither normal nor
+ * locked. Nothing is granted by it: the control still posts to an action that
+ * resolves the real state server-side.
  */
 async function readLockdownState(): Promise<LockdownState> {
   try {

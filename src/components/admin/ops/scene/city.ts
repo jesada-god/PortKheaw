@@ -366,7 +366,7 @@ function people(kit: Kit, world: World, lives: Record<string, Life>, w: number, 
   for (const { actor } of [...crowd].sort((p, q) => rank[p.actor.level] - rank[q.actor.level] || AT[p.actor.id][0] + AT[p.actor.id][1] - AT[q.actor.id][0] - AT[q.actor.id][1])) {
     if (actor.level === 'down') continue;
     const slow = actor.level === 'slow';
-    const text = `${small ? actor.short : actor.name}${slow ? ` ${small ? 'ช้า' : actor.state}` : ''}`;
+    const text = `${small ? actor.short : actor.name}${slow ? ` ${small ? 'รอ' : actor.state}` : ''}`;
     x.font = font(13, 600);
     const dotted = slow || actor.id === world.selected;
     const W = x.measureText(text).width + (dotted ? 27 : 17);

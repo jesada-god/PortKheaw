@@ -1,10 +1,14 @@
--- Undoes supabase/migrations/202612250003_ops_center.sql.
+-- Undoes supabase/migrations/202612250003_ops_center.sql, and 202612250004 with it.
 --
 -- Set OPS_EVENTS_ENABLED=false in Vercel and redeploy first. That alone stops
 -- every write, and is enough in most cases; the tables do no harm if left.
 -- Running this deletes the collected events. Nothing else reads them.
 begin;
 
+drop function if exists public.admin_record_email_reveal(text);
+drop function if exists public.admin_ops_history();
+drop function if exists public.ops_mark_alerted(bigint, boolean);
+drop function if exists public.ops_due_alerts();
 drop function if exists public.admin_ops_pause_ai(uuid, integer, text);
 drop function if exists public.admin_ops_retry_news(uuid, text);
 drop function if exists public.admin_ops_snapshot(bigint);

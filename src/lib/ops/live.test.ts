@@ -4,7 +4,8 @@ import { emptyStore, healthyEvidence } from './fixtures';
 const mocks = vi.hoisted(() => ({ evidence: vi.fn(), rpc: vi.fn() }));
 vi.mock('./evidence', () => ({ readOpsEvidence: mocks.evidence }));
 
-import { forgetEvidence, loadOpsLive, quotaFullAt } from './live';
+import { quotaFullAt } from './allowance';
+import { forgetEvidence, loadOpsLive } from './live';
 import { parseOpsSnapshot, readOpsStore } from './store';
 
 const client = { rpc: (...args: unknown[]) => ({ abortSignal: () => mocks.rpc(...args) }) } as never;

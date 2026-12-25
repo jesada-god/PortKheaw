@@ -103,6 +103,8 @@ export function AdminSecurityControl({
   const [, startTransition] = useTransition();
 
   const [factors, setFactors] = useState<Factor[] | null>(null);
+  /** The list could not be read, which is not the same as having no device. */
+  const [unread, setUnread] = useState(false);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -115,6 +117,7 @@ export function AdminSecurityControl({
   const refreshFactors = useCallback(async () => {
     if (!supabase) return;
     const { data, error } = await supabase.auth.mfa.listFactors();
+    setUnread(Boolean(error));
     setFactors(error ? [] : toFactors(data?.all));
   }, [supabase]);
 
@@ -132,10 +135,14 @@ export function AdminSecurityControl({
     let mounted = true;
     void supabase.auth.mfa.listFactors()
       .then(({ data, error }) => {
-        if (mounted) setFactors(error ? [] : toFactors(data?.all));
+        if (!mounted) return;
+        setUnread(Boolean(error));
+        setFactors(error ? [] : toFactors(data?.all));
       })
       .catch(() => {
-        if (mounted) setFactors([]);
+        if (!mounted) return;
+        setUnread(true);
+        setFactors([]);
       });
     return () => { mounted = false; };
   }, [supabase]);
@@ -316,7 +323,7 @@ export function AdminSecurityControl({
       ) : null}
 
       {/* ---- Enrol a first or a backup factor ---- */}
-      {!enrollment && (verified.length === 0 || satisfied) ? (
+      {!enrollment && !unread && (verified.length === 0 || satisfied) ? (
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)]">
           <h2 className="font-medium text-[var(--text)]">
             {verified.length === 0 ? 'เปิดใช้ยืนยันตัวตนสองชั้น' : 'เพิ่มอุปกรณ์สำรอง'}
@@ -339,6 +346,8 @@ export function AdminSecurityControl({
         <h2 className="font-medium text-[var(--text)]">อุปกรณ์ยืนยันตัวตนของบัญชีนี้</h2>
         {factors === null ? (
           <p className="text-sm text-[var(--text-muted)]">กำลังโหลด…</p>
+        ) : unread ? (
+          <p role="alert" className="text-sm text-[var(--negative)]">อ่านรายการอุปกรณ์ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่</p>
         ) : verified.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">ยังไม่มีอุปกรณ์ที่ยืนยันแล้ว</p>
         ) : (

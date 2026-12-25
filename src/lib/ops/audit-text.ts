@@ -3,6 +3,7 @@ const ACTION: Readonly<Record<string, string>> = {
   'ops.news.retried': 'สั่งลองสรุปข่าวใหม่',
   'ops.ai.paused': 'หยุด AI ชั่วคราว',
   'ops.ai.resumed': 'เปิด AI อีกครั้ง',
+  'accounts.email.revealed': 'เปิดดูอีเมลเต็ม',
   'maintenance.enabled': 'ปิดปรับปรุงแอป',
   'maintenance.disabled': 'เปิดแอปกลับมา',
   'release_note.created': 'เขียนประกาศใหม่',
@@ -39,7 +40,7 @@ const ACTION: Readonly<Record<string, string>> = {
 };
 const TARGET: Readonly<Record<string, string>> = {
   ops_controls: 'ศูนย์ปฏิบัติการ', support_ticket: 'เรื่องแจ้ง', refund_request: 'คำขอคืนเงิน', beta_invite: 'คำเชิญ', beta_program: 'รอบทดลอง',
-  release_note: 'ประกาศ', security: 'ความปลอดภัย', security_lockdown: 'ล็อกดาวน์',
+  release_note: 'ประกาศ', accounts: 'รายการบัญชี', security: 'ความปลอดภัย', security_lockdown: 'ล็อกดาวน์',
 };
 
 export const actionText = (action: string): string => ACTION[action] ?? action;

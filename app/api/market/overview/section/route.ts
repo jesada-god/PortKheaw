@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -13,7 +14,7 @@ import { loadMarketBreadth } from '@/src/lib/overview/market-breadth';
 
 const sectionSchema = z.enum(['market', 'industries', 'watchlist', 'breadth']);
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const access = await guardAuthenticatedMarketRoute(request, 'overview-section');
   if (access.refusal) return access.refusal;
 
@@ -77,3 +78,5 @@ export async function GET(request: NextRequest) {
     }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
   }
 }
+
+export const GET = watchRoute('overview', getHandler);

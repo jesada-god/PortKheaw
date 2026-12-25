@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextResponse, type NextRequest } from 'next/server';
 import { projectOptionsSignal } from '@/src/lib/analytics/options-signal/dto';
@@ -17,7 +18,7 @@ import { guardRouteEntitlement } from '@/src/lib/subscription/server-entitlement
  * payload that does not contain one, so there is nothing for the browser to have
  * to hide.
  */
-export async function GET(
+async function getHandler(
   request: NextRequest,
   context: { params: Promise<{ symbol: string }> },
 ) {
@@ -64,3 +65,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = watchRoute('options-signal', getHandler);

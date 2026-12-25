@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
 import { guardAuthenticatedMarketRoute } from '@/src/lib/market-data/api-access';
@@ -22,7 +23,7 @@ const querySchema = z.object({
  * public-surface rule (an endpoint is public only when a signed-out page needs
  * it) it therefore requires a session.
  */
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const access = await guardAuthenticatedMarketRoute(request, 'chart-levels');
   if (access.refusal) return access.refusal;
   return gatewayRouteResponse(request, async () => {
@@ -55,3 +56,5 @@ export async function GET(request: NextRequest) {
     };
   });
 }
+
+export const GET = watchRoute('chart-levels', getHandler);

@@ -21,6 +21,10 @@ describe('observing a scheduled job', () => {
     expect(await observeJob('valuation', async () => answer)).toBe(answer);
     expect(jobs()).toEqual([['valuation', 'ok', null]]);
   });
+  it('writes how its own write went without waiting for another request', async () => {
+    await observeJob('valuation', async () => NextResponse.json({}));
+    expect(batches.flatMap((batch) => batch.p_events.map((row) => [row.service, row.status]))).toEqual([['cron', 'ok'], ['db', 'ok']]);
+  });
   it('writes a 5xx and a named outcome as what they are', async () => {
     await observeJob('valuation', async () => NextResponse.json({}, { status: 503 }));
     await observeJob('news', async (outcome) => { outcome({ status: 'partial', code: 'step_failed' }); return NextResponse.json({}); });

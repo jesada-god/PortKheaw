@@ -1,7 +1,10 @@
 'use server';
 
+import { cookies } from 'next/headers';
+import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
+import { LANGUAGE_COOKIE, LANGUAGE_COOKIE_MAX_AGE } from '@/src/i18n/language';
 import { createClient } from '@/src/lib/supabase/server';
 
 const timezoneSchema = z.enum([
@@ -47,12 +50,13 @@ async function authenticatedClient() {
   return { client, user };
 }
 
+// The redirect target travels in a response header, which cannot carry raw Thai.
 export async function saveSettingsAction(formData: FormData): Promise<never> {
   const parsed = settingsSchema.safeParse({
     baseCurrency: formData.get('baseCurrency'),
     language: formData.get('language'),
   });
-  if (!parsed.success) redirect('/settings?error=การตั้งค่าไม่ถูกต้อง');
+  if (!parsed.success) redirect(`/settings?error=${encodeURIComponent('การตั้งค่าไม่ถูกต้อง')}`);
 
   const authenticated = await authenticatedClient();
   if (!authenticated) redirect('/auth/sign-in?next=/settings&reason=session_expired');
@@ -63,13 +67,21 @@ export async function saveSettingsAction(formData: FormData): Promise<never> {
     language: parsed.data.language,
     updated_at: new Date().toISOString(),
   }, { onConflict: 'user_id' });
-  if (error) redirect('/settings?error=ไม่สามารถบันทึกการตั้งค่าได้');
+  if (error) redirect(`/settings?error=${encodeURIComponent('ไม่สามารถบันทึกการตั้งค่าได้')}`);
+
+  // What every page reads. Written once the account has it, so the two agree.
+  (await cookies()).set(LANGUAGE_COOKIE, parsed.data.language, {
+    path: '/', maxAge: LANGUAGE_COOKIE_MAX_AGE, sameSite: 'lax', secure: process.env.NODE_ENV === 'production',
+  });
 
   const { error: portfolioError } = await client.rpc('set_portfolio_base_currency', {
     input_currency: parsed.data.baseCurrency,
   });
-  if (portfolioError) redirect('/settings?error=ไม่สามารถบันทึกสกุลเงินของพอร์ตได้');
-  redirect('/settings?message=บันทึกการตั้งค่าแล้ว');
+  if (portfolioError) redirect(`/settings?error=${encodeURIComponent('ไม่สามารถบันทึกสกุลเงินของพอร์ตได้')}`);
+  // The language lives in the root layout. Saving twice would otherwise lead to the URL
+  // already open, which the router answers without asking for that layout again.
+  revalidatePath('/', 'layout');
+  redirect(`/settings?message=${encodeURIComponent('บันทึกการตั้งค่าแล้ว')}&lang=${parsed.data.language}`);
 }
 
 export async function saveNotificationToggleAction(input: unknown): Promise<SettingsActionResult> {

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { AlertTriangle, Search } from 'lucide-react';
-import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { OpsPage, OpsUnread } from '@/src/components/admin/ops/OpsPage';
 import { StatusChip } from '@/src/components/support/StatusChip';
 import { Input } from '@/src/components/ui/Input';
 import { Button } from '@/src/components/ui/Button';
@@ -101,6 +101,9 @@ const INVOICE_STATUS_LABEL: Readonly<Record<string, string>> = {
   disputed: 'อยู่ระหว่างโต้แย้ง',
 };
 
+/** The most the routine returns; reaching it is shown as "200+", not as the total. */
+const ISSUE_LIMIT = 200;
+
 export default async function AdminBillingPage({
   searchParams,
 }: {
@@ -114,19 +117,22 @@ export default async function AdminBillingPage({
   const supabase = await createClient();
 
   let accounts: AccountRow[] | null = null;
-  let issues: IssueRow[] = [];
-  let unavailable = false;
+  // `null` is "could not be read". The two reads fail apart, and neither may look like "none".
+  let issues: IssueRow[] | null = null;
+  let unavailable = !supabase;
   let searchAllowed = true;
 
   if (supabase) {
     try {
       const openIssues = await supabase.rpc('admin_open_billing_issues', {
         input_user_id: null,
-        input_limit: 50,
+        input_limit: ISSUE_LIMIT,
       });
-      if (openIssues.error) throw openIssues.error;
-      issues = openIssues.data ?? [];
-
+      if (!openIssues.error) issues = openIssues.data ?? [];
+    } catch {
+      issues = null;
+    }
+    try {
       if (query) {
         /*
          * The account search joins `auth.users` and is the one query on this page
@@ -173,7 +179,7 @@ export default async function AdminBillingPage({
         {unavailable && (
           <p className="flex items-start gap-2 rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--negative)]">
             <AlertTriangle aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-            <span className="min-w-0">อ่านข้อมูลบิลลิ่งไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</span>
+            <span className="min-w-0">ค้นหาบัญชีไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</span>
           </p>
         )}
 
@@ -237,7 +243,7 @@ export default async function AdminBillingPage({
           <>
             <section className="min-w-0 space-y-3">
               <h2 className="ops-h2">ใบแจ้งหนี้ของบัญชีนี้</h2>
-              {detail.invoices.length === 0 ? (
+              {!detail.invoices ? <OpsUnread what="ใบแจ้งหนี้" /> : detail.invoices.length === 0 ? (
                 <p className="text-sm text-[var(--text-muted)]">ยังไม่มีใบแจ้งหนี้ที่บันทึกไว้</p>
               ) : (
                 <div className="ops-card">
@@ -279,7 +285,7 @@ export default async function AdminBillingPage({
 
             <section className="min-w-0 space-y-3">
               <h2 className="ops-h2">ประวัติ webhook</h2>
-              {detail.webhooks.length === 0 ? (
+              {!detail.webhooks ? <OpsUnread what="ประวัติ webhook" /> : detail.webhooks.length === 0 ? (
                 <p className="text-sm text-[var(--text-muted)]">ยังไม่มีเหตุการณ์ที่บันทึกไว้</p>
               ) : (
                 <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
@@ -300,11 +306,11 @@ export default async function AdminBillingPage({
 
         <section className="min-w-0 space-y-3">
           <h2 className="ops-h2">
-            รายการที่ต้องตรวจสอบ ({issues.length})
+            รายการที่ต้องตรวจสอบ{issues ? ` (${issues.length}${issues.length >= ISSUE_LIMIT ? '+' : ''})` : ''}
           </h2>
-          {issues.length === 0 ? (
+          {!issues ? <OpsUnread what="รายการที่ต้องตรวจสอบ" /> : issues.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[var(--border-strong)] p-4 text-sm text-[var(--text-muted)]">
-              การตรวจสอบประจำวันไม่พบความไม่สอดคล้องที่ค้างอยู่
+              ไม่มีรายการค้างในผลตรวจที่บันทึกไว้
             </p>
           ) : (
             <ul className="min-w-0 space-y-2">
@@ -370,10 +376,10 @@ async function loadAccountDetail(
       supabase.rpc('admin_account_webhook_history', { input_user_id: userId }),
     ]);
     return {
-      invoices: invoices.data ?? [],
-      webhooks: webhooks.data ?? [],
+      invoices: invoices.error ? null : invoices.data ?? [],
+      webhooks: webhooks.error ? null : webhooks.data ?? [],
     };
   } catch {
-    return { invoices: [], webhooks: [] };
+    return { invoices: null, webhooks: null };
   }
 }

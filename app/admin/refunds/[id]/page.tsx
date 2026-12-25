@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { OpsPage, OpsUnread } from '@/src/components/admin/ops/OpsPage';
 import { RefundRequestList } from '@/src/components/refunds/RefundRequestList';
 import { RefundDecisionControl } from '@/src/components/admin/RefundDecisionControl';
 import { ReplyForm } from '@/src/components/support/ReplyForm';
@@ -52,7 +52,7 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
   if (!request) notFound();
   const [audit, queue] = await Promise.all([
     readRefundAudit(supabase, id),
-    listRefundRequestsForAdminPage(supabase, {}).then((page) => page.items, () => []),
+    listRefundRequestsForAdminPage(supabase, {}).then((page) => page.items, () => null),
   ]);
 
   const amount = displayBaht(request.amountMinor, request.currency);
@@ -60,7 +60,7 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
   return (
     <OpsPage title="คำขอคืนเงิน" subtitle={`${request.reference} · ${REFUND_REASON_LABEL[request.reasonCategory]}`} back={{ href: '/admin/refunds', label: 'คำขอทั้งหมด' }}>
       <div className="ops-split" data-detail>
-        <RefundRequestList requests={queue} hrefBase="/admin/refunds" emptyMessage="ไม่มีคำขอ" />
+        {queue ? <RefundRequestList requests={queue} hrefBase="/admin/refunds" emptyMessage="ไม่มีคำขอ" /> : <OpsUnread what="รายการทั้งหมด" />}
         <div className="ops-stack">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
@@ -122,8 +122,10 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
 
         <section className="min-w-0 space-y-3">
           <h2 className="text-sm font-semibold text-[var(--text)]">บันทึกการตรวจสอบ</h2>
-          <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
-            {audit.map((entry) => (
+          {!audit && <OpsUnread what="บันทึกการตรวจสอบ" />}
+          {audit?.length === 0 && <p className="ops-dim">ยังไม่มีการกระทำที่บันทึกไว้</p>}
+          <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] empty:hidden">
+            {audit?.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 truncate text-[var(--text)]">{actionText(entry.action)}</span>
                 <span className="shrink-0 text-xs text-[var(--text-muted)]">

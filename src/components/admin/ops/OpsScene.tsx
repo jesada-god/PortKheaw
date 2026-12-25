@@ -149,7 +149,7 @@ export function OpsScene({ view, selected, onSelect, ref }: {
         ref={canvas}
         role="img"
         data-testid="ops-canvas"
-        aria-label={`บริการ 9 ตัว: ปกติ ${count('ok')} ช้าหรือเฝ้าดู ${count('slow')} ขัดข้อง ${count('down')} ยังไม่มีข้อมูล ${count('none')}`}
+        aria-label={`บริการ 9 ตัว: ปกติ ${count('ok')} รอหายเอง ${count('slow')} ต้องแก้ ${count('down')} ยังไม่มีข้อมูล ${count('none')}`}
         onClick={tap}
       />
       <p className="ops-latest ops-num">
@@ -161,9 +161,13 @@ export function OpsScene({ view, selected, onSelect, ref }: {
         ) : 'ยังไม่มีเหตุการณ์ใน 60 นาทีที่ผ่านมา'}
       </p>
       <div className="ops-legend">
+        <span><b className="ops-dot" data-level="ok" />ปกติ</span>
+        <span><b className="ops-dot" data-level="slow" />รอหายเอง</span>
+        <span><b className="ops-dot" data-level="down" />ต้องแก้</span>
+        <span><b className="ops-dot" />ไม่มีข้อมูล</span>
         <span><i data-k="sent" />ส่งได้</span>
         <span><i data-k="lost" />ส่งไม่ผ่าน</span>
-        <span>{scene === 'town' ? 'ใส่หมวกซ่อม = ขัดข้อง' : 'หลับนิ่ง = ขัดข้อง'}</span>
+        <span>{scene === 'town' ? 'ใส่หมวกซ่อม = ต้องแก้' : 'หลับนิ่ง = ต้องแก้'}</span>
         <span>{scene === 'town' ? 'หลับสีเทา = ยังไม่มีข้อมูล' : 'จาง = ยังไม่มีข้อมูล'}</span>
         {scene === 'world' && <span>ขอบวง 1 ช่อง = 1 นาที</span>}
       </div>

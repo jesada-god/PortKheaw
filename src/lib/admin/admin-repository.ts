@@ -1,4 +1,6 @@
 import 'server-only';
+import { resolveRequestId } from '@/src/lib/monitoring/request-id';
+import { isMissingOpsSchema } from '@/src/lib/ops/sink';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/src/types/database';
@@ -205,4 +207,18 @@ export async function withinAdminSearchLimit(
     clientAddress: await resolveClientAddress(),
   });
   return outcome.allowed;
+}
+
+/**
+ * Puts "an operator looked at whole addresses" into the audit log and says
+ * whether they may be shown. Until 202612250004 is run there is nowhere to put
+ * it, and the list works as it did before.
+ */
+export async function recordEmailReveal(client: AdminClient): Promise<boolean> {
+  try {
+    const { error } = await client.rpc('admin_record_email_reveal', { p_request_id: await resolveRequestId() });
+    return !error || isMissingOpsSchema(error.code);
+  } catch {
+    return false;
+  }
 }

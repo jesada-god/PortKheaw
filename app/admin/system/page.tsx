@@ -90,7 +90,7 @@ export default async function AdminSystemPage({
       <section className="min-w-0 space-y-3">
         {state.unavailable && <ReadFailed what="สถานะระบบ" />}
         <MaintenanceControl
-          enabled={state.data?.maintenance_enabled ?? false}
+          enabled={state.data?.maintenance_enabled ?? null}
           message={state.data?.maintenance_message ?? null}
           expectedResumeAt={state.data?.expected_resume_at ?? null}
           startedAt={state.data?.maintenance_started_at ?? null}
@@ -107,6 +107,7 @@ export default async function AdminSystemPage({
           }))}
           releaseNotesHref="/admin/system?compose=1#release-notes"
         />
+        {audit.unavailable && <ReadFailed what="ประวัติการเปิดและปิดแอป" />}
       </section>
 
       <section id="release-notes" className="min-w-0 space-y-3">
@@ -213,7 +214,7 @@ function ReadFailed({ what }: { what: string }) {
   return (
     <p className="flex items-start gap-2 rounded-xl border border-[var(--border)] p-4 text-sm text-[var(--negative)]">
       <AlertTriangle aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-      <span className="min-w-0">อ่าน{what}ไม่สำเร็จ ส่วนอื่นของหน้านี้ยังใช้งานได้ตามปกติ</span>
+      <span className="min-w-0">อ่าน{what}ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่</span>
     </p>
   );
 }

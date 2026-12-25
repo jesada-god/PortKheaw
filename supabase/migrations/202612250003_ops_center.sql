@@ -2,8 +2,8 @@
 -- THE OPERATIONS CENTRE: EVENTS, COUNTS, JOB RUNS, INCIDENTS AND TWO SWITCHES.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-25, by running it on a local Postgres in the test suite.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-25, by the owner in the production SQL editor, where a query showed events arriving.
 --
 -- The app works without this file; the console then says there is no data yet.
 -- It changes one existing function, platform_readiness(), so that a failed

@@ -15,7 +15,7 @@ import { billingPlans, isBillingPlanKey } from '@/src/lib/billing/billing-plans'
 import { getBillingConfig } from '@/src/lib/billing/billing-server';
 import { clientEnv } from '@/src/config/env/client';
 import {
-  loadAuditFeed, loadDashboardOverview, loadMaintenanceState, loadRecentActivity, totalFrom,
+  loadAuditFeed, loadDashboardOverview, recordEmailReveal, loadMaintenanceState, loadRecentActivity, totalFrom,
   withinAdminSearchLimit,
 } from '@/src/lib/admin/admin-repository';
 import {
@@ -92,10 +92,11 @@ export default async function AdminDashboardPage({
   const kind = normalizeActivityKind(single('kind'));
   const query = single('q')?.trim() ?? '';
   const { page, offset } = resolvePagination({ page: single('page'), pageSize: PAGE_SIZE });
-  const reveal = single('reveal') === '1';
 
   const supabase = await createClient();
   if (!supabase) return <Unavailable />;
+  // Written down before a single address is read. When it cannot be, they stay masked.
+  const reveal = single('reveal') === '1' && await recordEmailReveal(supabase);
 
   /*
    * Searches are bounded; a plain dashboard render is not. An operator
@@ -184,9 +185,8 @@ export default async function AdminDashboardPage({
               <ChevronRight aria-hidden="true" size={18} />
             </Link>
           ))}
-          {tasks.length === 0 && (stats
-            ? <OpsEmpty title="ไม่มีเรื่องค้าง" />
-            : <p className="ops-dim ops-gap">ยังไม่มีข้อมูล</p>)}
+          {tasks.length === 0 && stats && <OpsEmpty title="ไม่มีเรื่องค้าง" />}
+          {!stats && <p className="ops-dim ops-gap">{overview.unavailable ? 'อ่านจำนวนเรื่องค้างไม่ได้ อาจมีเรื่องรออยู่' : 'ยังไม่มีข้อมูล'}</p>}
         </section>
       </div>
 
@@ -287,11 +287,13 @@ export default async function AdminDashboardPage({
             <span>อีเมลถูกปิดบังไว้เป็นค่าเริ่มต้น</span>
             <Link
               href={link({ reveal: reveal ? undefined : '1' })}
+              prefetch={false}
               className="underline underline-offset-4 hover:text-[var(--text)]"
             >
               {reveal ? 'ปิดบังอีเมลอีกครั้ง' : 'แสดงอีเมลเต็มชั่วคราว'}
             </Link>
             {reveal && <StatusChip label="กำลังแสดงอีเมลเต็ม" tone="waiting" />}
+            {!reveal && single('reveal') === '1' && <span role="alert" className="ops-bad">บันทึกการเปิดดูไม่สำเร็จ จึงยังปิดบังอีเมลไว้</span>}
           </div>
 
           {activity.unavailable && <ReadFailed what="ความเคลื่อนไหว" />}
@@ -445,7 +447,7 @@ function Lines({ items }: { items: readonly { label: string; value: string; atte
 }
 
 function ReadFailed({ what }: { what: string }) {
-  return <p className="ops-card ops-bad" role="alert">อ่าน{what}ไม่สำเร็จ ส่วนอื่นของหน้านี้ยังใช้งานได้ตามปกติ</p>;
+  return <p className="ops-card ops-bad" role="alert">อ่าน{what}ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่</p>;
 }
 
 function Unavailable() {

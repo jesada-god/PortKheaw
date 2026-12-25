@@ -95,6 +95,7 @@ export class AlpacaNewsProvider implements NewsProvider {
       throw new NewsProviderError(
         wait > 0 ? 'NEWS_PROVIDER_RATE_LIMITED' : 'NEWS_PROVIDER_TIMEOUT',
         wait > 0 ? 'Alpaca rate limit reached' : 'No time left in this run',
+        wait > 0 ? Math.ceil(wait / 1_000) : undefined,
       );
     }
     if (wait > 0) await this.sleep(wait);
@@ -125,7 +126,9 @@ export class AlpacaNewsProvider implements NewsProvider {
       if (remaining !== null && remaining <= reserve) this.blockedUntil = Math.max(this.blockedUntil, resetAt);
 
       if (response.status === 429) {
-        if (attempt >= MAX_429_RETRIES) throw new NewsProviderError('NEWS_PROVIDER_RATE_LIMITED', 'Alpaca rate limit reached');
+        if (attempt >= MAX_429_RETRIES) throw new NewsProviderError(
+          'NEWS_PROVIDER_RATE_LIMITED', 'Alpaca rate limit reached', resetAt > this.now() ? Math.ceil((resetAt - this.now()) / 1_000) : undefined,
+        );
         this.blockedUntil = Math.max(resetAt, this.now() + 1_000 * 2 ** attempt);
         continue;
       }

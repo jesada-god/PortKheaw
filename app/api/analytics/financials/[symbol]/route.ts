@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { SecNotConfiguredError } from '@/src/lib/financials/sec-client';
 import { loadCompanyFinancials } from '@/src/lib/financials/service';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 const failure = (code: string, message: string, status: number) =>
   NextResponse.json({ error: { code, message } }, { status, headers: { 'Cache-Control': 'private, no-store' } });
 
-export async function GET(request: Request, context: { params: Promise<{ symbol: string }> }) {
+async function getHandler(request: Request, context: { params: Promise<{ symbol: string }> }) {
   const access = await guardAuthenticatedMarketRoute(request, 'company-financials');
   if (access.refusal) return access.refusal;
   const parsed = symbolSchema.safeParse((await context.params).symbol);
@@ -30,3 +31,5 @@ export async function GET(request: Request, context: { params: Promise<{ symbol:
     return failure('upstream-unavailable', 'Company accounts are unavailable', 503);
   }
 }
+
+export const GET = watchRoute('financials', getHandler);
