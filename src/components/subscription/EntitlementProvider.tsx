@@ -18,6 +18,10 @@ export interface EntitlementContextValue {
   tier: SubscriptionTier;
   authenticated: boolean;
   trialOffer: TrialOffer;
+  /** Every feature is free to members, so plan names are not shown. */
+  openAccess: boolean;
+  /** Signing in is all this reader needs: signed out while access is open. */
+  signUpUnlocks: boolean;
   /** True when the reader's effective tier carries the capability. */
   can(capability: SubscriptionCapability): boolean;
   /** Open the shared upgrade prompt for a capability the reader does not have. */
@@ -33,6 +37,8 @@ const FALLBACK: EntitlementContextValue = {
   tier: 'basic',
   authenticated: false,
   trialOffer: 'available',
+  openAccess: false,
+  signUpUnlocks: false,
   can: () => false,
   requestUpgrade: () => undefined,
 };
@@ -43,6 +49,7 @@ export interface EntitlementProviderProps {
   tier: SubscriptionTier;
   authenticated: boolean;
   trialOffer: TrialOffer;
+  openAccess?: boolean;
   children: ReactNode;
 }
 
@@ -54,7 +61,7 @@ export interface EntitlementProviderProps {
  * mounted once here rather than beside each gate: a page with a dozen locked
  * surfaces still has exactly one dialog in the DOM.
  */
-export function EntitlementProvider({ tier, authenticated, trialOffer, children }: EntitlementProviderProps) {
+export function EntitlementProvider({ tier, authenticated, trialOffer, openAccess = false, children }: EntitlementProviderProps) {
   const [prompt, setPrompt] = useState<{ capability: SubscriptionCapability; source: string } | null>(null);
 
   const requestUpgrade = useCallback((request: { capability: SubscriptionCapability; source: string }) => {
@@ -72,9 +79,11 @@ export function EntitlementProvider({ tier, authenticated, trialOffer, children 
     tier,
     authenticated,
     trialOffer,
+    openAccess,
+    signUpUnlocks: openAccess && !authenticated,
     can: (capability) => hasCapability(tier, capability),
     requestUpgrade,
-  }), [tier, authenticated, trialOffer, requestUpgrade]);
+  }), [tier, authenticated, trialOffer, openAccess, requestUpgrade]);
 
   return (
     <EntitlementContext.Provider value={value}>
@@ -83,6 +92,7 @@ export function EntitlementProvider({ tier, authenticated, trialOffer, children 
         request={prompt}
         currentTier={tier}
         trialOffer={trialOffer}
+        signUpUnlocks={openAccess && !authenticated}
         onClose={() => setPrompt(null)}
       />
     </EntitlementContext.Provider>

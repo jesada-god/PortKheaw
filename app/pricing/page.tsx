@@ -2,11 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Header from '@/src/components/layout/Header';
 import { LegalFooterLinks } from '@/src/components/legal/LegalFooterLinks';
+import { OpenAccessCard } from '@/src/components/subscription/OpenAccessCard';
 import { PlanComparison } from '@/src/components/subscription/PlanComparison';
 import { PublicPlanCards } from '@/src/components/subscription/PublicPlanCards';
 import { SubscriptionFaq } from '@/src/components/subscription/SubscriptionFaq';
 import { getBillingAvailability } from '@/src/lib/billing/billing-server';
 import { createClient } from '@/src/lib/supabase/server';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { TRIAL_ELIGIBILITY_STATEMENT } from '@/src/lib/subscription/trial';
 
 /**
@@ -29,7 +31,10 @@ import { TRIAL_ELIGIBILITY_STATEMENT } from '@/src/lib/subscription/trial';
  */
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
+export const metadata: Metadata = OPEN_ACCESS ? {
+  title: 'ใช้ฟรีทุกฟีเจอร์',
+  description: 'สมัครสมาชิก PortKheaw แล้วใช้ได้ทุกฟีเจอร์ฟรีในช่วงเปิดตัว',
+} : {
   title: 'แพ็กเกจและราคา',
   description: 'เปรียบเทียบแพ็กเกจ Basic, Pro และ Elite ของ PortKheaw ราคารายเดือนและรายปี',
 };
@@ -38,6 +43,18 @@ export default async function PricingPage() {
   const supabase = await createClient();
   const { data } = supabase ? await supabase.auth.getUser() : { data: { user: null } };
   const authenticated = Boolean(data?.user);
+  if (OPEN_ACCESS) {
+    return (
+      <div className="min-w-0">
+        <Header title="ใช้ฟรีทุกฟีเจอร์" back />
+        <main className="mx-auto flex w-full max-w-2xl min-w-0 flex-col gap-8 p-4 md:p-8">
+          <OpenAccessCard authenticated={authenticated} />
+          <LegalFooterLinks />
+        </main>
+      </div>
+    );
+  }
+
   /*
    * Availability is resolved for an anonymous viewer on purpose: this page must
    * never imply a purchase is open to somebody it is not open to. It carries

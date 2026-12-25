@@ -49,6 +49,7 @@ export const rateLimitScopes = [
   // --- Class D: work that costs CPU seconds or provider quota ---------------
   'simulator.compute',
   'analytics.expensive',
+  'options.data',
   // --- Class E: ordinary product API traffic --------------------------------
   'api.standard',
 ] as const;
@@ -118,6 +119,8 @@ export const RATE_LIMITS: Readonly<Record<RateLimitScope, RateLimitPolicy>> = {
    */
   'simulator.compute': { limit: 30, windowSeconds: 60 },
   'analytics.expensive': { limit: 60, windowSeconds: 60 },
+  /* Chain, expirations, walls and signal together: about 30 stocks a minute. */
+  'options.data': { limit: 120, windowSeconds: 60 },
 
   'api.standard': { limit: 300, windowSeconds: 60 },
 };

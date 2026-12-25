@@ -61,10 +61,10 @@ export interface LockedNoticeProps {
  * a sentence with a link buried in it.
  */
 export function LockedNotice({ capability, source, variant = 'panel', className, label }: LockedNoticeProps) {
-  const { requestUpgrade } = useEntitlement();
+  const { requestUpgrade, signUpUnlocks } = useEntitlement();
   const copy = upgradeCopy(capability);
   const tier = upgradeTargetTier(capability);
-  const text = label ?? copy.lockedLabel;
+  const text = signUpUnlocks ? `สมัครฟรีเพื่อใช้ ${copy.title}` : label ?? copy.lockedLabel;
 
   return (
     <button
@@ -73,7 +73,7 @@ export function LockedNotice({ capability, source, variant = 'panel', className,
       data-testid={`locked-${capability}`}
       data-capability={capability}
       data-required-tier={tier}
-      aria-label={`${copy.title} — ต้องใช้แพ็กเกจ ${PLAN_DISPLAY_NAME[tier]}`}
+      aria-label={signUpUnlocks ? text : `${copy.title} — ต้องใช้แพ็กเกจ ${PLAN_DISPLAY_NAME[tier]}`}
       className={[
         'flex w-full min-w-0 items-center gap-2 rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--surface-elevated)] text-left text-[var(--text-secondary)] motion-safe:transition-colors hover:border-[var(--accent)] hover:text-[var(--text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
         variant === 'row' ? 'min-h-9 px-2.5 py-1 text-[11px]' : 'min-h-11 px-3 py-2.5 text-[13px]',

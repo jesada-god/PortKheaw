@@ -46,10 +46,14 @@ export function LockedFeatureButton({
   'aria-describedby': describedBy,
   'data-testid': testId,
 }: LockedFeatureButtonProps) {
-  const { can, requestUpgrade } = useEntitlement();
+  const { can, requestUpgrade, signUpUnlocks } = useEntitlement();
   const unlocked = can(capability);
   const tier = upgradeTargetTier(capability);
   const copy = upgradeCopy(capability);
+
+  const lockedReason = signUpUnlocks
+    ? `สมัครฟรีเพื่อใช้ ${copy.title}`
+    : `${copy.title} — ต้องใช้แพ็กเกจ ${PLAN_DISPLAY_NAME[tier]}`;
 
   if (unlocked) {
     return (
@@ -76,8 +80,8 @@ export function LockedFeatureButton({
       data-locked="true"
       data-capability={capability}
       data-required-tier={tier}
-      title={`${copy.title} — ต้องใช้แพ็กเกจ ${PLAN_DISPLAY_NAME[tier]}`}
-      aria-label={`${copy.title} — ต้องใช้แพ็กเกจ ${PLAN_DISPLAY_NAME[tier]}`}
+      title={lockedReason}
+      aria-label={lockedReason}
       className={[className ?? '', 'inline-flex items-center gap-1', lockedClassName ?? ''].join(' ')}
     >
       <Lock aria-hidden="true" size={12} className="shrink-0" />

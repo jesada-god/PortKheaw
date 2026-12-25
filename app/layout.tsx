@@ -13,6 +13,7 @@ import { appConfig } from '@/src/config/app';
 import { ThemeProvider } from '@/src/themes/ThemeProvider';
 import { themeBootstrap } from '@/src/themes/bootstrap';
 import { hasCapability } from '@/src/lib/subscription/capabilities';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
 import { AdminPreviewBanner } from '@/src/components/subscription/AdminPreviewBanner';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
@@ -165,6 +166,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
             tier={entitlement.effectiveAccessTier}
             authenticated={entitlement.authenticated}
             trialOffer={entitlement.trialOffer}
+            openAccess={OPEN_ACCESS}
           >
             <MainLayout
               authenticated={entitlement.authenticated}

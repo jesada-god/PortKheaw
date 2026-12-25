@@ -17,6 +17,8 @@ export interface UpgradeModalProps {
   request: { capability: SubscriptionCapability; source: string } | null;
   currentTier: SubscriptionTier;
   trialOffer: TrialOffer;
+  /** Everything is free to members, so the prompt asks for an account, not a plan. */
+  signUpUnlocks?: boolean;
   onClose(): void;
 }
 
@@ -32,7 +34,7 @@ export interface UpgradeModalProps {
  * Neither paid plan can be bought yet, so the only action is a link to the
  * subscription centre. There is no checkout here, real or simulated.
  */
-export function UpgradeModal({ request, currentTier, trialOffer, onClose }: UpgradeModalProps) {
+export function UpgradeModal({ request, currentTier, trialOffer, signUpUnlocks = false, onClose }: UpgradeModalProps) {
   if (!request) return null;
 
   const { capability, source } = request;
@@ -51,6 +53,34 @@ export function UpgradeModal({ request, currentTier, trialOffer, onClose }: Upgr
     });
     onClose();
   };
+
+  if (signUpUnlocks) {
+    const next = encodeURIComponent(window.location.pathname);
+    const action = 'flex min-h-11 w-full items-center justify-center rounded-xl px-4 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]';
+    return (
+      <ResponsiveDialog isOpen onClose={onClose} title={copy.title}>
+        <div className="space-y-4 text-sm text-[var(--text-secondary)]" data-testid="sign-up-prompt">
+          <p className="leading-6 text-[var(--text)]">{copy.benefit}</p>
+          <p className="leading-6">สมัครฟรีแล้วใช้ได้ทุกฟีเจอร์ในช่วงเปิดตัว ไม่ต้องผูกบัตร</p>
+          <Link
+            href={`/auth/sign-up?next=${next}`}
+            onClick={onCta}
+            data-testid="sign-up-cta"
+            className={`${action} bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)]`}
+          >
+            สมัครฟรี
+          </Link>
+          <Link
+            href={`/auth/sign-in?next=${next}`}
+            onClick={onClose}
+            className={`${action} border border-[var(--border-strong)] text-[var(--text)] hover:bg-[var(--surface-hover)]`}
+          >
+            มีบัญชีแล้ว เข้าสู่ระบบ
+          </Link>
+        </div>
+      </ResponsiveDialog>
+    );
+  }
 
   return (
     <ResponsiveDialog isOpen onClose={onClose} title={copy.title}>

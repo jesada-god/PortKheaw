@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { billingPlans, formatBillingBaht } from '@/src/lib/billing/billing-plans';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { TRIAL_ELIGIBILITY_SHORT } from '@/src/lib/subscription/trial';
 
 /**
@@ -12,8 +13,22 @@ import { TRIAL_ELIGIBILITY_SHORT } from '@/src/lib/subscription/trial';
  * `<details>` rather than a JavaScript accordion: it opens without hydration,
  * survives a failed bundle, and is searchable by the browser's own find.
  */
-const FAQ: readonly { question: string; answer: React.ReactNode }[] = [
+type FaqItem = { question: string; answer: React.ReactNode; selling?: true };
+
+const OPEN_ACCESS_FAQ: FaqItem = {
+  question: 'ใช้งานฟรีไหม',
+  answer: (
+    <>
+      ช่วงเปิดตัว สมัครสมาชิกแล้วใช้ได้ทุกฟีเจอร์ฟรี ไม่ต้องผูกบัตร
+      {' '}หากจะกลับมาเก็บค่าบริการ เราจะแจ้งให้ทราบล่วงหน้า
+    </>
+  ),
+};
+
+/** `selling` marks answers that only make sense while plans are on sale. */
+const FAQ: readonly FaqItem[] = [
   {
+    selling: true,
     question: 'ทดลอง Elite ฟรีได้อย่างไร',
     answer: (
       <>
@@ -26,6 +41,7 @@ const FAQ: readonly { question: string; answer: React.ReactNode }[] = [
     ),
   },
   {
+    selling: true,
     question: 'ส่วนลด Founder’s Club ใช้ได้กี่ครั้ง',
     answer: (
       <>
@@ -38,6 +54,7 @@ const FAQ: readonly { question: string; answer: React.ReactNode }[] = [
     ),
   },
   {
+    selling: true,
     question: 'จ่ายด้วยบัตรกับ PromptPay ต่างกันอย่างไร',
     answer: (
       <>
@@ -48,6 +65,7 @@ const FAQ: readonly { question: string; answer: React.ReactNode }[] = [
     ),
   },
   {
+    selling: true,
     question: 'ยกเลิกแพ็กเกจแล้วใช้ได้ถึงเมื่อไร',
     answer: (
       <>
@@ -57,6 +75,7 @@ const FAQ: readonly { question: string; answer: React.ReactNode }[] = [
     ),
   },
   {
+    selling: true,
     question: 'ลดระดับแพ็กเกจแล้วข้อมูลพอร์ตหายไหม',
     answer: (
       <>
@@ -108,11 +127,12 @@ function FaqLink({ href, children }: { href: string; children: React.ReactNode }
 }
 
 export function SupportFaq() {
+  const items = OPEN_ACCESS ? [OPEN_ACCESS_FAQ, ...FAQ.filter((item) => !item.selling)] : FAQ;
   return (
     <section className="min-w-0 space-y-3">
       <h2 className="text-base font-semibold text-[var(--text)]">คำถามที่พบบ่อย</h2>
       <div className="min-w-0 divide-y divide-[var(--border)] overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow)]">
-        {FAQ.map((item) => (
+        {items.map((item) => (
           <details key={item.question} className="group min-w-0">
             <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]">
               <span className="min-w-0">{item.question}</span>

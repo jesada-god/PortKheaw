@@ -40,6 +40,7 @@ import {
   PURCHASE_CONSENT_STALE_MESSAGE,
   type PurchaseConsentClaim,
 } from '@/src/lib/billing/purchase-consent';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { createClient } from '@/src/lib/supabase/server';
 
 /**
@@ -262,6 +263,16 @@ export async function startCheckoutAction(
   paymentMethod: string,
   consent: PurchaseConsentClaim,
 ): Promise<StartCheckoutResult> {
+  // Nothing is on sale while every feature is free. Renewals and the portal are other actions.
+  if (OPEN_ACCESS) {
+    record('billing_checkout_refused', 'open-access');
+    return {
+      ok: false,
+      code: 'BILLING_UNAVAILABLE',
+      message: 'ตอนนี้ใช้ได้ทุกฟีเจอร์ฟรี ยังไม่ต้องซื้อแพ็กเกจ',
+    };
+  }
+
   const client = await createClient();
   if (!client) {
     record('billing_checkout_failed', 'UNAVAILABLE');

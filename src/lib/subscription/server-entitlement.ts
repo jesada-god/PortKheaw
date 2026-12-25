@@ -2,6 +2,8 @@ import 'server-only';
 
 import { NextResponse } from 'next/server';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
+import { consumeRateLimit } from '@/src/lib/security/rate-limit';
+import { tooManyRequestsResponse } from '@/src/lib/security/request-guard';
 import { resolveRequestAccountAccess } from './account-access';
 import type { SubscriptionCapability } from './capabilities';
 import {
@@ -10,6 +12,7 @@ import {
   type EntitlementDenial,
   type RequestEntitlement,
 } from './entitlement-guard';
+import { OPEN_ACCESS } from './open-access';
 
 /**
  * Resolve the caller's entitlement for THIS request.
@@ -104,5 +107,17 @@ export async function guardRouteEntitlement(capability: SubscriptionCapability):
   }
 
   if (denial) return { denied: entitlementDenialResponse(denial), entitlement: null };
+
+  /*
+   * Options data spends provider quota, and while access is open a price no
+   * longer limits who asks for it. One allowance per account, counted in the
+   * database so it holds across instances. It fails open like every other limit.
+   */
+  if (OPEN_ACCESS && capability.startsWith('options.') && access.userId) {
+    const usage = await consumeRateLimit(null, { scope: 'options.data', userId: access.userId });
+    if (!usage.allowed) {
+      return { denied: tooManyRequestsResponse(usage.retryAfterSeconds), entitlement: null };
+    }
+  }
   return { denied: null, entitlement };
 }

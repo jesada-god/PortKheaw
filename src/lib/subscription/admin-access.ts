@@ -20,6 +20,7 @@
  * an API route and in a test.
  */
 
+import { OPEN_ACCESS_TIER } from './open-access';
 import type { SubscriptionTier } from './subscription-types';
 
 export const userRoles = ['user', 'admin'] as const;
@@ -90,6 +91,8 @@ export interface AccountAccessInput {
   previewExpiresAt: string | null;
   /** The database clock, so an expiry is never judged against a browser's idea of now. */
   now: string;
+  /** The launch switch (`OPEN_ACCESS`). Passed in so both states stay testable. */
+  openAccess?: boolean;
 }
 
 function previewHasLapsed(expiresAt: string | null, now: string): boolean {
@@ -109,6 +112,7 @@ function previewHasLapsed(expiresAt: string | null, now: string): boolean {
  *
  *   1. A non-administrator has no preview, whatever is stored against their
  *      account. Demoting an account withdraws its simulation in the same read.
+ *      Their access is their plan, or the whole product while `openAccess` is on.
  *   2. An administrator with no live preview has Elite access — the role grants
  *      the product, it does not grant a *subscription*.
  *   3. An administrator with a live preview has exactly that preview's tier.
@@ -124,7 +128,7 @@ export function resolveAccountAccess(input: AccountAccessInput): AccountAccess {
       role,
       isAdmin: false,
       subscriptionEffectiveTier,
-      effectiveAccessTier: subscriptionEffectiveTier,
+      effectiveAccessTier: input.openAccess ? OPEN_ACCESS_TIER : subscriptionEffectiveTier,
       adminPreviewMode: 'actual',
       previewExpiresAt: null,
     };

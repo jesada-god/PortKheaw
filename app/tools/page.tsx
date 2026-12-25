@@ -12,7 +12,7 @@ const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = { 'what-if': FlaskConic
 
 export default function ToolsPage() {
   const router = useRouter();
-  const { can, requestUpgrade } = useEntitlement();
+  const { can, requestUpgrade, openAccess, signUpUnlocks } = useEntitlement();
 
   /*
     A locked card opens the same upgrade prompt every other locked surface opens,
@@ -50,7 +50,9 @@ export default function ToolsPage() {
                   const tier = toolRequiredTier(tool);
                   const unlocked = can(tool.capability);
                   const Icon = TOOL_ICONS[tool.id] ?? FlaskConical;
-                  const planName = tier ? PLAN_DISPLAY_NAME[tier] : null;
+                  const planName = signUpUnlocks && !unlocked
+                    ? 'สมัครฟรี'
+                    : tier && !(openAccess && unlocked) ? PLAN_DISPLAY_NAME[tier] : null;
                   return (
                     <button
                       key={tool.id}
@@ -60,7 +62,7 @@ export default function ToolsPage() {
                       data-capability={tool.capability}
                       data-required-tier={tier ?? ''}
                       data-locked={unlocked ? 'false' : 'true'}
-                      aria-label={unlocked ? tool.question : `${tool.question} — ต้องใช้แพ็กเกจ ${planName ?? ''}`}
+                      aria-label={unlocked ? tool.question : signUpUnlocks ? `${tool.question} — สมัครฟรีเพื่อใช้งาน` : `${tool.question} — ต้องใช้แพ็กเกจ ${planName ?? ''}`}
                       className="press group flex min-w-0 items-start gap-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] sm:p-5"
                     >
                       <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent-soft)] text-[var(--accent)]"><Icon size={20} /></span>

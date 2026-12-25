@@ -12,6 +12,7 @@ import { createClient } from '@/src/lib/supabase/server';
 import { reauthMethodFor, signInIsFresh } from '@/src/lib/account/reauthentication';
 import { resolveRequestAccountAccess } from '@/src/lib/subscription/account-access';
 import { resolveAccountBadges } from '@/src/lib/subscription/account-badges';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { resolveAccountPlanSummary } from '@/src/lib/subscription/account-plan-summary';
 import { formatBangkokDateTime } from '@/src/lib/subscription/trial';
 
@@ -48,6 +49,8 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   };
   const badges = resolveAccountBadges(badgeInput);
   const planSummary = resolveAccountPlanSummary(badgeInput);
+  // Operators keep both lines: their role, preview and real plan still differ.
+  const openMember = OPEN_ACCESS && !access.isAdmin;
   const previewing = access.adminPreviewMode !== 'actual';
 
   return (
@@ -61,7 +64,9 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             <User size={36} />
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <AccountIdentity name={fullName} badges={badges} />
+            {openMember
+              ? <h2 className="truncate text-xl font-bold text-[var(--text)] sm:text-2xl">{fullName}</h2>
+              : <AccountIdentity name={fullName} badges={badges} />}
             <p className="truncate text-sm text-[var(--text-secondary)]">{user.email}</p>
           </div>
         </div>
@@ -89,7 +94,9 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
           {/* The heading names the section; the plan and the access grant are
               each labelled inside it, so neither can be read as the other. */}
           <h2 id="plan-summary-heading" className="sr-only">แพ็กเกจและสิทธิ์ของคุณ</h2>
-          <AccountPlanSummary summary={planSummary} />
+          {openMember
+            ? <p className="font-medium text-[var(--text)]">ใช้ฟรีทุกฟีเจอร์ในช่วงเปิดตัว</p>
+            : <AccountPlanSummary summary={planSummary} />}
 
           {previewing && access.previewExpiresAt && (
             <p
@@ -105,7 +112,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--border-strong)] px-4 text-sm font-medium text-[var(--text)] motion-safe:transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
           >
             <CreditCard aria-hidden="true" size={16} className="text-[var(--text-muted)]" />
-            จัดการแพ็กเกจ
+            {openMember ? 'ดูสิทธิ์ใช้งาน' : 'จัดการแพ็กเกจ'}
           </Link>
         </section>
 

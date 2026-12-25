@@ -14,6 +14,7 @@ import { DevicePreferences } from '@/src/components/settings/DevicePreferences';
 import { LegalSupportLinks } from '@/src/components/settings/LegalSupportLinks';
 import { NotificationPreferences } from '@/src/components/settings/NotificationPreferences';
 import { ThemeControls } from '@/src/themes/ThemeControls';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { SubscriptionRepository } from '@/src/lib/subscription/repository';
 import { resolveEffectiveTier } from '@/src/lib/subscription/resolve-effective-tier';
 import { planDescriptor } from '@/src/lib/subscription/plan-catalog';
@@ -69,9 +70,9 @@ export default async function SettingsPage({ searchParams }: {
           <Sparkles aria-hidden="true" size={20} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium text-[var(--text)]">แพ็กเกจของคุณ</span>
+          <span className="block font-medium text-[var(--text)]">{OPEN_ACCESS ? 'สิทธิ์ใช้งานของคุณ' : 'แพ็กเกจของคุณ'}</span>
           <span className="block text-xs text-[var(--text-muted)]">
-            {trialState.kind === 'trialing'
+            {OPEN_ACCESS ? 'ใช้ฟรีทุกฟีเจอร์ในช่วงเปิดตัว' : trialState.kind === 'trialing'
               ? 'กำลังทดลอง Elite อยู่'
               : trialState.kind === 'eligible'
                 ? `ตอนนี้ใช้ ${planDescriptor(effectiveTier).name} · ทดลอง Elite ฟรี 7 วันได้`

@@ -136,7 +136,7 @@ export function PortfolioManager({
 }) {
   const router = useRouter();
   const { addToast } = useToast();
-  const { requestUpgrade } = useEntitlement();
+  const { requestUpgrade, openAccess } = useEntitlement();
   const [pending, startTransition] = useTransition();
   const [goalScope, setGoalScope] = useState<PortfolioGoalScope>('selected');
   const [manageOpen, setManageOpen] = useState(false);
@@ -998,8 +998,8 @@ export function PortfolioManager({
       </form>
     </Modal>
 
-    <Modal isOpen={Boolean(limitType)} onClose={() => setLimitType(null)} title="พอร์ตเต็มตามแพ็กเกจ">
-      <p className="text-sm text-slate-300">แพ็กเกจ {effectiveTier.toUpperCase()} ใช้พอร์ต {limitType === 'OPTION' ? 'Options' : 'หุ้น/ETF'} ครบ {limitType ? portfolioCreationEntitlement(effectiveTier, limitType).maxCount : 0} พอร์ตแล้ว โปรด Archive พอร์ตที่ไม่ใช้ก่อนสร้างใหม่</p>
+    <Modal isOpen={Boolean(limitType)} onClose={() => setLimitType(null)} title={openAccess ? 'พอร์ตเต็มแล้ว' : 'พอร์ตเต็มตามแพ็กเกจ'}>
+      <p className="text-sm text-slate-300">{openAccess ? 'ใช้พอร์ต' : `แพ็กเกจ ${effectiveTier.toUpperCase()} ใช้พอร์ต`} {limitType === 'OPTION' ? 'Options' : 'หุ้น/ETF'} ครบ {limitType ? portfolioCreationEntitlement(effectiveTier, limitType).maxCount : 0} พอร์ตแล้ว โปรด Archive พอร์ตที่ไม่ใช้ก่อนสร้างใหม่</p>
       <div className="mt-5"><Button className="w-full" onClick={() => setLimitType(null)}>เข้าใจแล้ว</Button></div>
     </Modal>
   </>;
