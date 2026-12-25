@@ -33,6 +33,8 @@ function publicFailure(error: MarketDataError): string {
   return 'provider-unavailable';
 }
 
+const REFUSED_COOLDOWN_MS = 10 * 60_000;
+
 export class CandleMarketDataService {
   private readonly blockedUntil = new Map<string, number>();
 
@@ -156,7 +158,8 @@ export class CandleMarketDataService {
         failures.push(error);
         fallbackReasons.push(`${provider.id}:${publicFailure(error)}`);
         if (error.code === 'forbidden' || error.code === 'provider-unauthorized') {
-          this.blockedUntil.set(circuitKey, Number.POSITIVE_INFINITY);
+          // A block at the supplier's door usually lifts by itself; a server that never asked again would not notice.
+          this.blockedUntil.set(circuitKey, this.now() + REFUSED_COOLDOWN_MS);
         } else if (error.code === 'rate-limited') {
           this.blockedUntil.set(circuitKey, this.now() + (error.retryAfterSeconds ?? 60) * 1_000);
         }

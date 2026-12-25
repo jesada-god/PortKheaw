@@ -98,4 +98,12 @@ describe('batch market breadth', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(5);
     expect(peak).toBeLessThanOrEqual(3);
   });
+
+  it.each([[403, 1], [500, 2], [429, 2]])('asks again after HTTP %i only when that can help', async (status, times) => {
+    const fetchImpl = vi.fn(async () => new Response('', { status })) as unknown as typeof fetch;
+    const result = await loadAlpacaBreadthSnapshots(['AAPL'], { keyId: 'key', secretKey: 'secret', fetchImpl });
+    expect(fetchImpl).toHaveBeenCalledTimes(times);
+    expect(result.failureStatus).toBe(status);
+    expect(result.failedSymbols.has('AAPL')).toBe(true);
+  });
 });

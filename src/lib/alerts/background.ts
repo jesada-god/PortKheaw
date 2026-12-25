@@ -17,6 +17,7 @@ import { runEntitlementExpiryNotices } from '@/src/lib/billing/entitlement-expir
 import { runBillingReconciliation } from '@/src/lib/billing/reconciliation-run';
 import { adminReconciliationFailedNotification } from '@/src/lib/notifications/account-events';
 import { notifyAdmins } from '@/src/lib/notifications/dispatch';
+import { scrubText } from '@/src/lib/observability/error-report';
 import { captureServerError } from '@/src/lib/monitoring/report';
 import { canEvaluateAlert, targetObservation, type TargetObservation } from './observation';
 import { describeCondition } from './logic';
@@ -38,6 +39,9 @@ function windowStart(now: Date): string {
 function crossingKey(alertId: string, observedAt: string, session: string): string {
   return createHash('sha256').update(`${alertId}:${observedAt}:${session}`).digest('hex');
 }
+
+/** Why something failed, without whose it was. */
+const failureReason = (cause: unknown) => scrubText((cause as { message?: unknown } | null)?.message ?? 'unknown', 200);
 
 type PriceAlertRow = Database['public']['Tables']['price_alerts']['Row'];
 
@@ -321,8 +325,9 @@ export async function runDailySummaries(
       attempts += 1;
       try {
         if (await createDailySummary(client, setting, now)) result.generated += 1;
-      } catch {
+      } catch (cause) {
         result.unavailable += 1;
+        console.warn(JSON.stringify({ event: 'daily_summary_failed', reason: failureReason(cause) }));
       }
     }
     if (settings.length < SUMMARY_SCAN_PAGE_SIZE) break;
@@ -346,6 +351,8 @@ export interface BackgroundAlertSummary {
   reconciliationIssues: number;
   reconciliationUnavailable: number;
   quietItemsReleased: number;
+  /** More alerts were due than one run evaluates; the rest wait for the next. */
+  moreWaiting?: boolean;
 }
 
 export async function runBackgroundAlerts(
@@ -394,12 +401,15 @@ export async function runBackgroundAlerts(
     empty.quietItemsReleased = quietReleased ?? 0;
 
     const cutoff = new Date(now.getTime() - MIN_EVALUATION_INTERVAL_MS).toISOString();
-    const { data: alerts, error } = await client.from('price_alerts').select('*')
+    // One more than a run takes, only to learn whether any are left waiting.
+    const { data: due, error } = await client.from('price_alerts').select('*')
       .eq('enabled', true)
       .or(`last_evaluated_at.is.null,last_evaluated_at.lt.${cutoff}`)
       .order('last_evaluated_at', { ascending: true, nullsFirst: true })
-      .limit(ALERT_BATCH_SIZE);
+      .limit(ALERT_BATCH_SIZE + 1);
     if (error) throw error;
+    const alerts = (due ?? []).slice(0, ALERT_BATCH_SIZE);
+    if ((due?.length ?? 0) > ALERT_BATCH_SIZE) empty.moreWaiting = true;
 
     const symbols = [...new Set((alerts ?? []).map((alert) => alert.symbol))];
     const canonicalPrices = await loadPortfolioPrices(symbols, now);
@@ -474,8 +484,9 @@ export async function runBackgroundAlerts(
       const expiry = await runEntitlementExpiryNotices(client, now);
       empty.entitlementExpiryNotices = expiry.notified;
       empty.entitlementExpiryUnavailable = expiry.unavailable;
-    } catch {
+    } catch (cause) {
       empty.entitlementExpiryUnavailable += 1;
+      console.warn(JSON.stringify({ event: 'entitlement_expiry_failed', reason: failureReason(cause) }));
     }
 
     try {

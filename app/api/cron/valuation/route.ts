@@ -43,7 +43,7 @@ async function sec(url: string): Promise<unknown> {
 
 export async function GET(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  return observeJob('valuation', async () => {
+  return observeJob('valuation', async (outcome) => {
     const store = getValuationStore();
     const keyId = serverEnv.ALPACA_API_KEY_ID;
     const secretKey = serverEnv.ALPACA_API_SECRET_KEY;
@@ -65,6 +65,7 @@ export async function GET(request: NextRequest) {
           closes: (symbols, day, from) => loadMonthlyCloses(symbols, { http, keyId, secretKey, session: day, from }),
         },
       });
+      if ('pricesMissing' in report && report.pricesMissing) outcome({ status: 'partial', code: 'prices_missing' });
       console.info(JSON.stringify({ event: 'valuation_run', ...report }));
       return NextResponse.json({ data: report });
     } catch (error) {

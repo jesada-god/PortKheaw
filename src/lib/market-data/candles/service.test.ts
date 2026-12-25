@@ -48,6 +48,23 @@ describe('candle provider service', () => {
     expect(fallback).toHaveBeenCalledTimes(2);
   });
 
+  it('asks a provider that refused again after ten minutes, not never', async () => {
+    let now = 1_000;
+    const denied = vi.fn(async (input) => {
+      if (denied.mock.calls.length === 1) throw new MarketDataError('forbidden', 'blocked');
+      return result('denied', input);
+    });
+    const service = new CandleMarketDataService([provider('denied', YAHOO_CANDLE_CAPABILITIES, denied)], new SharedRequestCache(), () => now);
+    const input = { symbol: 'AAPL', interval: '1D', range: '5y', adjusted: true, session: 'regular' } as const;
+    await expect(service.getCandles(input)).rejects.toThrow();
+    now += 9 * 60_000;
+    // Another symbol each time: the request cache holds one symbol's failure by itself.
+    await expect(service.getCandles({ ...input, symbol: 'MSFT' })).rejects.toThrow();
+    expect(denied).toHaveBeenCalledTimes(1);
+    now += 2 * 60_000;
+    expect((await service.getCandles({ ...input, symbol: 'NVDA' })).data.provider).toBe('denied');
+  });
+
   it('respects Retry-After cooldown and then retries the provider', async () => {
     let now = 1_000;
     const limited = vi.fn(async (input) => {
