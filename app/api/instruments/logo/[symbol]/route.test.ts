@@ -44,6 +44,24 @@ describe('GET /api/instruments/logo/[symbol]', () => {
     expect(mocks.after).toHaveBeenCalledTimes(1);
   });
 
+  it('asks again by itself for a logo still being drawn, and only then', async () => {
+    vi.useFakeTimers();
+    mocks.refresh.mockResolvedValue(undefined);
+    mocks.resolve.mockResolvedValue({ status: 'none', retryAfterMs: 30_000, reason: 'lookup-http-202' });
+    expect((await get('RKLB')).headers.get('cache-control')).toContain('max-age=30,');
+    const work = mocks.after.mock.calls[0]![0]() as Promise<void>;
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(31_000);
+    await work;
+    expect(mocks.refresh).toHaveBeenCalledWith('RKLB');
+    vi.useRealTimers();
+    for (const none of [{ retryAfterMs: 3_600_000, reason: 'lookup-http-202' }, { retryAfterMs: 20_000, reason: 'missing' }]) {
+      mocks.resolve.mockResolvedValue({ status: 'none', ...none });
+      await get('RKLB');
+    }
+    expect(mocks.after).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a malformed ticker before touching storage', async () => {
     for (const bad of ['../secret', '^GSPC', 'A'.repeat(21)]) expect((await get(bad)).status).toBe(400);
     expect(mocks.resolve).not.toHaveBeenCalled();

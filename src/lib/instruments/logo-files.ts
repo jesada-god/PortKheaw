@@ -1,5 +1,5 @@
 import { normalizeLogoImage } from './logo-image';
-import { logoDomain, type LogoSource } from './logo-source';
+import { LOGO_INDEXING, logoDomain, type LogoSource } from './logo-source';
 import { isCurrentLogoVersion } from './logo-url';
 
 /**
@@ -21,6 +21,14 @@ const DAY = 24 * 60 * MINUTE;
 export const LOGO_RECHECK_MS = 60 * DAY;
 export const LOGO_MISSING_MS = 3 * DAY;
 export const LOGO_UNAVAILABLE_MS = 5 * MINUTE;
+/**
+ * A logo still being drawn is asked for again after 30 seconds, as the provider
+ * says, for the five minutes it keeps that work open. Asking only after that
+ * starts it over every time. Once the time is up it is left alone for an hour.
+ */
+export const LOGO_INDEXING_MS = 30_000;
+const INDEXING_WINDOW_MS = 5 * MINUTE;
+const LOGO_INDEXING_REST_MS = 60 * MINUTE;
 
 /** Longer than any fetch (two calls of 11s) plus the writes that follow it. */
 const LOCK_WINDOW_MS = 30_000;
@@ -46,6 +54,8 @@ interface LogoState {
   reason?: string | null;
   /** The website asked about instead of the ticker, if any. */
   domain?: string | null;
+  /** When the provider first said it was still drawing this logo. */
+  indexingSince?: number | null;
 }
 
 export type ResolvedLogo =
@@ -218,11 +228,18 @@ export class LogoFiles {
     }
 
     const checkedAt = this.now();
+    let indexingSince: number | null = null;
+    if (fetched.status === 'unavailable' && fetched.reason === LOGO_INDEXING) {
+      const since = previous?.domain === logoDomain(symbol) ? previous.indexingSince ?? checkedAt : checkedAt;
+      const open = checkedAt - since < INDEXING_WINDOW_MS;
+      indexingSince = open ? since : null;
+      recheckIn = open ? LOGO_INDEXING_MS : LOGO_INDEXING_REST_MS;
+    }
     const outcome = image ? (image.ok ? 'stored' : image.reason) : fetched.status;
     const reason = fetched.status === 'unavailable' ? fetched.reason
       : image?.ok || fetched.status === 'unchanged' ? null : outcome;
     const state: LogoState = {
-      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason, domain: logoDomain(symbol),
+      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason, domain: logoDomain(symbol), indexingSince,
     };
     await this.deps.storage.write(statePath(symbol), encodeJson(state), 'application/json');
     this.deps.log?.({

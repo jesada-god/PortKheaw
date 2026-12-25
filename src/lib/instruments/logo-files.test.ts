@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  LOGO_MISSING_MS,
+  LOGO_INDEXING_MS, LOGO_MISSING_MS,
   LOGO_RECHECK_MS,
   LOGO_UNAVAILABLE_MS,
   LogoFiles,
@@ -108,6 +108,21 @@ describe('LogoFiles', () => {
     expect(source).toHaveBeenCalledTimes(1);
     clock += 1;
     expect((await instance().resolve('NVDA')).status).toBe('found');
+  });
+
+  it('asks for a logo still being drawn every 30 seconds for five minutes, then rests', async () => {
+    source.mockResolvedValue({ status: 'unavailable', reason: 'lookup-http-202' });
+    const files = instance();
+    expect(await files.resolve('NEWCO')).toMatchObject({ status: 'none', retryAfterMs: LOGO_INDEXING_MS });
+    for (let asked = 1; asked < 10; asked += 1) {
+      clock += LOGO_INDEXING_MS;
+      expect(await files.resolve('NEWCO')).toMatchObject({ retryAfterMs: LOGO_INDEXING_MS });
+    }
+    clock += LOGO_INDEXING_MS;
+    expect(await files.resolve('NEWCO')).toMatchObject({ retryAfterMs: 60 * 60_000 });
+    expect(source).toHaveBeenCalledTimes(11);
+    clock += 60 * 60_000;
+    expect(await files.resolve('NEWCO')).toMatchObject({ retryAfterMs: LOGO_INDEXING_MS });
   });
 
   it('asks the source once for concurrent readers, within and across instances', async () => {
@@ -320,6 +335,12 @@ describe('createLogoSource', () => {
     const { calls, source: ask } = answering(found(), new Response(new Uint8Array([1])));
     expect(await ask('XOM', null)).toMatchObject({ status: 'found' });
     expect(calls[0]!.url).toBe('https://api.logo.dev/v2/brands/logo?domain=exxon.com');
+  });
+
+  it('uses the current website for Rocket Lab', async () => {
+    const { calls, source: ask } = answering(found(), new Response(new Uint8Array([1])));
+    await ask('RKLB', null);
+    expect(calls[0]!.url).toBe('https://api.logo.dev/v2/brands/logo?domain=rocketlabcorp.com');
   });
 
   it('does not download a picture it already holds', async () => {
