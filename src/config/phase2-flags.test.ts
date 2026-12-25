@@ -251,6 +251,6 @@ describe('a flag that is off costs nothing', () => {
     const load = page.indexOf('loadWatchlistPrices(watchlistSymbols');
     expect(guard).toBeGreaterThan(-1);
     expect(load).toBeGreaterThan(guard);
-    expect(page.slice(guard, load)).toContain('overviewPreview(');
+    expect(page.slice(guard, load)).toContain('overviewWatchlist(');
   });
 });

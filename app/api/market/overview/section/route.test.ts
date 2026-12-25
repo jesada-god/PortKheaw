@@ -11,15 +11,19 @@ const access = vi.hoisted(() => ({
   guardAuthenticatedMarketRoute: vi.fn(),
 }));
 
+const createClient = vi.hoisted(() => vi.fn(async (): Promise<unknown> => null));
+const watchlists = vi.hoisted(() => ({ getDefault: vi.fn(), listAll: vi.fn() }));
+
 vi.mock('@/src/lib/market-data/api-access', () => access);
 vi.mock('@/src/lib/overview/service', () => services);
 vi.mock('@/src/lib/overview/market-breadth', () => ({
   loadMarketBreadth: services.loadMarketBreadth,
 }));
-vi.mock('@/src/lib/supabase/server', () => ({ createClient: vi.fn(async () => null) }));
+vi.mock('@/src/lib/supabase/server', () => ({ createClient }));
 vi.mock('@/src/lib/watchlist/repository', () => ({
   WatchlistRepository: class {
-    async getDefault() { return { items: [] }; }
+    getDefault = watchlists.getDefault;
+    listAll = watchlists.listAll;
   },
 }));
 
@@ -66,6 +70,21 @@ describe('overview section retry route', () => {
     });
     expect(services.loadHomeMarketBoard).not.toHaveBeenCalled();
     expect(services.loadIndustryDashboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which list the reloaded rows came from, cut to the five the card shows', async () => {
+    vi.stubEnv('WATCHLIST_V2', 'true');
+    createClient.mockResolvedValueOnce({ auth: { getUser: async () => ({ data: { user: { id: 'user-1' } } }) } });
+    const items = ['A', 'B', 'C', 'D', 'E', 'F'].map((symbol) => ({ symbol, createdAt: '2026-01-01', pinned: false }));
+    watchlists.getDefault.mockResolvedValue({ id: 'two', name: 'Space', createdAt: '2026-01-02', items });
+    watchlists.listAll.mockResolvedValue([
+      { id: 'one', name: 'Main', createdAt: '2026-01-01', itemCount: 1 },
+      { id: 'two', name: 'Space', createdAt: '2026-01-02', itemCount: 6 },
+    ]);
+    const payload = await (await GET(request('watchlist'))).json();
+    vi.unstubAllEnvs();
+    expect(services.loadWatchlistPrices.mock.calls[0]![0]).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(payload.data.related.watchlistPreview).toMatchObject({ selectedId: 'two', hasMore: true });
   });
 
   it('loads breadth through its independent batch snapshot service', async () => {

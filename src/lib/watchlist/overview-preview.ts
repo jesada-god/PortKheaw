@@ -50,8 +50,17 @@
  * many are shown" a property of the viewport rather than of the product.
  */
 
+import type { WatchlistRecord, WatchlistSummary } from './types';
+
 /** How many rows the Overview preview shows. A cap on the data, on every screen. */
 export const OVERVIEW_PREVIEW_LIMIT = 5;
+
+/** What the card says about the rows it shows: the reader's lists, and which one they are from. */
+export interface OverviewWatchlistPreview {
+  lists: WatchlistSummary[];
+  selectedId: string;
+  hasMore: boolean;
+}
 
 /** The minimum a row needs for the preview to place it. */
 export interface PreviewCandidate {
@@ -120,4 +129,23 @@ export function resolveOverviewWatchlist<T extends { id: string; createdAt: stri
   if (chosen) return chosen;
   return [...lists].sort((left, right) =>
     left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id))[0]!;
+}
+
+/**
+ * The rows and the list they came from, as one answer. The page and the card's
+ * reload button both use it, so neither can change the rows and leave the
+ * switcher on another list.
+ */
+export function overviewWatchlist(selected: WatchlistRecord, lists: WatchlistSummary[]): {
+  symbols: string[];
+  preview: OverviewWatchlistPreview;
+} {
+  return {
+    symbols: overviewPreview(selected.items, selected.order).map((item) => item.symbol),
+    preview: {
+      lists,
+      selectedId: resolveOverviewWatchlist(lists, selected.id)?.id ?? selected.id,
+      hasMore: previewHasMore(selected.items.length),
+    },
+  };
 }

@@ -2,12 +2,7 @@ import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { createClient } from '@/src/lib/supabase/server';
 import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
-import {
-  overviewPreview,
-  previewHasMore,
-  resolveOverviewWatchlist,
-} from '@/src/lib/watchlist/overview-preview';
-import type { WatchlistSummary } from '@/src/lib/watchlist/types';
+import { overviewWatchlist, type OverviewWatchlistPreview } from '@/src/lib/watchlist/overview-preview';
 import { calculateOptionLedger } from '@/src/lib/portfolio/options/calculations';
 import { loadPortfolioOptionQuotes } from '@/src/lib/portfolio/options/quote-pipeline';
 import { getOptionsMarketDataService } from '@/src/lib/market-data/options';
@@ -92,11 +87,7 @@ export default async function Home() {
    * behind it. Null while `WATCHLIST_V2` is off, which is what keeps the
    * existing card byte-identical.
    */
-  let watchlistPreview: {
-    lists: WatchlistSummary[];
-    selectedId: string;
-    hasMore: boolean;
-  } | null = null;
+  let watchlistPreview: OverviewWatchlistPreview | null = null;
   /*
    * The list the page is actually about, kept whole.
    *
@@ -149,13 +140,7 @@ export default async function Home() {
     if (watchlistV2Enabled() && watchlistResult.status === 'fulfilled') {
       const selected = watchlistResult.value;
       const lists = await new WatchlistRepository(client).listAll().catch(() => []);
-      const preview = overviewPreview(selected.items, selected.order);
-      watchlistSymbols = preview.map((item) => item.symbol);
-      watchlistPreview = {
-        lists,
-        selectedId: resolveOverviewWatchlist(lists, selected.id)?.id ?? selected.id,
-        hasMore: previewHasMore(selected.items.length),
-      };
+      ({ symbols: watchlistSymbols, preview: watchlistPreview } = overviewWatchlist(selected, lists));
     }
 
     /*

@@ -21,6 +21,7 @@ export type OverviewSectionValue =
 export interface OverviewSectionRelated {
   breadth?: MarketBreadth | null;
   industryData?: OverviewDashboardData['industryData'];
+  watchlistPreview?: OverviewDashboardData['watchlistPreview'];
 }
 
 export function applyOverviewSectionUpdate(
@@ -71,7 +72,13 @@ export function applyOverviewSectionUpdate(
     };
   }
   if (section === 'watchlist') {
-    return { ...current, generatedAt, watchlist: value as OverviewPrice[] };
+    // The list may have been changed elsewhere since the page loaded: rows and switcher move together.
+    return {
+      ...current,
+      generatedAt,
+      watchlist: value as OverviewPrice[],
+      watchlistPreview: related?.watchlistPreview ?? current.watchlistPreview,
+    };
   }
   return { ...current, generatedAt, breadth: value as MarketBreadth | null };
 }

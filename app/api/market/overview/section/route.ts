@@ -11,6 +11,8 @@ import {
 } from '@/src/lib/overview/service';
 import { loadHomeMarketBoard } from '@/src/lib/market-overview/board';
 import { loadMarketBreadth } from '@/src/lib/overview/market-breadth';
+import { overviewWatchlist, type OverviewWatchlistPreview } from '@/src/lib/watchlist/overview-preview';
+import { watchlistV2Enabled } from '@/src/config/features';
 
 const sectionSchema = z.enum(['market', 'industries', 'watchlist', 'breadth']);
 
@@ -28,7 +30,7 @@ async function getHandler(request: NextRequest) {
   const generatedAt = new Date().toISOString();
   try {
     let value: unknown;
-    let related: {
+    let related: { watchlistPreview: OverviewWatchlistPreview } | {
       breadth?: unknown;
       industryData: {
         state: string;
@@ -44,9 +46,17 @@ async function getHandler(request: NextRequest) {
     } else if (parsed.data === 'watchlist') {
       const client = await createClient();
       const user = client ? (await client.auth.getUser()).data.user : null;
-      const symbols = client && user
-        ? (await new WatchlistRepository(client).getDefault()).items.map((item) => item.symbol)
-        : [];
+      let symbols: string[] = [];
+      if (client && user) {
+        const repository = new WatchlistRepository(client);
+        const selected = await repository.getDefault();
+        symbols = selected.items.map((item) => item.symbol);
+        if (watchlistV2Enabled()) {
+          const shown = overviewWatchlist(selected, await repository.listAll());
+          symbols = shown.symbols;
+          related = { watchlistPreview: shown.preview };
+        }
+      }
       value = await loadWatchlistPrices(symbols, new Date(generatedAt), true);
     } else if (parsed.data === 'breadth') {
       value = await loadMarketBreadth(new Date(generatedAt), true);

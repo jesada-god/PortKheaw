@@ -41,6 +41,14 @@ const base = {
 } satisfies OverviewDashboardData;
 
 describe('overview section retry isolation', () => {
+  it('moves the list switcher together with the reloaded watchlist rows', () => {
+    const lists = [{ id: 'a', name: 'A', createdAt: '', itemCount: 1 }, { id: 'b', name: 'B', createdAt: '', itemCount: 1 }];
+    const current = { ...base, watchlistPreview: { lists, selectedId: 'a', hasMore: false } };
+    const answer = { lists, selectedId: 'b', hasMore: false };
+    expect(applyOverviewSectionUpdate(current, 'watchlist', [], '', { watchlistPreview: answer }).watchlistPreview).toBe(answer);
+    expect(applyOverviewSectionUpdate(current, 'watchlist', [], '').watchlistPreview?.selectedId).toBe('a');
+  });
+
   it('updates only the requested section and preserves last-good siblings', () => {
     const marketBoard = testBoard();
     const current = { ...base, marketBoard };

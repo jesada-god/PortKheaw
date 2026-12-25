@@ -13,8 +13,7 @@ import {
   Star,
   TrendingUp,
 } from 'lucide-react';
-import { Fragment, useCallback, useMemo, useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
+import { Fragment, useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { chooseOverviewWatchlistAction } from '@/app/watchlist/actions';
 import { useLiveValuation } from '@/src/hooks/useLiveValuation';
 import type { LivePrices } from '@/src/hooks/useLivePrices';
@@ -477,31 +476,45 @@ function WatchlistSection({
     : [liveItems[0]!.sessionLabel, latestAsOf ? `อัปเดต ${formatBangkokDateTime(latestAsOf)}` : null]
       .filter(Boolean)
       .join(' · ');
-  const selected = preview?.lists.find((list) => list.id === preview.selectedId) ?? null;
-  const router = useRouter();
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const [switching, startChoosing] = useTransition();
+  /*
+    The tapped list lights up at once, while its prices are still on their way.
+    When the switch ends, saved or not, the server's answer is what shows.
+  */
+  const shownId = (switching ? choosing : null) ?? preview?.selectedId ?? null;
+  const selected = preview?.lists.find((list) => list.id === shownId) ?? null;
   const [peeked, setPeeked] = useState<string | null>(null);
   const peekedItem = items.find((item) => item.symbol === peeked);
   const peek = peekedItem && live(peekedItem);
-  const [, startChoosing] = useTransition();
-  const chooseList = useCallback((id: string) => {
+  // A finished switch can sit unpainted until something updates; see WatchlistV2Client.
+  const [, nudge] = useState(0);
+  useEffect(() => {
+    if (!switching) return;
+    const timer = window.setInterval(() => nudge((count) => count + 1), 200);
+    return () => window.clearInterval(timer);
+  }, [switching]);
+  const chooseList = (id: string) => {
+    if (id === shownId) return;
+    setChoosing(id);
     startChoosing(async () => {
       /*
         A failed write leaves the card on the list it was already showing, which
         is the honest outcome: nothing changed. It is deliberately not reported
         as an error toast — the reader's watchlists are all still there, and the
-        next tap is the retry.
+        next tap is the retry. The action revalidates this page, so its answer
+        already carries the new rows.
       */
-      const result = await chooseOverviewWatchlistAction(id);
-      if (result.ok) router.refresh();
+      await chooseOverviewWatchlistAction(id).catch(() => undefined);
     });
-  }, [router]);
+  };
   return (
     <section className="min-w-0 lg:mx-auto lg:w-full lg:max-w-[1200px]" data-testid="overview-watchlist">
       <SectionTitle
         title="หุ้นที่ติดตาม"
         action={(
           <span className="flex items-center gap-1">
-            <SeeAllLink href={preview ? `/watchlist?list=${encodeURIComponent(preview.selectedId)}` : '/watchlist'} />
+            <SeeAllLink href={preview ? `/watchlist?list=${encodeURIComponent(shownId ?? preview.selectedId)}` : '/watchlist'} />
             <RetryButton section="watchlist" loading={retrying} onRetry={onRetry} />
           </span>
         )}
@@ -527,9 +540,9 @@ function WatchlistSection({
               type="button"
               onClick={() => chooseList(list.id)}
               data-testid={`overview-watchlist-${list.id}`}
-              aria-pressed={list.id === preview.selectedId}
+              aria-pressed={list.id === shownId}
               className={`min-h-11 rounded-full px-3 text-[11px] font-semibold ${
-                list.id === preview.selectedId
+                list.id === shownId
                   ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'text-[var(--text-muted)]'
               }`}
@@ -539,12 +552,12 @@ function WatchlistSection({
           ))}
         </div>
       )}
-      {preview?.hasMore && selected && (
+      {!switching && preview?.hasMore && selected && (
         <p className="mb-2 text-[11px] text-[var(--text-muted)]" data-testid="overview-watchlist-more">
           แสดง {items.length} จาก {selected.itemCount} ตัวใน “{selected.name}”
         </p>
       )}
-      <div className="home-card min-w-0 px-4 pb-1 pt-3">
+      <div className={`home-card min-w-0 px-4 pb-1 pt-3 transition-opacity ${switching ? 'opacity-50' : ''}`} aria-busy={switching}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex gap-1" role="group" aria-label="กรองหุ้นที่ติดตาม">
             {([
