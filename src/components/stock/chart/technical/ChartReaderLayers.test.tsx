@@ -94,6 +94,23 @@ describe('what each tab draws', () => {
     expect(drawn()).toEqual(new Set(['current']));
   });
 
+  it('leaves only the price and the chosen studies on the clean chart', async () => {
+    answers.context = { signedIn: true, position: HELD, alerts: [] };
+    answers.news = { news: [story('a', `${days[90]}T15:00:00.000Z`)] };
+    const onToggle = vi.fn();
+    await mount({ onToggle, preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab: 'clean', ema20: true, rsi: true } });
+    const { overlay, newsMarkers, emaLines, rsi } = hoisted.chart!;
+    expect(overlay.lines.map((line) => line.id)).toEqual(['current']);
+    expect(overlay.bands).toEqual([]);
+    expect(newsMarkers).toEqual([]);
+    expect(emaLines.map((line) => line.id)).toContain('ema20');
+    expect(rsi).not.toBeNull();
+    expect(at('zone-basis')).toBeNull();
+    const macd = [...at('clean-chart-panel')!.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')].find((row) => row.textContent!.startsWith('MACD'))!;
+    await act(async () => macd.click());
+    expect(onToggle).toHaveBeenCalledWith('macd');
+  });
+
   it('highlights the zone picked in the list', async () => {
     await mount();
     const row = host.querySelector<HTMLElement>('li[data-testid^="sr-zone-"]')!;

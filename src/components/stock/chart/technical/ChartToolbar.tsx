@@ -132,21 +132,84 @@ function CheckMark({ checked }: { checked: boolean }) {
   );
 }
 
-function CheckRow({ label, checked, onToggle, hint, testId }: {
+type CheckRole = 'checkbox' | 'menuitemcheckbox';
+
+function CheckRow({ label, checked, onToggle, hint, testId, role = 'menuitemcheckbox' }: {
   label: string;
   checked: boolean;
   onToggle: () => void;
   hint?: ReactNode;
   testId?: string;
+  role?: CheckRole;
 }) {
   return (
     <div className="flex items-center gap-1">
-      <button type="button" role="menuitemcheckbox" aria-checked={checked} onClick={onToggle} className={`${ROW} ${checked ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`} data-testid={testId}>
+      <button type="button" role={role} aria-checked={checked} onClick={onToggle} className={`${ROW} ${checked ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`} data-testid={testId}>
         <CheckMark checked={checked} />
         <span className="min-w-0 truncate">{label}</span>
       </button>
       {hint}
     </div>
+  );
+}
+
+/**
+ * The switches for every study, shared by the toolbar menu and the clean-chart
+ * tab so the two can never offer different ones.
+ */
+export function IndicatorToggles({ preferences, onToggle, role = 'checkbox' }: {
+  preferences: ChartPreferences;
+  onToggle(key: ToolbarToggleKey): void;
+  /** `menuitemcheckbox` only inside a real menu. */
+  role?: CheckRole;
+}) {
+  const emaAllOn = preferences.ema20 && preferences.ema50 && preferences.ema100 && preferences.ema200;
+  const emaAnyOn = preferences.ema20 || preferences.ema50 || preferences.ema100 || preferences.ema200;
+  const { can } = useEntitlement();
+
+  const setAllEma = (next: boolean) => {
+    (['ema20', 'ema50', 'ema100', 'ema200'] as const).forEach((key) => {
+      if (preferences[key] !== next) onToggle(key);
+    });
+  };
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-1">
+        <span className="px-2 text-[13px] font-semibold text-[var(--text-muted)]">EMA</span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setAllEma(!emaAllOn)}
+            aria-pressed={emaAnyOn}
+            className="min-h-11 rounded-md px-2 text-[13px] text-[var(--text-secondary)] hover:bg-slate-800/70"
+          >
+            {emaAllOn ? 'ปิดทั้งหมด' : 'เปิดทั้งหมด'}
+          </button>
+          <InfoHint term="ema" align="end" />
+        </div>
+      </div>
+      <CheckRow role={role} label="EMA 20" checked={preferences.ema20} onToggle={() => onToggle('ema20')} />
+      <CheckRow role={role} label="EMA 50" checked={preferences.ema50} onToggle={() => onToggle('ema50')} />
+      <CheckRow role={role} label="EMA 100" checked={preferences.ema100} onToggle={() => onToggle('ema100')} />
+      <CheckRow role={role} label="EMA 200" checked={preferences.ema200} onToggle={() => onToggle('ema200')} />
+      <div className="mt-1">
+        <CheckRow role={role} label="RSI (14)" checked={preferences.rsi} onToggle={() => onToggle('rsi')} hint={<InfoHint term="rsi" align="end" />} />
+        <CheckRow role={role} label="MACD (12, 26, 9)" checked={preferences.macd} onToggle={() => onToggle('macd')} hint={<InfoHint term="macd" align="end" />} />
+        {/* Locked, it keeps its row and opens the upgrade prompt; nothing is calculated. */}
+        <LockedFeatureButton
+          capability="chart.vpvr"
+          source="chart.toolbar-vpvr"
+          pressed={preferences.vpvr}
+          onActivate={() => onToggle('vpvr')}
+          className={`${ROW} w-full ${preferences.vpvr && can('chart.vpvr') ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}
+          data-testid="toggle-vpvr"
+        >
+          {can('chart.vpvr') && <CheckMark checked={preferences.vpvr} />}
+          VPVR (วอลุ่มตามราคา)
+        </LockedFeatureButton>
+      </div>
+    </>
   );
 }
 
@@ -190,17 +253,9 @@ export function ChartToolbar({
   onToggleBenchmark,
   onResetView,
 }: ChartToolbarProps) {
-  const emaAllOn = preferences.ema20 && preferences.ema50 && preferences.ema100 && preferences.ema200;
-  const emaAnyOn = preferences.ema20 || preferences.ema50 || preferences.ema100 || preferences.ema200;
   const { can } = useEntitlement();
   const active = (['ema20', 'ema50', 'ema100', 'ema200', 'rsi', 'macd'] as const).filter((key) => preferences[key]).length
     + (preferences.vpvr && can('chart.vpvr') ? 1 : 0);
-
-  const setAllEma = (next: boolean) => {
-    (['ema20', 'ema50', 'ema100', 'ema200'] as const).forEach((key) => {
-      if (preferences[key] !== next) onToggle(key);
-    });
-  };
 
   return (
     <div className="flex flex-wrap items-center gap-2 px-4" data-testid="chart-toolbar">
@@ -216,40 +271,7 @@ export function ChartToolbar({
       />
 
       <Menu testId="indicators-trigger" label={`อินดิเคเตอร์${active ? ` ${active}` : ''}`}>
-        <div className="flex items-center justify-between gap-1 ">
-          <span className="px-2 text-[13px] font-semibold text-[var(--text-muted)]">EMA</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setAllEma(!emaAllOn)}
-              aria-pressed={emaAnyOn}
-              className="min-h-11 rounded-md px-2 text-[13px] text-[var(--text-secondary)] hover:bg-slate-800/70"
-            >
-              {emaAllOn ? 'ปิดทั้งหมด' : 'เปิดทั้งหมด'}
-            </button>
-            <InfoHint term="ema" align="end" />
-          </div>
-        </div>
-        <CheckRow label="EMA 20" checked={preferences.ema20} onToggle={() => onToggle('ema20')} />
-        <CheckRow label="EMA 50" checked={preferences.ema50} onToggle={() => onToggle('ema50')} />
-        <CheckRow label="EMA 100" checked={preferences.ema100} onToggle={() => onToggle('ema100')} />
-        <CheckRow label="EMA 200" checked={preferences.ema200} onToggle={() => onToggle('ema200')} />
-        <div className="mt-1">
-          <CheckRow label="RSI (14)" checked={preferences.rsi} onToggle={() => onToggle('rsi')} hint={<InfoHint term="rsi" align="end" />} />
-          <CheckRow label="MACD (12, 26, 9)" checked={preferences.macd} onToggle={() => onToggle('macd')} hint={<InfoHint term="macd" align="end" />} />
-          {/* Locked, it keeps its row and opens the upgrade prompt; nothing is calculated. */}
-          <LockedFeatureButton
-            capability="chart.vpvr"
-            source="chart.toolbar-vpvr"
-            pressed={preferences.vpvr}
-            onActivate={() => onToggle('vpvr')}
-            className={`${ROW} w-full ${preferences.vpvr && can('chart.vpvr') ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}
-            data-testid="toggle-vpvr"
-          >
-            {can('chart.vpvr') && <CheckMark checked={preferences.vpvr} />}
-            VPVR (วอลุ่มตามราคา)
-          </LockedFeatureButton>
-        </div>
+        <IndicatorToggles preferences={preferences} onToggle={onToggle} role="menuitemcheckbox" />
         <h3 className="mt-3 px-2 text-[13px] font-semibold text-[var(--text-muted)]">ชนิดกราฟ</h3>
         {/* One shared catalog, so the menu, the saved choice and the series factory agree. */}
         {CHART_TYPE_OPTIONS.map((option) => (

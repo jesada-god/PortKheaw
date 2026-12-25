@@ -2307,6 +2307,8 @@
  "ดูอีก": "See",
  "ข่าวหลังตลาดปิดนับเป็นวันซื้อขายถัดไป · ไม่ได้หมายความว่าข่าวทำให้ราคาขยับ": "News after the close counts toward the next trading day · It doesn't mean the news moved the price",
  "โซน": "Zones",
+ "กราฟเปล่า": "Clean",
+ "ไม่มีโซน แผน หรือจุดข่าวบนกราฟ เลือกอินดิเคเตอร์ที่อยากดูได้ที่นี่": "No zones, plan or news dots on the chart. Choose the indicators you want here.",
  "แผน": "Plan",
  "รายละเอียดบนกราฟ": "Chart details",
  "สัปดาห์ {0}": "Week of {0}",

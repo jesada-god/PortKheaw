@@ -171,15 +171,15 @@ describe('Stock Detail → Chart section order', () => {
     await act(async () => root.unmount());
   });
 
-  it('has three tabs, shows the body of one, and reports the one pressed', async () => {
+  it('has four tabs, shows the body of one, and reports the one pressed', async () => {
     const { host, root } = mount();
     const onTabChange = vi.fn();
-    const bodies = ['support-resistance-panel', 'sr-plan', 'options-levels'];
-    for (const [index, panelTab] of (['zone', 'plan', 'options'] as const).entries()) {
+    const bodies = ['clean-chart-panel', 'support-resistance-panel', 'sr-plan', 'options-levels'];
+    for (const [index, panelTab] of (['clean', 'zone', 'plan', 'options'] as const).entries()) {
       await act(async () => root.render(<TechnicalAnalysisChart {...props({ onTabChange, preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab } })} />));
       await act(async () => { await Promise.resolve(); });
       expect(order(host, bodies)).toEqual([bodies[index]]);
-      expect([...host.querySelectorAll('[data-testid^="chart-tab-"]')].map((tab) => tab.textContent)).toEqual(['โซน', 'แผน', 'ออปชัน']);
+      expect([...host.querySelectorAll('[data-testid^="chart-tab-"]')].map((tab) => tab.textContent)).toEqual(['กราฟเปล่า', 'โซน', 'แผน', 'ออปชัน']);
       expect(host.querySelector('[data-testid^="chart-tab-"][aria-pressed="true"]')?.getAttribute('data-testid')).toBe(`chart-tab-${panelTab}`);
     }
     await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="chart-tab-plan"]')!.click());

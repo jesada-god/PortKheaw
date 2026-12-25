@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ChartPanelTab } from '@/src/lib/analytics/timeframe';
 
 const TABS: readonly { id: ChartPanelTab; name: string }[] = [
+  { id: 'clean', name: 'กราฟเปล่า' },
   { id: 'zone', name: 'โซน' },
   { id: 'plan', name: 'แผน' },
   { id: 'options', name: 'ออปชัน' },
@@ -25,7 +26,7 @@ export function ChartPanelTabs({ tab, optionsAvailable, onSelect, children }: {
             aria-pressed={item.id === tab}
             onClick={() => onSelect(item.id)}
             data-testid={`chart-tab-${item.id}`}
-            className={`min-h-11 flex-1 rounded-[9px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${item.id === tab ? 'bg-[var(--surface-selected)] font-semibold text-[var(--accent)]' : 'text-[var(--text-secondary)]'}`}
+            className={`min-h-11 flex-auto whitespace-nowrap px-1.5 rounded-[9px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${item.id === tab ? 'bg-[var(--surface-selected)] font-semibold text-[var(--accent)]' : 'text-[var(--text-secondary)]'}`}
           >
             {item.name}
           </button>
