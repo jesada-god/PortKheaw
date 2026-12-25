@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { KheawBuddy } from '@/src/components/auth/KheawBuddy';
 import { AuthCard, AuthHeader, AuthShell } from '@/src/components/auth/AuthShell';
 import { AuthLink, AuthMailSentPanel } from '@/src/components/auth/AuthControls';
 import { NEUTRAL_RECOVERY_MESSAGE } from '@/src/components/auth/ForgotPasswordForm';
@@ -22,6 +23,7 @@ export default async function CheckEmailPage({
   return (
     <AuthShell>
       <AuthHeader compact />
+      <KheawBuddy greeting="ไปดูกล่องจดหมายกัน!" />
       <AuthCard>
         <AuthMailSentPanel
           title="ตรวจสอบอีเมลของคุณ"

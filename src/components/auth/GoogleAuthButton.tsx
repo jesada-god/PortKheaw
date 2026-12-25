@@ -86,7 +86,7 @@ export function GoogleAuthButton({ next, label }: { next: string; label: string 
         onClick={start}
         disabled={pending}
         aria-busy={pending}
-        className="inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-xl border px-5 text-base font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)] disabled:cursor-not-allowed disabled:opacity-70"
+        className="inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-2xl border px-5 py-3 text-base font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)] disabled:cursor-not-allowed disabled:opacity-70"
         style={{
           background: 'var(--auth-card-soft)',
           borderColor: 'var(--auth-input-border)',

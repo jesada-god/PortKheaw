@@ -1,93 +1,48 @@
 /**
- * The decorative market field behind the authentication pages.
+ * The scene behind the authentication pages: a meadow where the candlesticks
+ * grow like plants. Daytime in the light appearance, night in the dark one;
+ * both come from the same markup, painted by the tokens in auth.css.
  *
- * Deliberately a hand-written SVG rather than the charting library the rest of
- * the app uses: this draws no data, so pulling `lightweight-charts` (and a
- * canvas, and a client component) onto the sign-in page to produce a backdrop
- * would be paying the whole charting bundle for wallpaper. The geometry is a
- * fixed literal so server and client render identical markup — a randomised
- * pattern would hydrate mismatched.
- *
- * `aria-hidden` with no title: it carries no information a screen reader user
- * would be missing.
+ * Hand-written SVG with literal geometry: it draws no data, and server and
+ * client must render identical markup. `aria-hidden`: it carries no
+ * information a screen reader user would be missing.
  */
 
-/** [x, open, close, low, high] in the 0–400 × 0–720 viewBox. */
-const CANDLES: readonly (readonly [number, number, number, number, number])[] = [
-  [24, 556, 528, 566, 518],
-  [56, 528, 542, 552, 520],
-  [88, 542, 496, 550, 486],
-  [120, 496, 470, 508, 458],
-  [152, 470, 486, 496, 462],
-  [184, 486, 432, 492, 420],
-  [216, 432, 408, 444, 396],
-  [248, 408, 424, 434, 400],
-  [280, 424, 366, 430, 352],
-  [312, 366, 330, 378, 318],
-  [344, 330, 348, 356, 322],
-  [376, 348, 286, 354, 272],
+/** [x, wick top, body top, foot] in the 1440 × 360 meadow; each foot is behind the front hill. */
+const CANDLES: readonly (readonly [number, number, number, number])[] = [
+  [70, 150, 176, 270], [128, 116, 140, 270], [186, 134, 156, 270], [244, 76, 102, 270],
+  [1180, 112, 138, 270], [1240, 128, 150, 270], [1300, 64, 90, 270], [1360, 28, 54, 270],
 ];
 
-const TREND = CANDLES.map(([x, , close]) => `${x},${close}`).join(' ');
+const STARS: readonly (readonly [number, number, number])[] = [
+  [6, 12, 3], [14, 30, 2], [23, 8, 2], [31, 22, 3], [43, 6, 2], [57, 14, 2], [66, 28, 3], [72, 7, 2], [90, 34, 2], [95, 12, 3],
+];
+
+const CLOUD = 'M30 78 a26 26 0 0 1 4 -51 a38 38 0 0 1 70 -6 a30 30 0 0 1 48 20 a19 19 0 0 1 -4 37Z';
 
 export function AuthBackdrop() {
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'linear-gradient(165deg, var(--auth-field-top) 0%, var(--auth-field-mid) 46%, var(--auth-field-bottom) 100%)',
-        }}
-      />
-      <svg
-        data-auth-decor-drift
-        viewBox="0 0 400 720"
-        preserveAspectRatio="xMidYMax slice"
-        className="absolute inset-0 h-full w-full"
-        style={{ color: 'var(--auth-decor)' }}
-      >
-        <g opacity="0.30">
-          {CANDLES.map(([x, open, close, low, high]) => (
-            <g key={x}>
-              <line x1={x} x2={x} y1={low} y2={high} stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-              <rect
-                x={x - 7}
-                y={Math.min(open, close)}
-                width="14"
-                height={Math.max(Math.abs(open - close), 3)}
-                rx="3"
-                fill="currentColor"
-              />
-            </g>
-          ))}
-        </g>
-        <polyline
-          points={TREND}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.55"
-        />
-        <path
-          d="M376 286 L396 262 M396 262 L376 262 M396 262 L396 282"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          opacity="0.7"
-        />
+    <div aria-hidden="true" className="auth-scene">
+      {STARS.map(([x, y, size]) => (
+        <span key={x} className="auth-scene__star" style={{ left: `${x}%`, top: `${y}%`, width: size, height: size }} />
+      ))}
+      <span className="auth-scene__orb" />
+      {['a', 'b', 'c'].map((name) => (
+        <svg key={name} viewBox="0 0 180 80" className={`auth-scene__cloud auth-scene__cloud--${name}`} data-auth-decor-drift>
+          <path d={CLOUD} fill="currentColor" />
+        </svg>
+      ))}
+      <svg viewBox="0 0 1440 360" preserveAspectRatio="xMidYMax slice" className="auth-scene__meadow">
+        <path d="M0 190 Q260 90 560 190 T1080 170 T1440 130 V360 H0Z" fill="var(--auth-hill-back)" />
+        {CANDLES.map(([x, wick, top, foot], index) => (
+          <g key={x} data-auth-grow style={{ animationDelay: `${index * 70}ms` }}>
+            <path d={`M${x} ${wick} V${foot}`} stroke="var(--auth-candle-edge)" strokeWidth="5" strokeLinecap="round" />
+            <rect x={x - 17} y={top} width="34" height={foot - top - 24} rx="11" fill="var(--auth-candle)" stroke="var(--auth-candle-edge)" strokeWidth="4" />
+            <rect x={x - 9} y={top + 10} width="6" height={(foot - top) * 0.35} rx="3" fill="#FFF" opacity="0.55" />
+          </g>
+        ))}
+        <path d="M0 250 Q220 200 480 252 T960 250 T1440 236 V360 H0Z" fill="var(--auth-hill-front)" />
       </svg>
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(115% 68% at 50% 0%, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0) 62%)',
-        }}
-      />
     </div>
   );
 }

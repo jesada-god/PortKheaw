@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import dynamic from 'next/dynamic';
 import { AuthCard, AuthHeader, AuthShell, AuthTitle } from '@/src/components/auth/AuthShell';
-import { KheawMascot } from '@/src/components/auth/KheawMascot';
+import { KheawBuddy } from '@/src/components/auth/KheawBuddy';
 import { AuthDivider, AuthLink } from '@/src/components/auth/AuthControls';
 import { ConfigurationRequired } from '@/src/components/auth/ConfigurationRequired';
 import { SignInForm } from '@/src/components/auth/SignInForm';
@@ -42,6 +42,7 @@ export default async function SignInPage({
     <AuthShell>
       <AuthHeader />
       {memberCount !== null ? <LiveMemberCount initialCount={memberCount} /> : null}
+      <KheawBuddy greeting="สวัสดี! มาดูพอร์ตกันไหม" delight="ยินดีต้อนรับกลับมานะ!" />
       <AuthCard>
         <AuthTitle title="เข้าสู่ระบบ" description="เข้าสู่ระบบเพื่อดูและจัดการพอร์ตของคุณ" />
         {!isSupabaseConfigured ? <ConfigurationRequired /> : (
@@ -64,15 +65,6 @@ export default async function SignInPage({
           </>
         )}
       </AuthCard>
-      <div className="mt-5 flex items-center justify-center gap-3">
-        <KheawMascot size="sm" />
-        <p
-          className="max-w-[15rem] rounded-2xl px-3.5 py-2 text-xs leading-5"
-          style={{ background: 'rgba(255,255,255,0.12)', color: 'var(--auth-on-field)' }}
-        >
-          ให้ Kheaw ช่วยดูแลพอร์ตของคุณนะ
-        </p>
-      </div>
     </AuthShell>
   );
 }
