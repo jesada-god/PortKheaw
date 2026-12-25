@@ -643,6 +643,30 @@ html {
     }
   }
 
+  /* What a sheet stands on, below the screen's edge: a sheet pulled up past its
+     place, or springing back through it, shows more sheet and not the page. */
+  .sheet-skirt {
+    box-shadow: 0 24px 0 var(--surface), var(--shadow);
+  }
+
+  /* The title bar of a sheet is what a finger pulls it down by, so the browser is
+     told not to scroll from there. Pinch zoom stays. */
+  .sheet-handle {
+    touch-action: pinch-zoom;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  @media (min-width: 640px) {
+    .sheet-skirt { box-shadow: var(--shadow); }
+
+    .sheet-handle {
+      touch-action: auto;
+      -webkit-user-select: auto;
+      user-select: auto;
+    }
+  }
+
   .motion-toast-in {
     animation: pk-toast-in var(--duration-base) var(--ease-enter) backwards;
   }
