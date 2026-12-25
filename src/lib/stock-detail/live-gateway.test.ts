@@ -19,9 +19,14 @@ describe('liveGatewayAvailable', () => {
     expect(String(deps.fetcher.mock.calls[0][0])).toBe('https://gateway.example/healthz');
   });
 
-  it.each([404, 502, 503])('keeps the page on REST when the host answers %i', async (status) => {
+  it('keeps the page on REST when nothing is deployed at the address', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(await liveGatewayAvailable(setup(async () => new Response('gone', { status })))).toBe(false);
+    expect(await liveGatewayAvailable(setup(async () => new Response('gone', { status: 404 })))).toBe(false);
+  });
+
+  it.each([502, 503])('still allows the socket on %i, which a waking or restarting gateway answers', async (status) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await liveGatewayAvailable(setup(async () => new Response('', { status })))).toBe(true);
   });
 
   it('comes back by itself once the gateway does', async () => {

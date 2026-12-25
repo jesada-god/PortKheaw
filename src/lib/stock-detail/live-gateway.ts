@@ -16,9 +16,11 @@ const PUBLIC_ENV = {
  * Whether the browser should open the live price socket.
  *
  * A browser cannot learn that the gateway is gone without a failed handshake, so
- * the server asks its health path once a minute for everyone. Only a refusal
- * counts as gone: a slow or unreachable check leaves the socket allowed, and its
- * own REST fallback covers the page.
+ * the server asks its health path once a minute for everyone. Only a 404 counts
+ * as gone: it is what the host answers when nothing is deployed there. A 502 or
+ * 503 is also how a sleeping or restarting gateway answers the request that wakes
+ * it, so like a slow check it leaves the socket allowed; the socket retries, and
+ * its own REST fallback covers the page meanwhile.
  */
 export async function liveGatewayAvailable(
   { fetcher = fetch, env = PUBLIC_ENV, shared = cache }: {
@@ -35,7 +37,7 @@ export async function liveGatewayAvailable(
       const response = await fetcher(health, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
       void response.body?.cancel().catch(() => {});
       if (!response.ok) console.warn('[market-ws] gateway refused its health check', response.status);
-      return response.ok;
+      return response.status !== 404;
     }, POLICY);
     return value;
   } catch {
