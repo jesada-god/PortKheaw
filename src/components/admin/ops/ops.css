@@ -270,6 +270,8 @@
 .ops-week-ends { display: flex; justify-content: space-between; }
 .ops-week-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 4px; }
 .ops-week-pick b { min-width: 0; text-align: center; font-size: 15px; font-weight: 600; }
+.ops-week-pick button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 99px; background: var(--surface-elevated); font-size: 15px; white-space: nowrap; cursor: pointer; }
+.ops-week-pick button:hover { background: var(--surface-selected); }
 .ops-week-pick button:disabled { opacity: .4; cursor: default; }
 @media (min-width: 960px) {
   .ops-week-row { grid-template-columns: 150px minmax(0, 1fr) 64px; }
