@@ -10,10 +10,11 @@ import {
   METHOD_NAME, UNAVAILABLE_TEXT, assumptionRows, comparedToPrice, reasonText, type FormatPrice,
 } from '@/src/lib/valuation/presentation';
 import type { UnavailableReason, ValuationResult } from '@/src/lib/valuation/types';
+import styles from '../analysis.module.css';
 import { usePriceDisplay } from '../price-display';
 import { useValuation } from './useValuation';
 
-const TONE = { up: 'text-[var(--positive)]', down: 'text-[var(--negative)]', flat: 'text-[var(--flat)]' } as const;
+const TONE = { up: 'text-[var(--a-up)]', down: 'text-[var(--a-down-text)]', flat: 'text-[var(--a-ink-3)]' } as const;
 type Available = Extract<ValuationResult, { status: 'available' }>;
 
 /** มูลค่าเหมาะสม: one number we worked out, why, and the working on tap. */
@@ -31,12 +32,12 @@ export function FairValueSection({ symbol, isFund, price }: {
         : result.status === 'unavailable' ? result.reason : null;
 
   return (
-    <section aria-labelledby="fair-value-heading" data-testid="fair-value-card" className="min-w-0 rounded-2xl border border-border bg-bg-card p-4 md:p-5">
-      <h2 id="fair-value-heading" className="text-sm font-semibold text-text-main md:text-base">มูลค่าเหมาะสม</h2>
+    <section aria-labelledby="fair-value-heading" data-testid="fair-value-card" className={`${styles.section} ${styles.alt} min-w-0`}>
+      <h2 id="fair-value-heading" className={styles.label}>มูลค่าเหมาะสม</h2>
       {refused ? (
         <div className="mt-3">
-          <p className="text-base font-semibold text-[var(--text)]">ยังประเมินหุ้นนี้ไม่ได้</p>
-          <p className="mt-1 text-sm leading-6 text-[var(--text-muted)]">{UNAVAILABLE_TEXT[refused]}</p>
+          <p className={styles.h2}>ยังประเมินหุ้นนี้ไม่ได้</p>
+          <p className="mt-1 text-[15px] leading-7 text-[var(--a-ink-2)]">{UNAVAILABLE_TEXT[refused]}</p>
         </div>
       ) : (
         <DataState
@@ -49,7 +50,7 @@ export function FairValueSection({ symbol, isFund, price }: {
         </DataState>
       )}
       {result?.status === 'available' && !refused && (
-        <p className="mt-4 border-t border-[var(--hairline)] pt-3 text-[13px] leading-5 text-[var(--text-muted)]">ประเมินโดย PortKheaw จากงบล่าสุด · ไม่ใช่คำแนะนำซื้อขาย</p>
+        <p className={`${styles.small} mt-4`}>ประเมินโดย PortKheaw จากงบล่าสุด · ไม่ใช่คำแนะนำซื้อขาย</p>
       )}
     </section>
   );
@@ -62,13 +63,13 @@ function Value({ result, price }: { result: Available; price: number | null }) {
   const gap = comparedToPrice(result.value, price);
   return (
     <>
-      <p className="figure-lead mt-2 break-words text-3xl font-bold text-[var(--text)]" data-testid="fair-value-amount">{format(result.value)}</p>
-      {gap && <p className={`mt-1 text-sm font-semibold tabular-nums ${TONE[gap.direction]}`}>{gap.text}</p>}
-      <h3 className="mt-5 text-sm font-semibold text-[var(--text)]">เพราะอะไร</h3>
+      <p className="figure-lead mt-2 break-words text-[clamp(30px,9.7vw,38px)] font-semibold leading-[1.4] text-[var(--a-ink)]" data-testid="fair-value-amount">{format(result.value)}</p>
+      {gap && <p className={`mt-1 text-base font-semibold ${TONE[gap.direction]}`}>{gap.text}</p>}
+      <h3 className="mt-6 text-base font-semibold text-[var(--a-ink)]">เพราะอะไร</h3>
       <ul className="mt-2 grid gap-2">
         {result.reasons.map((reason) => (
-          <li key={reason.id} className="flex min-w-0 gap-2.5 text-sm leading-6 text-[var(--text-secondary)]">
-            <span aria-hidden="true" className="mt-[0.6rem] size-1.5 shrink-0 rounded-full bg-[var(--accent)]" />
+          <li key={reason.id} className="flex min-w-0 gap-2.5 text-[15px] leading-7 text-[var(--a-ink-2)]">
+            <span aria-hidden="true" className="mt-[0.7rem] size-1.5 shrink-0 rounded-full bg-[var(--a-ink-3)]" />
             <span className="min-w-0 break-words">{reasonText(reason, format)}</span>
           </li>
         ))}
@@ -78,7 +79,7 @@ function Value({ result, price }: { result: Available; price: number | null }) {
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(true)}
-        className="mt-3 flex min-h-11 items-center gap-1 rounded-[var(--radius-control)] text-sm font-semibold text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+        className={`${styles.link} mt-3 gap-1`}
       >
         ดูรายละเอียดการคำนวณ <ChevronRight aria-hidden="true" size={16} />
       </button>

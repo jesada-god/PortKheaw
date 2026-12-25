@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OptionsSrResult } from '@/src/lib/analytics/options-sr';
 import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
 import {
-  EMPTY_OVERLAY, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, fitPriceRange, spreadTags, spreadTagsAround, tagColor, zoneNearEdge,
+  EMPTY_OVERLAY, buildDrawnLevels, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, fitPriceRange, spreadTags, spreadTagsAround, tagColor, zoneNearEdge,
 } from './chart-levels';
 import { distanceText, money, scalePlan, scaleRow } from './price-scale';
 
@@ -79,6 +79,12 @@ describe('option levels', () => {
     expect(buildOptionLevels(at(120, 100, 80), 100, text, colors).map((line) => line.tag.text)).toEqual(['Call Wall  120', 'Max Pain  100', 'Put Wall  80']);
     expect(buildOptionLevels(at(120.5, 102.5, 79), 100, text, colors).map((line) => line.tag.text)).toEqual(['Max Pain  102.50']);
     expect(buildOptionLevels(null, 100, text, colors)).toEqual([]);
+  });
+
+  it('draws what the reader sent from the options page at its own price', () => {
+    const drawn = (id: string, price: number, optionType: 'call' | 'put') => ({ id, price, optionType, label: '', expiration: null, visible: true });
+    const lines = buildDrawnLevels([drawn('option:X', 105, 'call'), drawn('expected-move:2027-01-15:lower', 91.2, 'put'), drawn('expected-move:2027-01-15:upper', 108.8, 'call')], text, colors);
+    expect(lines.map((line) => [line.tag.text, line.price, line.dashed])).toEqual([['Call  105.00', 105, true], ['กรอบล่าง  91.20', 91.2, true], ['กรอบบน  108.80', 108.8, true]]);
   });
 });
 

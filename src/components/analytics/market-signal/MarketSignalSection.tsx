@@ -13,6 +13,9 @@ import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { MARKET_SIGNAL_HISTORY, MARKET_SIGNAL_MEASURED } from '@/src/config/signal';
 import { describeVerdict, marketStateLabel, strongTrendWithoutDirection } from '@/src/lib/analytics/market-signal/verdict';
+import type { MiniChartPoint } from '@/src/lib/stock-detail/mini-chart-view';
+import analysis from '@/src/components/stock/analysis.module.css';
+import { AnalysisSignal } from './AnalysisSignal';
 import { presentSignal } from './present-signal';
 import { reasonContextFor, reasonHeadline, reasonText, type ReasonBaseContext } from './reason-copy';
 
@@ -80,6 +83,8 @@ const SCORE_SCALE = 'ช่วง -100 ถึง +100 · เครื่อง�
 
 /** Said once, under the figure it qualifies, rather than in two blocks of the same dialog. */
 const AGREEMENT_NOT_A_CHANCE = 'ไม่ใช่ % โอกาสที่ราคาจะไปทางนั้น';
+
+const VOLUME_SOURCE_COPY = 'ปริมาณซื้อขายเป็นยอดรวมทั้งวันจากแท่งราคารายวัน เทียบกับค่าเฉลี่ย 20 วันของข้อมูลชุดเดียวกัน';
 
 /**
  * How many reasons the beginner layer draws before it starts counting.
@@ -368,6 +373,8 @@ export function MarketSignalSection({
   currency = null,
   priceScale = 1,
   daysToEarnings = null,
+  variant = 'card',
+  closes = null,
 }: {
   result: MarketSignalResult | null;
   capability?: SubscriptionCapability;
@@ -379,6 +386,10 @@ export function MarketSignalSection({
   priceScale?: number;
   /** The page's own day count, so a page left open agrees with itself. */
   daysToEarnings?: number | null;
+  /** `analysis` is the Analysis tab's open page; `card` is the contract's own card. */
+  variant?: 'card' | 'analysis';
+  /** Finished daily closes for the `analysis` chart, in the source currency. */
+  closes?: readonly MiniChartPoint[] | null;
 }) {
   const { can } = useEntitlement();
   const entitled = can(capability);
@@ -390,18 +401,63 @@ export function MarketSignalSection({
       capability={capability}
       livePrice={livePrice === null ? null : livePrice * priceScale}
       currency={currency}
+      variant={variant}
+      closes={closes === null || priceScale === 1 ? closes : closes.map((point) => ({ ...point, close: point.close * priceScale }))}
     />
   );
 }
 
-function MarketSignalContent({ result, entitled, capability, livePrice, currency }: {
+/** The Analysis tab's version of every state that has no signal to draw. */
+function AnalysisNotice({ title, children, testId }: { title: string; children: React.ReactNode; testId?: string }) {
+  return (
+    <section aria-label={CARD_TITLE} className={analysis.section} data-testid={testId}>
+      <p className={analysis.label}>แนวโน้มหุ้น</p>
+      <h2 className="mt-1 text-2xl font-semibold">{title}</h2>
+      <div className="mt-2 space-y-2 text-[15px] leading-7 text-[var(--a-ink-2)]">{children}</div>
+    </section>
+  );
+}
+
+/** What the reader has to know about the edges drawn on the chart. */
+function frameNotes(zones: MarketSignalZones | null | undefined): string[] {
+  if (!zones) return [];
+  const notes: string[] = [];
+  if (zones.pendingBreakout) notes.push(PENDING_ZONE_COPY.up);
+  else if (zones.pendingBreakdown) notes.push(PENDING_ZONE_COPY.down);
+  else if (zones.zone !== 'sideways') notes.push(ZONE_COPY[zones.zone]);
+  if (Math.min(zones.zoneAgeBars, zones.frameAgeBars) <= FRESH_ZONE_BARS) notes.push(FRESH_ZONE_COPY[zones.zone].replace(' · ', ''));
+  if (zones.mode === 'atr_band') notes.push(ZONE_FRAME_NOTE_COPY.atrBand.replace(' · ', ''));
+  return notes;
+}
+
+function MarketSignalContent({ result, entitled, capability, livePrice, currency, variant, closes }: {
   result: MarketSignalResult | null;
   entitled: boolean;
   capability: SubscriptionCapability;
   livePrice: number | null;
   currency: string | null;
+  variant: 'card' | 'analysis';
+  closes: readonly MiniChartPoint[] | null;
 }) {
   const [open, setOpen] = useState(false);
+  const onAnalysis = variant === 'analysis';
+  if (onAnalysis && !entitled) {
+    return (
+      <AnalysisNotice title="ดูแนวโน้มพร้อมเหตุผล" testId="technical-outlook-locked">
+        <p>หุ้นขึ้นหรือลง ดูจากหลักฐาน 4 ข้อ และราคาที่ต้องไปให้ถึงก่อนจะชัด</p>
+        <LockedNotice capability={capability} source="analysis.technical-outlook" />
+      </AnalysisNotice>
+    );
+  }
+  if (onAnalysis && (!result || result.status === 'insufficient-data')) {
+    return (
+      <AnalysisNotice title={result ? 'ข้อมูลยังไม่พอ' : 'ยังโหลดไม่ได้'}>
+        <p>{result ? 'ราคาย้อนหลังยังน้อยเกินไป จึงยังสรุปแนวโน้มไม่ได้' : 'โหลดแนวโน้มไม่สำเร็จ ลองเปิดหน้านี้ใหม่อีกครั้ง'}</p>
+        {result?.status === 'insufficient-data' ? <p className={analysis.small}>รายละเอียด: {result.reason}</p> : null}
+        {result?.warnings.map((warning) => <p key={warning} className={analysis.warn}>{warning}</p>)}
+      </AnalysisNotice>
+    );
+  }
   if (!entitled) {
     return (
       <section aria-label={CARD_TITLE} className="rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-5" data-testid="technical-outlook-locked">
@@ -562,6 +618,335 @@ function MarketSignalContent({ result, entitled, capability, livePrice, currency
   const earningsSaidHere = (result.gate?.earningsProximity === 'imminent' || result.gate?.earningsProximity === 'soon')
     && !(result.reasons.some((reason) => reason.id === 'earnings-proximity') && result.gate?.daysToEarnings !== null);
 
+  const dialog = (
+    <ResponsiveDialog
+      isOpen={open}
+      onClose={() => setOpen(false)}
+      /*
+        THE TITLE, WITH THE BIAS OUT OF IT TOO.
+
+        `SIDEWAYS • Neutral Bias` came off the card in the block above, on the
+        grounds that "bias" is a sentence about where price is going printed
+        over a footer saying the card does not say that. It was kept here on
+        the grounds that the dialog is where it sits beside the score it is
+        derived from — and it never did sit beside it. The score is §0, the
+        title is chrome above §0, and on a neutral card the two halves said
+        the same word twice ("ทำไมเป็น SIDEWAYS • Neutral Bias?").
+
+        Nothing is lost by dropping it. The lean is in the dialog three ways
+        over: signed in `signal-numbers`, spelled out in §1's sentence
+        ("แต่คะแนนรวมเอนไปทาง…"), and summed row by row in §3. The title now
+        asks the one question the reader tapped to have answered.
+      */
+      title={`ทำไมเป็น “${verdict.label}”`}
+    >
+      <div className={`space-y-6 text-sm text-[var(--text-secondary)] ${onAnalysis ? analysis.readable : ''}`}>
+        {/* The Analysis tab draws the chart instead, so the live price against the
+            two edges, the agreement and the volume note are kept here. */}
+        {onAnalysis ? (
+          <section data-testid="signal-live-position">
+            <p className="font-semibold text-[var(--text)]">{AGREEMENT_COPY[result.evidenceAgreementLabel]}</p>
+            {result.metrics.relativeVolume20 !== null ? (
+              <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{VOLUME_SOURCE_COPY}</p>
+            ) : null}
+            {result.zones ? (
+              <ZoneBar zones={result.zones} livePrice={livePrice} currency={currency} actionable={result.actionable ?? null} />
+            ) : null}
+          </section>
+        ) : null}
+        {/*
+          THE TWO NUMBERS, ON THE LAYER THAT CAN AFFORD THEM.
+
+          Both were on the beginner card and both were being read as odds.
+          Here each one gets what the card had no room for: the score gets an
+          axis printed under it, so -100 is visible and `+7` cannot be a
+          percentage of anything; the agreement gets its figure back beside
+          the word, with the same caveat it used to carry in the raw block at
+          the bottom of this dialog — said here, once, instead of there.
+
+          First in the dialog rather than last because this is what the reader
+          tapped through for. §2 says what the agreement figure is made of and
+          §3 sums the score row by row, both a scroll below.
+        */}
+        <section data-testid="signal-numbers">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+            <h3 className="font-semibold text-[var(--text)]">{SCORE_LABEL}</h3>
+            <span className="inline-flex min-h-11 items-center gap-2">
+              <strong className="font-mono text-lg text-[var(--text)]">{signed(result.score)}</strong>
+              <InfoHint term="directionalScore" align="end" />
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{SCORE_SCALE}</p>
+          <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+            <h3 className="font-semibold text-[var(--text)]">ความสอดคล้องของหลักฐาน</h3>
+            <span className="inline-flex min-h-11 items-center gap-2">
+              <strong className="font-mono text-[var(--text)]">{AGREEMENT_COPY[result.evidenceAgreementLabel]} · {result.evidenceAgreement}/100</strong>
+              <InfoHint term="signalConfidence" align="end" />
+            </span>
+          </div>
+          <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{AGREEMENT_NOT_A_CHANCE}</p>
+        </section>
+
+        <section>
+          <h3 className="font-semibold text-[var(--text)]">1. สถานะนี้แปลว่าอะไร</h3>
+          <p className="mt-2 leading-6" data-testid="signal-state-description">{beginnerDescription}</p>
+          {/* The base rate, which used to be drawn twice — once under the
+              state line and once here. It reads a measurement the beginner
+              layer has no room to qualify, so it is kept where the rest of
+              the working is, next to the reasons rather than instead of
+              them. */}
+          {sidewaysBaseRate ? (
+            <div className="mt-2 space-y-1 leading-6 text-[var(--text-muted)]" data-testid="signal-sideways-base-rate-dialog">
+              {sidewaysBaseRate.map((sentence) => <p key={sentence}>{sentence}</p>)}
+            </div>
+          ) : null}
+          {/* The label's own history, moved off the card with everything else
+              that is a measurement about the engine rather than about price.
+              Unchanged: same strip, same three disclosures. */}
+          {result.history ? <HistoryStrip history={result.history} /> : null}
+        </section>
+
+        {result.gate ? (
+          <section data-testid="signal-gate-explainer">
+            <h3 className="font-semibold text-[var(--text)]">ทำไมถึงไม่สรุปแรงกว่านี้</h3>
+            <p className="mt-2 leading-6">{BAND_COPY[result.gate.band]} (คะแนนรวม {signed(result.score)})</p>
+            {/*
+              WHAT THIS BLOCK NO LONGER SAYS, BECAUSE §5 ALREADY SAID IT.
+
+              It used to list `gate.conflicts` and print an earnings sentence,
+              and §5 two headings below carried the SAME two facts as reason
+              rows — `component-conflict` and `earnings-proximity`, raised by
+              the engine from the same two gate fields. Word for word in the
+              earnings case. A reader who reached the bottom of the dialog had
+              met each of them twice and had no way to tell whether the second
+              telling was a second finding.
+
+              Deduplicated toward §5, which is the fuller telling: its rows
+              say what the conflict MEANS and what a report does to a chart,
+              where these two only named them.
+
+              NOTHING IS DROPPED, and that is what the filters are for rather
+              than a plain deletion. `component-conflict` is one row however
+              many conflicts the gate holds — it names the EMA pair when there
+              is one and the structure pair otherwise — so a card with both
+              would lose the second if this list simply went away. So the list
+              stays and shows exactly the conflicts §5 does not reach; on the
+              ordinary one-conflict card that is none, and it draws nothing.
+              The earnings line is held to the same test: it is drawn only
+              when §5 has no row for it, which is when the gate published a
+              proximity but no day count for the reason to state.
+            */}
+            {unsaidConflicts.length ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {unsaidConflicts.map((conflict) => <li key={conflict}>{CONFLICT_COPY[conflict]}</li>)}
+              </ul>
+            ) : null}
+            {earningsSaidHere ? (
+              <p className="mt-2 leading-6">อีก {result.gate.daysToEarnings} วันจะประกาศงบ ซึ่งเป็นเหตุการณ์ที่กราฟยังมองไม่เห็น จึงลดความมั่นใจลง</p>
+            ) : null}
+            {result.flags.length > MAX_FLAG_CHIPS ? (
+              <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
+                สัญญาณอื่นที่พบ: {orderedFlags(result.flags).slice(MAX_FLAG_CHIPS).map((flag) => flagLabel(flag, result.dataGap)).join(' · ')}
+              </p>
+            ) : null}
+            {/*
+              The multipliers, in the order the product takes them. Confidence
+              is not a sum of parts any more, so showing parts that add up
+              would misdescribe it.
+
+              AND EVERY ONE OF THEM CARRIES THE FIGURE IT WAS DERIVED FROM.
+              Five of these six are `withFloor(measured, floor)` — the same
+              quantity section 2 reports raw — so the dialog was printing two
+              different numbers for one thing, in two blocks, with nothing
+              between them saying which was which: agreement 40 there and 70
+              here, regime clarity 40 there and 70 here, conflict 13 there and
+              88 here. A reader who reaches this dialog is the reader who
+              checks arithmetic, and two contradictory sets cost them the
+              whole page. So the raw figure is printed under the factor it
+              produced, in the same box, and the heading says which kind each
+              block is.
+            */}
+            <h4 className="mt-4 text-xs font-semibold text-[var(--text)]">ค่าที่ใช้คูณจริง (หลังยกด้วยค่าขั้นต่ำ)</h4>
+            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
+              ตัวเลขชุดนี้ไม่ใช่ค่าที่วัดได้ตรง ๆ — แต่ละตัวถูกยกขึ้นด้วยค่าขั้นต่ำ กันไม่ให้ตัวเดียวกดผลลัพธ์เหลือศูนย์
+              ค่าที่วัดได้จริงกำกับไว้ใต้แต่ละช่อง และอยู่ครบทุกตัวในหัวข้อ 2
+            </p>
+            <dl className="mt-2 grid grid-cols-2 gap-2 text-xs" data-testid="signal-confidence-factors">
+              <ConfidenceDetail
+                label="ฐานจากน้ำหนักหลักฐาน"
+                value={Math.round(result.gate.confidenceFactors.base)}
+                note={`วัดได้ ${result.confidenceBreakdown.evidenceStrength}%`}
+              />
+              <ConfidenceDetail
+                label="× ความครบของข้อมูล"
+                value={Math.round(result.gate.confidenceFactors.completeness * 100)}
+                note={`วัดได้ ${result.confidenceBreakdown.completeness}%`}
+              />
+              <ConfidenceDetail
+                label="× สัดส่วนหลักฐานที่ไปทางเดียวกัน"
+                value={Math.round(result.gate.confidenceFactors.agreement * 100)}
+                note={`วัดได้ ${result.confidenceBreakdown.agreement}%`}
+              />
+              <ConfidenceDetail
+                label="× ความชัดของภาวะตลาด"
+                value={Math.round(result.gate.confidenceFactors.regimeClarity * 100)}
+                note={`วัดได้ ${result.confidenceBreakdown.regimeClarity}%`}
+              />
+              {/* NOT a floored version of the row below it: this is the share
+                  that does NOT conflict, i.e. the complement of the measured
+                  penalty. Said as the complement rather than as "วัดได้",
+                  which would be a false claim about the same arithmetic. */}
+              <ConfidenceDetail
+                label="× หักความขัดแย้ง"
+                value={Math.round(result.gate.confidenceFactors.conflict * 100)}
+                note={`หลักฐานขัดแย้งกัน ${result.confidenceBreakdown.conflictPenalty}% จึงเหลือส่วนนี้`}
+              />
+              <ConfidenceDetail label="× ระยะถึงวันงบ" value={Math.round(result.gate.confidenceFactors.earnings * 100)} />
+            </dl>
+          </section>
+        ) : null}
+
+        <section>
+          <h3 className="font-semibold text-[var(--text)]">2. ระบบดูจากอะไร</h3>
+          <p className="mt-2 leading-6">ใช้แท่งราคารายวันที่ปิดแล้ว ดูจากเส้นค่าเฉลี่ยราคา แรงส่ง ความแรงของแนวโน้ม ปริมาณซื้อขาย และจุดสูงต่ำของราคา</p>
+          {/*
+            WHICH NUMBER THE HEADLINE IS, said before anything else in this
+            block.
+
+            `evidenceAgreement` is the payload's name for the COMPOSITE — the
+            same field as the deprecated `confidence`, the product of all six
+            terms. The row below called "Evidence agreement" was
+            `confidenceBreakdown.agreement`, which is one of those terms: the
+            share of evidence weight pointing the same way as the score. Two
+            different quantities, one name, four centimetres apart on one
+            page — 62 in the sentence and 84 in the box under it — and nothing
+            telling a reader they are not the same measurement disagreeing
+            with itself. The row is now named for what it measures and this
+            sentence says what the headline number is made of.
+          */}
+          <p className="mt-2 leading-6 text-[var(--text-muted)]">
+            ตัวเลข {result.evidenceAgreement}/100 ที่หัวหน้าต่างนี้ คือผลของทุกค่าด้านล่างนี้รวมกัน ไม่ใช่แถวใดแถวหนึ่งเพียงแถวเดียว
+            ตัวเลขทั้งสองชุดจึงไม่เท่ากัน และไม่ได้ขัดกัน
+            · จากการวัดย้อนหลังพบว่าตัวเลขนี้ไม่ได้บอกโอกาสที่ราคาจะไปทางที่ระบุ
+            ค่าสูงกับค่าต่ำให้ผลใกล้เคียงกัน จึงห้ามอ่านเป็นเปอร์เซ็นต์ความน่าจะเป็น
+          </p>
+          <h4 className="mt-3 text-xs font-semibold text-[var(--text)]">ค่าที่วัดได้จากข้อมูลจริง</h4>
+          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs" data-testid="signal-confidence-measured">
+            <ConfidenceDetail label="ความครบของข้อมูล" value={result.confidenceBreakdown.completeness} />
+            <ConfidenceDetail label="สัดส่วนหลักฐานที่ไปทางเดียวกัน" value={result.confidenceBreakdown.agreement} />
+            <ConfidenceDetail label="น้ำหนักหลักฐานรวม" value={result.confidenceBreakdown.evidenceStrength} />
+            <ConfidenceDetail label="วอลุ่มยืนยันทิศทาง" value={result.confidenceBreakdown.volumeConfirmation} />
+            <ConfidenceDetail label="ความชัดของภาวะตลาด" value={result.confidenceBreakdown.regimeClarity} />
+            <ConfidenceDetail label="สัดส่วนหลักฐานที่ขัดแย้งกัน" value={result.confidenceBreakdown.conflictPenalty} />
+          </dl>
+        </section>
+
+        <section>
+          <h3 className="font-semibold text-[var(--text)]">3. คะแนนมาจากอะไร</h3>
+          <div className="mt-3 space-y-2">
+            {(Object.entries(result.scoreBreakdown) as Array<[keyof typeof BREAKDOWN_COPY, (typeof result.scoreBreakdown)[keyof typeof result.scoreBreakdown]]>).map(([id, item]) => {
+              const copy = BREAKDOWN_COPY[id];
+              return (
+                <div key={id} className="border-t border-[var(--hairline)] py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-[var(--text)]">{copy.label}</p>
+                      <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{copy.helper}</p>
+                    </div>
+                    <p className="shrink-0 font-mono text-[var(--text)]">{item.points === null ? '—' : signed(item.points)} / {item.maxPoints}</p>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="flex items-center justify-between border-t border-[var(--hairline)] px-3 pt-3 font-semibold text-[var(--text)]">
+              <span>รวม</span>
+              <span className="font-mono">{signed(result.score)} / 100</span>
+            </div>
+          </div>
+        </section>
+
+        <ReasonList title="4. ปัจจัยสนับสนุน" reasons={supporting} empty="ยังไม่มีปัจจัยสนับสนุนเด่นที่ผ่านกฎ" context={reasonContext} metrics={result.metrics} />
+        <ReasonList title="5. ปัจจัยที่ต้องระวัง" reasons={cautions} empty="ยังไม่มีปัจจัยขัดแย้งเด่นที่ผ่านกฎ" context={reasonContext} metrics={result.metrics} />
+        <TextList title="6. สิ่งที่ยังไม่ยืนยัน" items={unconfirmed} empty="ตัวชี้วัดหลักพร้อมและยังไม่มีคำเตือนเพิ่มเติม" />
+
+        {result.zones ? (
+          <ZoneDetails zones={result.zones} actionable={result.actionable ?? null} atr={result.metrics.atr14} />
+        ) : null}
+
+        <section>
+          <h3 className="font-semibold text-[var(--text)]">ค่าที่วัดได้ทั้งหมด</h3>
+          <dl className="mt-2 divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
+            <Detail label="ราคาปิด" value={number(result.metrics.close)} />
+            <Detail label="EMA20 / EMA50 / EMA200" value={joined(result.metrics.ema20, result.metrics.ema50, result.metrics.ema200)} />
+            <Detail label="ความชัน EMA20 / 50 / 200" value={percentJoined(result.metrics.ema20SlopePct, result.metrics.ema50SlopePct, result.metrics.ema200SlopePct)} />
+            <Detail label="RSI14" value={number(result.metrics.rsi14)} />
+            <Detail label="MACD / เส้นสัญญาณ / แท่ง" value={joined(result.metrics.macd, result.metrics.macdSignal, result.metrics.macdHistogram)} />
+            <Detail label="ADX / +DI / -DI" value={joined(result.metrics.adx14, result.metrics.plusDi14, result.metrics.minusDi14)} />
+            <Detail label="ปริมาณเทียบค่าเฉลี่ย 20 วัน" value={result.metrics.relativeVolume20 === null ? '—' : `${number(result.metrics.relativeVolume20)}×`} />
+            <Detail label="Bollinger บน / กลาง / ล่าง" value={joined(result.metrics.bollingerUpper, result.metrics.bollingerMiddle, result.metrics.bollingerLower)} />
+            <Detail label="Keltner บน / กลาง / ล่าง" value={joined(result.metrics.keltnerUpper, result.metrics.keltnerMiddle, result.metrics.keltnerLower)} />
+            <Detail label="ราคาแกว่งแคบกว่าปกติ" value={result.metrics.squeezeOn === null ? '—' : result.metrics.squeezeOn ? 'ใช่' : 'ไม่ใช่'} />
+            <Detail label="ATR14" value={number(result.metrics.atr14)} />
+            <Detail label="ราคาปิดห่างจาก EMA20" value={percent(result.metrics.ema20DeviationPct)} />
+            <Detail label="ห่างจาก EMA20 เป็นกี่ ATR" value={result.metrics.atrNormalizedDistance === null ? '—' : `${number(result.metrics.atrNormalizedDistance)} ATR`} />
+            <Detail label="ปริมาณสะสม (OBV)" value={result.metrics.obvTrend === null ? '—' : OBV_COPY[result.metrics.obvTrend]} />
+            {/*
+              NOT the frame. These are the levels nearest the current price,
+              which is a different derivation from the swing anchors the zone
+              bar is cut with and routinely a very different pair of numbers —
+              39.27 / 46.41 here against a frame of 27.94 / 50.17. Under the
+              name "Support / Resistance", four rows above a block headed
+              กรอบราคา, they read as the same thing measured twice and wrong
+              once. `calculations.ts` says the card labels them as the nearest
+              levels; until now it did not.
+            */}
+            <Detail
+              label="แนวรับ / แนวต้านระยะใกล้"
+              value={joined(result.metrics.nearestSupport, result.metrics.nearestResistance)}
+            />
+            <Detail label="แรงส่งขัดกับราคา (Divergence)" value={result.metrics.divergence === null ? 'ไม่พบ' : result.metrics.divergence === 'bullish' ? 'ฝั่งขึ้น' : 'ฝั่งลง'} />
+          </dl>
+        </section>
+
+        <div className="text-xs leading-5 text-[var(--text-muted)]">
+          {/* The two headline figures used to be repeated here, in a second
+              vocabulary ("Score:") and with the caveat attached only to one
+              of them. They are the first thing in this dialog now, with the
+              axis and the caveat both — so this block is back to what it is
+              for: which candles, when, and which run. */}
+          <p>ใช้แท่งราคารายวันที่ปิดแล้ว {result.dataPoints.finalized} แท่ง</p>
+          <p>คำนวณเมื่อ {formatBangkokDateTime(result.calculatedAt)}</p>
+          {/* The run every measured figure on this card came from, so a
+              reader who wants to check one has a name to ask about. */}
+          <p>{MEASURED_FINDING} · {MEASURED_PROVENANCE}</p>
+          <p>รอบทดสอบ: {MARKET_SIGNAL_MEASURED.runId}</p>
+        </div>
+        {onAnalysis ? null : <SignalFooter />}
+      </div>
+    </ResponsiveDialog>
+  );
+
+  if (onAnalysis) {
+    return (
+      <>
+        <AnalysisSignal
+          result={result}
+          verdict={verdict}
+          adxNote={adxNote}
+          flags={orderedFlags(result.flags).map((flag) => flagLabel(flag, result.dataGap))}
+          notes={frameNotes(result.zones)}
+          closes={closes}
+          currency={currency}
+          label={CARD_TITLE}
+          detailsOpen={open}
+          onOpenDetails={() => setOpen(true)}
+          detailsLabel={ADVANCED_TOGGLE}
+        />
+        {dialog}
+      </>
+    );
+  }
+
   return (
     <section
       aria-label={CARD_TITLE}
@@ -666,7 +1051,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice, currency
       </div>
       {result.metrics.relativeVolume20 !== null ? (
         <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-volume-source">
-          ปริมาณซื้อขายเป็นยอดรวมทั้งวันจากแท่งราคารายวัน เทียบกับค่าเฉลี่ย 20 วันของข้อมูลชุดเดียวกัน
+          {VOLUME_SOURCE_COPY}
         </p>
       ) : null}
       {result.zones ? (
@@ -679,298 +1064,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice, currency
       ) : null}
       <SignalFooter />
 
-      <ResponsiveDialog
-        isOpen={open}
-        onClose={() => setOpen(false)}
-        /*
-          THE TITLE, WITH THE BIAS OUT OF IT TOO.
-
-          `SIDEWAYS • Neutral Bias` came off the card in the block above, on the
-          grounds that "bias" is a sentence about where price is going printed
-          over a footer saying the card does not say that. It was kept here on
-          the grounds that the dialog is where it sits beside the score it is
-          derived from — and it never did sit beside it. The score is §0, the
-          title is chrome above §0, and on a neutral card the two halves said
-          the same word twice ("ทำไมเป็น SIDEWAYS • Neutral Bias?").
-
-          Nothing is lost by dropping it. The lean is in the dialog three ways
-          over: signed in `signal-numbers`, spelled out in §1's sentence
-          ("แต่คะแนนรวมเอนไปทาง…"), and summed row by row in §3. The title now
-          asks the one question the reader tapped to have answered.
-        */
-        title={`ทำไมเป็น “${verdict.label}”`}
-      >
-        <div className="space-y-6 text-sm text-[var(--text-secondary)]">
-          {/*
-            THE TWO NUMBERS, ON THE LAYER THAT CAN AFFORD THEM.
-
-            Both were on the beginner card and both were being read as odds.
-            Here each one gets what the card had no room for: the score gets an
-            axis printed under it, so -100 is visible and `+7` cannot be a
-            percentage of anything; the agreement gets its figure back beside
-            the word, with the same caveat it used to carry in the raw block at
-            the bottom of this dialog — said here, once, instead of there.
-
-            First in the dialog rather than last because this is what the reader
-            tapped through for. §2 says what the agreement figure is made of and
-            §3 sums the score row by row, both a scroll below.
-          */}
-          <section data-testid="signal-numbers">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-              <h3 className="font-semibold text-[var(--text)]">{SCORE_LABEL}</h3>
-              <span className="inline-flex min-h-11 items-center gap-2">
-                <strong className="font-mono text-lg text-[var(--text)]">{signed(result.score)}</strong>
-                <InfoHint term="directionalScore" align="end" />
-              </span>
-            </div>
-            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{SCORE_SCALE}</p>
-            <div className="mt-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-              <h3 className="font-semibold text-[var(--text)]">ความสอดคล้องของหลักฐาน</h3>
-              <span className="inline-flex min-h-11 items-center gap-2">
-                <strong className="font-mono text-[var(--text)]">{AGREEMENT_COPY[result.evidenceAgreementLabel]} · {result.evidenceAgreement}/100</strong>
-                <InfoHint term="signalConfidence" align="end" />
-              </span>
-            </div>
-            <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{AGREEMENT_NOT_A_CHANCE}</p>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-[var(--text)]">1. สถานะนี้แปลว่าอะไร</h3>
-            <p className="mt-2 leading-6" data-testid="signal-state-description">{beginnerDescription}</p>
-            {/* The base rate, which used to be drawn twice — once under the
-                state line and once here. It reads a measurement the beginner
-                layer has no room to qualify, so it is kept where the rest of
-                the working is, next to the reasons rather than instead of
-                them. */}
-            {sidewaysBaseRate ? (
-              <div className="mt-2 space-y-1 leading-6 text-[var(--text-muted)]" data-testid="signal-sideways-base-rate-dialog">
-                {sidewaysBaseRate.map((sentence) => <p key={sentence}>{sentence}</p>)}
-              </div>
-            ) : null}
-            {/* The label's own history, moved off the card with everything else
-                that is a measurement about the engine rather than about price.
-                Unchanged: same strip, same three disclosures. */}
-            {result.history ? <HistoryStrip history={result.history} /> : null}
-          </section>
-
-          {result.gate ? (
-            <section data-testid="signal-gate-explainer">
-              <h3 className="font-semibold text-[var(--text)]">ทำไมถึงไม่สรุปแรงกว่านี้</h3>
-              <p className="mt-2 leading-6">{BAND_COPY[result.gate.band]} (คะแนนรวม {signed(result.score)})</p>
-              {/*
-                WHAT THIS BLOCK NO LONGER SAYS, BECAUSE §5 ALREADY SAID IT.
-
-                It used to list `gate.conflicts` and print an earnings sentence,
-                and §5 two headings below carried the SAME two facts as reason
-                rows — `component-conflict` and `earnings-proximity`, raised by
-                the engine from the same two gate fields. Word for word in the
-                earnings case. A reader who reached the bottom of the dialog had
-                met each of them twice and had no way to tell whether the second
-                telling was a second finding.
-
-                Deduplicated toward §5, which is the fuller telling: its rows
-                say what the conflict MEANS and what a report does to a chart,
-                where these two only named them.
-
-                NOTHING IS DROPPED, and that is what the filters are for rather
-                than a plain deletion. `component-conflict` is one row however
-                many conflicts the gate holds — it names the EMA pair when there
-                is one and the structure pair otherwise — so a card with both
-                would lose the second if this list simply went away. So the list
-                stays and shows exactly the conflicts §5 does not reach; on the
-                ordinary one-conflict card that is none, and it draws nothing.
-                The earnings line is held to the same test: it is drawn only
-                when §5 has no row for it, which is when the gate published a
-                proximity but no day count for the reason to state.
-              */}
-              {unsaidConflicts.length ? (
-                <ul className="mt-2 list-disc space-y-1 pl-5">
-                  {unsaidConflicts.map((conflict) => <li key={conflict}>{CONFLICT_COPY[conflict]}</li>)}
-                </ul>
-              ) : null}
-              {earningsSaidHere ? (
-                <p className="mt-2 leading-6">อีก {result.gate.daysToEarnings} วันจะประกาศงบ ซึ่งเป็นเหตุการณ์ที่กราฟยังมองไม่เห็น จึงลดความมั่นใจลง</p>
-              ) : null}
-              {result.flags.length > MAX_FLAG_CHIPS ? (
-                <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]">
-                  สัญญาณอื่นที่พบ: {orderedFlags(result.flags).slice(MAX_FLAG_CHIPS).map((flag) => flagLabel(flag, result.dataGap)).join(' · ')}
-                </p>
-              ) : null}
-              {/*
-                The multipliers, in the order the product takes them. Confidence
-                is not a sum of parts any more, so showing parts that add up
-                would misdescribe it.
-
-                AND EVERY ONE OF THEM CARRIES THE FIGURE IT WAS DERIVED FROM.
-                Five of these six are `withFloor(measured, floor)` — the same
-                quantity section 2 reports raw — so the dialog was printing two
-                different numbers for one thing, in two blocks, with nothing
-                between them saying which was which: agreement 40 there and 70
-                here, regime clarity 40 there and 70 here, conflict 13 there and
-                88 here. A reader who reaches this dialog is the reader who
-                checks arithmetic, and two contradictory sets cost them the
-                whole page. So the raw figure is printed under the factor it
-                produced, in the same box, and the heading says which kind each
-                block is.
-              */}
-              <h4 className="mt-4 text-xs font-semibold text-[var(--text)]">ค่าที่ใช้คูณจริง (หลังยกด้วยค่าขั้นต่ำ)</h4>
-              <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">
-                ตัวเลขชุดนี้ไม่ใช่ค่าที่วัดได้ตรง ๆ — แต่ละตัวถูกยกขึ้นด้วยค่าขั้นต่ำ กันไม่ให้ตัวเดียวกดผลลัพธ์เหลือศูนย์
-                ค่าที่วัดได้จริงกำกับไว้ใต้แต่ละช่อง และอยู่ครบทุกตัวในหัวข้อ 2
-              </p>
-              <dl className="mt-2 grid grid-cols-2 gap-2 text-xs" data-testid="signal-confidence-factors">
-                <ConfidenceDetail
-                  label="ฐานจากน้ำหนักหลักฐาน"
-                  value={Math.round(result.gate.confidenceFactors.base)}
-                  note={`วัดได้ ${result.confidenceBreakdown.evidenceStrength}%`}
-                />
-                <ConfidenceDetail
-                  label="× ความครบของข้อมูล"
-                  value={Math.round(result.gate.confidenceFactors.completeness * 100)}
-                  note={`วัดได้ ${result.confidenceBreakdown.completeness}%`}
-                />
-                <ConfidenceDetail
-                  label="× สัดส่วนหลักฐานที่ไปทางเดียวกัน"
-                  value={Math.round(result.gate.confidenceFactors.agreement * 100)}
-                  note={`วัดได้ ${result.confidenceBreakdown.agreement}%`}
-                />
-                <ConfidenceDetail
-                  label="× ความชัดของภาวะตลาด"
-                  value={Math.round(result.gate.confidenceFactors.regimeClarity * 100)}
-                  note={`วัดได้ ${result.confidenceBreakdown.regimeClarity}%`}
-                />
-                {/* NOT a floored version of the row below it: this is the share
-                    that does NOT conflict, i.e. the complement of the measured
-                    penalty. Said as the complement rather than as "วัดได้",
-                    which would be a false claim about the same arithmetic. */}
-                <ConfidenceDetail
-                  label="× หักความขัดแย้ง"
-                  value={Math.round(result.gate.confidenceFactors.conflict * 100)}
-                  note={`หลักฐานขัดแย้งกัน ${result.confidenceBreakdown.conflictPenalty}% จึงเหลือส่วนนี้`}
-                />
-                <ConfidenceDetail label="× ระยะถึงวันงบ" value={Math.round(result.gate.confidenceFactors.earnings * 100)} />
-              </dl>
-            </section>
-          ) : null}
-
-          <section>
-            <h3 className="font-semibold text-[var(--text)]">2. ระบบดูจากอะไร</h3>
-            <p className="mt-2 leading-6">ใช้แท่งราคารายวันที่ปิดแล้ว ดูจากเส้นค่าเฉลี่ยราคา แรงส่ง ความแรงของแนวโน้ม ปริมาณซื้อขาย และจุดสูงต่ำของราคา</p>
-            {/*
-              WHICH NUMBER THE HEADLINE IS, said before anything else in this
-              block.
-
-              `evidenceAgreement` is the payload's name for the COMPOSITE — the
-              same field as the deprecated `confidence`, the product of all six
-              terms. The row below called "Evidence agreement" was
-              `confidenceBreakdown.agreement`, which is one of those terms: the
-              share of evidence weight pointing the same way as the score. Two
-              different quantities, one name, four centimetres apart on one
-              page — 62 in the sentence and 84 in the box under it — and nothing
-              telling a reader they are not the same measurement disagreeing
-              with itself. The row is now named for what it measures and this
-              sentence says what the headline number is made of.
-            */}
-            <p className="mt-2 leading-6 text-[var(--text-muted)]">
-              ตัวเลข {result.evidenceAgreement}/100 ที่หัวหน้าต่างนี้ คือผลของทุกค่าด้านล่างนี้รวมกัน ไม่ใช่แถวใดแถวหนึ่งเพียงแถวเดียว
-              ตัวเลขทั้งสองชุดจึงไม่เท่ากัน และไม่ได้ขัดกัน
-              · จากการวัดย้อนหลังพบว่าตัวเลขนี้ไม่ได้บอกโอกาสที่ราคาจะไปทางที่ระบุ
-              ค่าสูงกับค่าต่ำให้ผลใกล้เคียงกัน จึงห้ามอ่านเป็นเปอร์เซ็นต์ความน่าจะเป็น
-            </p>
-            <h4 className="mt-3 text-xs font-semibold text-[var(--text)]">ค่าที่วัดได้จากข้อมูลจริง</h4>
-            <dl className="mt-2 grid grid-cols-2 gap-2 text-xs" data-testid="signal-confidence-measured">
-              <ConfidenceDetail label="ความครบของข้อมูล" value={result.confidenceBreakdown.completeness} />
-              <ConfidenceDetail label="สัดส่วนหลักฐานที่ไปทางเดียวกัน" value={result.confidenceBreakdown.agreement} />
-              <ConfidenceDetail label="น้ำหนักหลักฐานรวม" value={result.confidenceBreakdown.evidenceStrength} />
-              <ConfidenceDetail label="วอลุ่มยืนยันทิศทาง" value={result.confidenceBreakdown.volumeConfirmation} />
-              <ConfidenceDetail label="ความชัดของภาวะตลาด" value={result.confidenceBreakdown.regimeClarity} />
-              <ConfidenceDetail label="สัดส่วนหลักฐานที่ขัดแย้งกัน" value={result.confidenceBreakdown.conflictPenalty} />
-            </dl>
-          </section>
-
-          <section>
-            <h3 className="font-semibold text-[var(--text)]">3. คะแนนมาจากอะไร</h3>
-            <div className="mt-3 space-y-2">
-              {(Object.entries(result.scoreBreakdown) as Array<[keyof typeof BREAKDOWN_COPY, (typeof result.scoreBreakdown)[keyof typeof result.scoreBreakdown]]>).map(([id, item]) => {
-                const copy = BREAKDOWN_COPY[id];
-                return (
-                  <div key={id} className="border-t border-[var(--hairline)] py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-[var(--text)]">{copy.label}</p>
-                        <p className="mt-1 text-xs leading-5 text-[var(--text-muted)]">{copy.helper}</p>
-                      </div>
-                      <p className="shrink-0 font-mono text-[var(--text)]">{item.points === null ? '—' : signed(item.points)} / {item.maxPoints}</p>
-                    </div>
-                  </div>
-                );
-              })}
-              <div className="flex items-center justify-between border-t border-[var(--hairline)] px-3 pt-3 font-semibold text-[var(--text)]">
-                <span>รวม</span>
-                <span className="font-mono">{signed(result.score)} / 100</span>
-              </div>
-            </div>
-          </section>
-
-          <ReasonList title="4. ปัจจัยสนับสนุน" reasons={supporting} empty="ยังไม่มีปัจจัยสนับสนุนเด่นที่ผ่านกฎ" context={reasonContext} metrics={result.metrics} />
-          <ReasonList title="5. ปัจจัยที่ต้องระวัง" reasons={cautions} empty="ยังไม่มีปัจจัยขัดแย้งเด่นที่ผ่านกฎ" context={reasonContext} metrics={result.metrics} />
-          <TextList title="6. สิ่งที่ยังไม่ยืนยัน" items={unconfirmed} empty="ตัวชี้วัดหลักพร้อมและยังไม่มีคำเตือนเพิ่มเติม" />
-
-          {result.zones ? (
-            <ZoneDetails zones={result.zones} actionable={result.actionable ?? null} atr={result.metrics.atr14} />
-          ) : null}
-
-          <section>
-            <h3 className="font-semibold text-[var(--text)]">ค่าที่วัดได้ทั้งหมด</h3>
-            <dl className="mt-2 divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
-              <Detail label="ราคาปิด" value={number(result.metrics.close)} />
-              <Detail label="EMA20 / EMA50 / EMA200" value={joined(result.metrics.ema20, result.metrics.ema50, result.metrics.ema200)} />
-              <Detail label="ความชัน EMA20 / 50 / 200" value={percentJoined(result.metrics.ema20SlopePct, result.metrics.ema50SlopePct, result.metrics.ema200SlopePct)} />
-              <Detail label="RSI14" value={number(result.metrics.rsi14)} />
-              <Detail label="MACD / เส้นสัญญาณ / แท่ง" value={joined(result.metrics.macd, result.metrics.macdSignal, result.metrics.macdHistogram)} />
-              <Detail label="ADX / +DI / -DI" value={joined(result.metrics.adx14, result.metrics.plusDi14, result.metrics.minusDi14)} />
-              <Detail label="ปริมาณเทียบค่าเฉลี่ย 20 วัน" value={result.metrics.relativeVolume20 === null ? '—' : `${number(result.metrics.relativeVolume20)}×`} />
-              <Detail label="Bollinger บน / กลาง / ล่าง" value={joined(result.metrics.bollingerUpper, result.metrics.bollingerMiddle, result.metrics.bollingerLower)} />
-              <Detail label="Keltner บน / กลาง / ล่าง" value={joined(result.metrics.keltnerUpper, result.metrics.keltnerMiddle, result.metrics.keltnerLower)} />
-              <Detail label="ราคาแกว่งแคบกว่าปกติ" value={result.metrics.squeezeOn === null ? '—' : result.metrics.squeezeOn ? 'ใช่' : 'ไม่ใช่'} />
-              <Detail label="ATR14" value={number(result.metrics.atr14)} />
-              <Detail label="ราคาปิดห่างจาก EMA20" value={percent(result.metrics.ema20DeviationPct)} />
-              <Detail label="ห่างจาก EMA20 เป็นกี่ ATR" value={result.metrics.atrNormalizedDistance === null ? '—' : `${number(result.metrics.atrNormalizedDistance)} ATR`} />
-              <Detail label="ปริมาณสะสม (OBV)" value={result.metrics.obvTrend === null ? '—' : OBV_COPY[result.metrics.obvTrend]} />
-              {/*
-                NOT the frame. These are the levels nearest the current price,
-                which is a different derivation from the swing anchors the zone
-                bar is cut with and routinely a very different pair of numbers —
-                39.27 / 46.41 here against a frame of 27.94 / 50.17. Under the
-                name "Support / Resistance", four rows above a block headed
-                กรอบราคา, they read as the same thing measured twice and wrong
-                once. `calculations.ts` says the card labels them as the nearest
-                levels; until now it did not.
-              */}
-              <Detail
-                label="แนวรับ / แนวต้านระยะใกล้"
-                value={joined(result.metrics.nearestSupport, result.metrics.nearestResistance)}
-              />
-              <Detail label="แรงส่งขัดกับราคา (Divergence)" value={result.metrics.divergence === null ? 'ไม่พบ' : result.metrics.divergence === 'bullish' ? 'ฝั่งขึ้น' : 'ฝั่งลง'} />
-            </dl>
-          </section>
-
-          <div className="text-xs leading-5 text-[var(--text-muted)]">
-            {/* The two headline figures used to be repeated here, in a second
-                vocabulary ("Score:") and with the caveat attached only to one
-                of them. They are the first thing in this dialog now, with the
-                axis and the caveat both — so this block is back to what it is
-                for: which candles, when, and which run. */}
-            <p>ใช้แท่งราคารายวันที่ปิดแล้ว {result.dataPoints.finalized} แท่ง</p>
-            <p>คำนวณเมื่อ {formatBangkokDateTime(result.calculatedAt)}</p>
-            {/* The run every measured figure on this card came from, so a
-                reader who wants to check one has a name to ask about. */}
-            <p>{MEASURED_FINDING} · {MEASURED_PROVENANCE}</p>
-            <p>รอบทดสอบ: {MARKET_SIGNAL_MEASURED.runId}</p>
-          </div>
-          <SignalFooter />
-        </div>
-      </ResponsiveDialog>
+      {dialog}
     </section>
   );
 }

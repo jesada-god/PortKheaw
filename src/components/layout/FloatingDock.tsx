@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, useTransition } from 'react';
-import { anonymousNavItems, isNavItemActive, primaryNavItems } from '@/src/config/navigation';
+import { dockNavItems, isNavItemActive } from '@/src/config/navigation';
 import { returnToHome } from '@/src/lib/navigation/history';
 import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { createDockMotion, type DockMotion } from './dock-motion';
@@ -31,13 +31,15 @@ interface Press {
   detach: () => void;
 }
 
-export default function FloatingDock({ authenticated }: {
+export default function FloatingDock({ authenticated, isAdmin }: {
   /**
    * Resolved on the server, in the root layout, and passed down. Discovering it
    * here would cost a round trip per page and hydrate against markup the server
    * rendered with a different number of destinations.
    */
   authenticated: boolean;
+  /** The stored role, resolved in the same place. Adds the operator console's slot. */
+  isAdmin: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -45,7 +47,7 @@ export default function FloatingDock({ authenticated }: {
   const hidden = useHideOnScroll();
   // Everything below reads this list, never `primaryNavItems`: the render and
   // the drag have to agree on what each slot is.
-  const navItems = authenticated ? primaryNavItems : anonymousNavItems(pathname);
+  const navItems = dockNavItems({ authenticated, isAdmin, pathname });
   const activeIndex = navItems.findIndex((item) => isNavItemActive(pathname, item.href));
   // Only for the server's markup. Afterwards the motion owns the pill's style, so
   // this must not change or React would write over it.
@@ -185,6 +187,7 @@ export default function FloatingDock({ authenticated }: {
             <li key={item.href} className="dock__slot">
               <Link
                 href={item.href}
+                prefetch={item.prefetch}
                 aria-label={item.name}
                 title={item.name}
                 aria-current={active ? 'page' : undefined}

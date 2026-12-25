@@ -1,6 +1,14 @@
 import Link from 'next/link';
 import type { MarketEventsCardView } from '@/src/lib/market-events/card-view';
+import type { MarketEventImportance } from '@/src/lib/market-events/types';
 import { SeeAllLink } from '@/src/components/dashboard/overview-ui';
+
+/** The calendar's red, amber and gray, as text. The word under the name says the same. */
+const IMPORTANCE_TEXT: Record<MarketEventImportance, { name: string; label: string }> = {
+  high: { name: 'text-[var(--negative)]', label: 'text-[var(--negative)]' },
+  medium: { name: 'text-[var(--warning)]', label: 'text-[var(--warning)]' },
+  low: { name: 'text-[var(--text)]', label: 'text-[var(--text-muted)]' },
+};
 
 /**
  * เหตุการณ์ถัดไป — the next three releases on Home, in Bangkok time.
@@ -48,10 +56,10 @@ export function NextEventsCard({ view }: { view: MarketEventsCardView }) {
                     </span>
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] text-[var(--text)]">
+                    <span className={`block text-[length:var(--text-body)] font-semibold leading-[var(--leading-thai)] ${IMPORTANCE_TEXT[item.importance].name}`}>
                       {item.nameTh}
                     </span>
-                    <span className="block text-[length:var(--text-caption)] leading-[var(--leading-thai)] text-[var(--text-muted)]">
+                    <span className={`block text-[length:var(--text-caption)] leading-[var(--leading-thai)] ${IMPORTANCE_TEXT[item.importance].label}`}>
                       {item.importanceTh}
                     </span>
                   </span>

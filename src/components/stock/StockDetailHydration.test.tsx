@@ -327,7 +327,7 @@ describe('Stock Detail hydration regression', () => {
     await act(async () => analysis?.click());
     await vi.waitFor(() => {
       expect(container.textContent).toContain('55.00 USD');
-      expect(container.textContent).toContain('สัญญาณทางเทคนิค · รายวัน');
+      expect(container.textContent).toContain('แนวโน้มหุ้น');
     });
 
     const valueCard = container.querySelector('[data-testid="fair-value-card"]');
@@ -345,7 +345,10 @@ describe('Stock Detail hydration regression', () => {
        gloss now set beside the state name rather than under it. */
     expect(signalCard?.textContent).not.toContain('BULLISH');
     expect(signalCard?.textContent).toContain('เป็นขาขึ้น');
-    expect(signalCard?.textContent).toContain('หลักฐานไปทางเดียวกันบ้าง');
+    // The four readings behind it, counted: all four of this fixture's lean up.
+    expect(signalCard?.querySelector('[data-testid="signal-evidence-count"]')?.textContent).toBe('▼ ลง 0ขึ้น 4 ▲');
+    // Said under the value we worked out, and once for the whole page at its end.
+    expect(container.textContent?.match(/ไม่ใช่คำแนะนำซื้อขาย/g)).toHaveLength(2);
     expect(signalCard?.textContent).not.toContain('55.00 USD');
 
     const detailsButton = [...container.querySelectorAll('button')].find((button) => button.textContent?.includes('ดูรายละเอียดการคำนวณ'));

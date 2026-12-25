@@ -47,7 +47,8 @@ import { ChartReadout, type ReadoutStudy } from './ChartReadout';
 import { ChartAttribution } from '../ChartAttribution';
 import { TechnicalChartHost, type CompareLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
 import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
-import { buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, volumeProfileLevels, type ChartOverlay } from './chart-levels';
+import { readDrawnLines } from '@/src/lib/stock-detail/drawn-lines';
+import { buildDrawnLevels, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, volumeProfileLevels, type ChartOverlay } from './chart-levels';
 import { ChartPanelTabs } from './ChartPanelTabs';
 import { ZoneTradePlanCard } from './ZoneTradePlanCard';
 import { ZONE_BACKTEST_FINDING } from './zone-backtest';
@@ -356,6 +357,7 @@ export function TechnicalAnalysisChart({
   // The canvas needs literal colours, and the light tokens are much darker than
   // the dark ones, so they come from the live appearance.
   const themeColors = useChartThemeColors();
+  const drawnLines = useMemo(() => (tab === 'options' ? readDrawnLines(symbol) : []), [tab, symbol]);
   const overlay = useMemo<ChartOverlay>(() => {
     const text = { precision: pricePrecision, scale: priceScale };
     const zoneLevels = tab === 'zone'
@@ -374,6 +376,7 @@ export function TechnicalAnalysisChart({
         ...zoneLevels.lines,
         ...(tab === 'plan' ? buildPlanLevels(zonePlan, text, themeColors) : []),
         ...(tab === 'options' ? buildOptionLevels(optionsSr.result, acceptedPrice, text, themeColors) : []),
+        ...buildDrawnLevels(drawnLines, text, themeColors),
         ...volumeProfileLevels(profile.lines, text, themeColors),
         ...(heldCost && tab !== 'options' ? [costLine(heldCost.averageCost, text, themeColors)] : []),
         // Last, so nothing at the same price is painted over it.
@@ -381,7 +384,7 @@ export function TechnicalAnalysisChart({
       ],
       ...(profile.histogram ? { histogram: profile.histogram } : {}),
     };
-  }, [tab, zones, selectedZone, acceptedPrice, pricePrecision, priceScale, themeColors, visibleProfile, showVpvr, zonePlan, optionsSr.result, heldCost]);
+  }, [tab, zones, selectedZone, acceptedPrice, pricePrecision, priceScale, themeColors, visibleProfile, showVpvr, zonePlan, optionsSr.result, drawnLines, heldCost]);
 
   // ── Live tick: candle and volume always move together ──────────────────────
   useEffect(() => {

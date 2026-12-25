@@ -1,4 +1,3 @@
-import type { DisplayDataStatus } from '@/src/components/market-data/DataProvenance';
 import { OPTIONS_SIGNAL_CONFIG } from '@/src/lib/analytics/options-signal/config';
 import type {
   IvLevel,
@@ -27,6 +26,8 @@ export interface SignalPresentation {
    */
   thai: string;
   headline: string;
+  /** The one line the Analysis tab opens with. */
+  short: string;
 }
 
 export const OPTIONS_SIGNAL_PRESENTATION = {
@@ -34,16 +35,19 @@ export const OPTIONS_SIGNAL_PRESENTATION = {
     title: 'PRIME CALL',
     thai: 'สัญญาณขาขึ้นชัดเจน',
     headline: 'หลักฐานฝั่งขาขึ้นหนักแน่นและสอดคล้องกัน',
+    short: 'ฝั่งขึ้นได้เปรียบชัดเจน',
   },
   CALL_WATCH: {
     title: 'CALL WATCH',
     thai: 'ขาขึ้น ยังไม่ยืนยัน',
     headline: 'เอนไปทางขาขึ้น แต่หลักฐานยังไม่ครบพอจะเรียกว่าแข็งแรง',
+    short: 'เอนไปทางขึ้น แต่ยังไม่ยืนยัน',
   },
   SIDEWAYS: {
     title: 'SIDEWAYS',
     thai: 'ยังไม่มีทิศทาง',
     headline: 'ตลาดเงียบ ทุกปัจจัยอยู่ใกล้ศูนย์ ยังไม่มีอะไรให้ทำ',
+    short: 'ยังไม่มีฝั่งที่ได้เปรียบ',
   },
   /*
    * A DIFFERENT LEVEL, not a differently-worded one.
@@ -60,21 +64,25 @@ export const OPTIONS_SIGNAL_PRESENTATION = {
     title: 'ขัดแย้ง (CONFLICTED)',
     thai: 'หลักฐานขัดแย้งกันเอง',
     headline: 'หลักฐานตีกันเอง ไม่ใช่ตลาดเงียบ — ปัจจัยหนึ่งชี้ขึ้น อีกปัจจัยชี้ลง จนหักกลบกันไป',
+    short: 'หลักฐานขัดแย้งกันเอง',
   },
   PUT_WATCH: {
     title: 'PUT WATCH',
     thai: 'ขาลง ยังไม่ยืนยัน',
     headline: 'เอนไปทางขาลง แต่หลักฐานยังไม่ครบพอจะเรียกว่าแข็งแรง',
+    short: 'เอนไปทางลง แต่ยังไม่ยืนยัน',
   },
   PRIME_PUT: {
     title: 'PRIME PUT',
     thai: 'สัญญาณขาลงชัดเจน',
     headline: 'หลักฐานฝั่งขาลงหนักแน่นและสอดคล้องกัน',
+    short: 'ฝั่งลงได้เปรียบชัดเจน',
   },
   IV_WARNING: {
     title: 'IV WARNING',
     thai: 'ค่าพรีเมียมแพงผิดปกติ',
     headline: 'ค่าพรีเมียมแพงมากหรือใกล้ประกาศงบ ความเสี่ยงสูงกว่าปกติ',
+    short: 'ค่าออปชันเสี่ยงกว่าปกติ',
   },
 } as const satisfies Record<OptionsSignalType, SignalPresentation>;
 
@@ -100,13 +108,9 @@ export const DATA_STATE_LABEL = {
   UNAVAILABLE: 'ไม่มีข้อมูล',
 } as const satisfies Record<OptionsSignalDataState, string>;
 
-export function displayStatusOf(state: OptionsSignalDataState): DisplayDataStatus {
-  return state === 'LIVE' ? 'live' : state === 'DELAYED' ? 'delayed' : state === 'STALE' ? 'stale' : 'unavailable';
-}
-
-/** `+15`, `-8`, or an em dash for a factor that produced no score. */
+/** `+15`, `-8`, or a dash for a factor that produced no score. */
 export function signedPoints(points: number | null): string {
-  return points === null ? '—' : `${points > 0 ? '+' : ''}${points}`;
+  return points === null ? '–' : `${points > 0 ? '+' : ''}${points}`;
 }
 
 /**
@@ -168,8 +172,7 @@ export function ivPercentileText(
 
 /** Said once, on the card, when the percentile bases are off for an outage. */
 export const HISTORY_DEGRADED_NOTICE = {
-  label: 'Percentile ใช้ไม่ได้ชั่วคราว',
-  tone: 'border-amber-400/40 bg-amber-500/15 text-amber-200',
+  label: 'ประวัติค่าออปชันของหุ้นตัวนี้ใช้ไม่ได้ชั่วคราว',
   helper: 'อ่านประวัติค่าย้อนหลังของหุ้นตัวนี้ไม่สำเร็จ IV Percentile และ Put/Call Percentile จึงยังใช้ไม่ได้ '
     + 'ไม่ใช่เพราะข้อมูลยังสะสมไม่พอ ระหว่างนี้การ์ดใช้เกณฑ์เทียบความผันผวนจริงแทน',
 } as const;
@@ -183,17 +186,15 @@ export const HISTORY_DEGRADED_NOTICE = {
  * perfectly liquid at 10:00 and merely unquoted at 02:00.
  */
 export const LIQUIDITY_BADGE = {
-  good: { label: 'สภาพคล่องดี', tone: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200' },
-  fair: { label: 'สภาพคล่องพอใช้', tone: 'border-amber-400/40 bg-amber-500/15 text-amber-200' },
-  thin: { label: 'สภาพคล่องต้องระวัง', tone: 'border-red-500/40 bg-red-500/15 text-red-200' },
-  unknown: { label: 'สภาพคล่องประเมินไม่ได้ (ตลาดปิด)', tone: 'border-slate-500/40 bg-slate-500/15 text-slate-200' },
-} as const satisfies Record<LiquidityGrade, { label: string; tone: string }>;
+  good: { label: 'สภาพคล่องดี' },
+  fair: { label: 'สภาพคล่องพอใช้' },
+  thin: { label: 'สภาพคล่องต้องระวัง' },
+  unknown: { label: 'สภาพคล่องประเมินไม่ได้ (ตลาดปิด)' },
+} as const satisfies Record<LiquidityGrade, { label: string }>;
 
 /** Sources that disagree by more than the configured window say so, once. */
 export const STALE_MIX_BADGE = {
-  label: 'STALE-MIX',
-  tone: 'border-amber-400/40 bg-amber-500/15 text-amber-200',
-  helper: 'แหล่งข้อมูลของสัญญาณนี้มาจากคนละเวลากันเกินเกณฑ์ จึงยึดเวลาที่เก่าที่สุดเป็นเวลาของสัญญาณ',
+  label: 'ข้อมูลแต่ละส่วนมาจากคนละวัน จึงนับเวลาตามส่วนที่เก่าที่สุด',
 } as const;
 
 /**

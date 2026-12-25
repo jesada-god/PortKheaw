@@ -1,28 +1,24 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { Pencil, Plus } from 'lucide-react';
+import { ChevronDown, Lock } from 'lucide-react';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { plannerAcceptsAsset, type PlannerAssetType } from '@/src/lib/tools/planner-asset-scope';
 import { StockPlanFigures, useStockPlanSummary } from '@/src/components/stock/StockPlanSummary';
+import styles from './analysis.module.css';
 
 /**
  * วางแผนเข้า–ออกหุ้นตัวนี้ — the one road from a stock to a plan about it.
  *
- * It sits in the Analysis tab, after the analyst targets and the technical
+ * It sits in the Analysis tab, after มูลค่าเหมาะสม and the technical
  * signal, and nowhere else. Standing on its own between the price header and
  * the tab bar it read as another piece of navigation and as the loudest thing on
  * a page that exists to show a stock; here it is the next step from what the
- * reader has just finished reading — other people's expectations of this
- * instrument, and then their own.
+ * reader has just finished reading — what the business and the chart say of this
+ * instrument, and then their own plan.
  *
- * It is a card rather than a footer rule with a button pushed to the far edge,
- * because the two halves of it have to be read together: the four labels say what
- * a plan is made of — เข้า, เป้ากำไร, Cut Loss, Risk/Reward — and the button
- * directly under them is where you make one. Read apart, the line was a caption
- * and the button was navigation. The figures are the reader's own saved plan when
- * they have one, and em dashes when they do not; see StockPlanSummary, which owns
- * that read.
+ * One button, because planning is the next step and not another card to read. A
+ * reader who has already saved a plan gets its four figures under it, folded.
  *
  * It carries only the symbol. The Planner resolves its own baseline from the
  * canonical accepted price when it opens, so a quote passed through the URL here
@@ -62,48 +58,14 @@ export function PlanThisStockCta({
    */
   if (!plannerAcceptsAsset((assetType ?? 'unknown') as PlannerAssetType).supported) return null;
 
-  const editing = summary.hasPlan;
-  const action = editing ? 'แก้ไขแผน' : 'สร้างแผน';
+  const action = `${summary.hasPlan ? 'แก้ไขแผน' : 'วางแผน'}เข้า–ออกหุ้นตัวนี้`;
 
   return (
-    <section
-      data-testid="stock-detail-plan-section"
-      aria-labelledby="stock-detail-plan-heading"
-      className="min-w-0 rounded-2xl border border-border bg-bg-card p-4 md:p-5"
-    >
-      <div className="flex min-w-0 items-start gap-3">
-        <span
-          aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-lg leading-none"
-        >
-          🎯
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2
-            id="stock-detail-plan-heading"
-            className="min-w-0 break-words text-sm font-semibold text-text-main md:text-base"
-          >
-            วางแผนเข้า–ออกหุ้นตัวนี้
-          </h2>
-          <p className="mt-1 min-w-0 break-words text-xs leading-5 text-text-muted">
-            กำหนดราคาเข้า • เป้ากำไร • จุดตัดขาดทุน ก่อนเริ่มเทรด
-          </p>
-        </div>
-      </div>
-
-      <StockPlanFigures view={summary} />
-
-      {summary.note && (
-        <p data-testid="stock-detail-plan-note" className="mt-3 min-w-0 break-words text-[11px] leading-4 text-text-muted">
-          {summary.note}
-        </p>
-      )}
-
+    <section data-testid="stock-detail-plan-section" aria-label="แผนเข้า–ออกหุ้น" className="px-5 pt-6">
       <button
         type="button"
         data-testid="stock-detail-plan-cta"
         data-locked={unlocked ? 'false' : 'true'}
-        aria-label={`${action}หุ้น ${symbol}`}
         onClick={() => {
           if (unlocked) {
             router.push(`/tools/stock-planner?symbol=${encodeURIComponent(symbol)}`);
@@ -111,13 +73,18 @@ export function PlanThisStockCta({
           }
           requestUpgrade({ capability: 'planner.stock', source: 'stock-detail.plan-cta' });
         }}
-        className="mt-4 inline-flex min-h-11 w-full min-w-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] sm:w-auto sm:px-6"
+        className={styles.secondary}
       >
-        {editing
-          ? <Pencil aria-hidden="true" size={16} className="shrink-0" />
-          : <Plus aria-hidden="true" size={16} className="shrink-0" />}
+        {unlocked ? null : <Lock aria-hidden="true" size={16} className="shrink-0" />}
         <span className="min-w-0 break-words">{action}</span>
       </button>
+      {summary.hasPlan ? (
+        <details className={`${styles.disclosure} mt-1`}>
+          <summary>ดูแผนของคุณ <ChevronDown aria-hidden="true" size={18} /></summary>
+          <StockPlanFigures view={summary} />
+          {summary.note && <p data-testid="stock-detail-plan-note" className={`${styles.small} mt-2`}>{summary.note}</p>}
+        </details>
+      ) : null}
     </section>
   );
 }
