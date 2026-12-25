@@ -32,6 +32,7 @@ vi.mock('@/src/lib/market-data/fx/client', () => ({
   fetchFxRate: () => Promise.resolve({ quote: null }),
 }));
 
+import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
 import SimulatorWorkspace from './SimulatorWorkspace';
 
 const CONTRACT_SYMBOL = 'AAPL260918C00310000';
@@ -72,10 +73,16 @@ function stubChainFetch(payload: unknown) {
 async function mountAtChainLink(): Promise<void> {
   window.history.replaceState({}, '', `/tools/monte-carlo?symbol=AAPL&expiration=2026-09-18&contract=${CONTRACT_SYMBOL}&underlyingPrice=309.38&underlyingMode=DELAYED&underlyingProvider=alpaca&underlyingAsOf=2026-08-05T19:09:50.316Z`);
   await act(async () => {
-    root.render(<SimulatorWorkspace initialType="monte-carlo" />);
+    root.render(<EntitlementProvider tier="elite" authenticated trialOffer="used"><SimulatorWorkspace initialType="monte-carlo" /></EntitlementProvider>);
   });
   // One macrotask turn: the chain response and the mount-effect calendar day both land.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+}
+
+/** The numbers are edited behind one button, so the answer stays first on the page. */
+async function openNumbers(): Promise<void> {
+  const button = [...container.querySelectorAll('button')].find((item) => item.textContent === 'แก้ตัวเลข');
+  await act(async () => { button?.click(); });
 }
 
 beforeEach(() => {
@@ -102,14 +109,17 @@ describe('importing a contract from the options chain', () => {
 
     expect(container.textContent).not.toContain('ข้อมูลสัญญาที่ได้รับกลับมาไม่ตรงกับที่เลือกไว้');
     expect(container.textContent).not.toContain('นำเข้าสัญญาไม่สำเร็จ');
-    // The success path lands on the inputs step, showing the leg it just imported.
-    expect(container.querySelector('[data-testid="option-legs-form"]')).not.toBeNull();
-    expect(container.textContent).toContain(CONTRACT_SYMBOL);
+    // The success path lands on the contract itself, ready to run, not on a form.
+    expect(container.querySelector('[data-testid="contract-summary"]')?.textContent).toContain('ซื้อ Call $310');
+    expect(container.querySelector('[data-testid="run-simulation"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="option-legs-form"]')).toBeNull();
   });
 
   it('prefills the quoted ask, so no input the engine reads is left at zero', async () => {
     stubChainFetch(chainPayload());
     await mountAtChainLink();
+    expect(container.querySelector('[data-testid="provider-contract-gaps"]')).toBeNull();
+    await openNumbers();
 
     const premium = container.querySelector<HTMLInputElement>('[data-validation-path="legs.0.entryPremium"]');
     const strike = container.querySelector<HTMLInputElement>('[data-validation-path="legs.0.strike"]');
@@ -117,7 +127,6 @@ describe('importing a contract from the options chain', () => {
     expect(premium?.value).toBe('11.65');
     expect(strike?.value).toBe('310');
     expect(multiplier?.value).toBe('100');
-    expect(container.querySelector('[data-testid="provider-contract-gaps"]')).toBeNull();
   });
 
   it('names the missing field when the provider quotes no executable side', async () => {
@@ -126,6 +135,8 @@ describe('importing a contract from the options chain', () => {
 
     const gaps = container.querySelector('[data-testid="provider-contract-gaps"]');
     expect(gaps?.textContent).toContain('ราคาสัญญาต่อหุ้น (Premium)');
+    // Nothing is calculated from a number the reader never gave.
+    expect(container.querySelector('[data-testid="run-simulation"]')).toBeNull();
     expect(container.querySelector<HTMLInputElement>('[data-validation-path="legs.0.entryPremium"]')?.value).toBe('');
   });
 });

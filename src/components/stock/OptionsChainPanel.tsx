@@ -548,7 +548,7 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
       query.set('underlyingMode', underlyingLabel.mode);
       if (underlyingLabel.exchangeTimestamp) query.set('underlyingAsOf', underlyingLabel.exchangeTimestamp);
     }
-    router.push(`/tools/monte-carlo?${query.toString()}`);
+    router.push(`/tools/what-if?${query.toString()}`);
   };
   const openPortfolioSheet = (contract: OptionContract) => {
     if (!canonicalChain) return;

@@ -112,7 +112,7 @@ describe('how the workspace picks the handoff up', () => {
    * question under the position's own name.
    */
   it('lets the position win over a saved draft', () => {
-    expect(workspace).toContain("new URLSearchParams(search).has('contract') || hasToolHandoff(search)");
+    expect(workspace).toContain("params.has('contract') || params.has('saved') || hasToolHandoff(search)");
     expect(workspace).toContain('const draft = importing ? null : localStorage.getItem');
   });
 

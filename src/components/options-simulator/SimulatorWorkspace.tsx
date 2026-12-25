@@ -1,10 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, CalendarDays, Check, Copy, LoaderCircle, Plus, Save, Search, Trash2 } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { goBack } from '@/src/lib/navigation/history';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Copy, FolderOpen, LoaderCircle, Minus, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import Header from '@/src/components/layout/Header';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
@@ -16,22 +13,25 @@ import { Tabs } from '@/src/components/ui/Tabs';
 import { useToast } from '@/src/components/ui/Toast';
 import { fetchFxRate } from '@/src/lib/market-data/fx/client';
 import type { FxQuote } from '@/src/lib/market-data/fx/types';
-import type { MarketDataEnvelope, Quote, SymbolSearchResult } from '@/src/lib/market-data/types';
-import { gatedOptionsChainSchema, normalizeGatedOptionsChain } from '@/src/lib/market-data/options/contracts';
+import { gatedOptionsChainSchema, normalizeGatedOptionsChain, type OptionsChain } from '@/src/lib/market-data/options/contracts';
 import { findChainContract, importOptionContract, providerContractGaps } from '@/src/lib/options-simulator/contract-import';
 import { applyPortfolioOptionHandoff } from '@/src/lib/options-simulator/portfolio-handoff';
 import { hasToolHandoff, parseOptionToolHandoff } from '@/src/lib/tools/handoff';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { detectStrategy } from '@/src/lib/options-simulator/portfolio-inputs';
 import type { MonteCarloDisplayResult, WhatIfDecomposition } from '@/src/lib/options-simulator/compute-dto';
 import type { CallPutScenarioScore } from '@/src/lib/options-simulator/scenario-score';
-import type { DataStatus, MonteCarloResult, OptionLeg, PortfolioValuation, ScenarioInput, SimulationType, SimulationWorkspace, WhatIfResult } from '@/src/lib/options-simulator/types';
+import type { DataStatus, MonteCarloResult, OptionLeg, ScenarioInput, SimulationType, SimulationWorkspace, WhatIfResult } from '@/src/lib/options-simulator/types';
 import { isMonteCarloDisplayResult, isWhatIfResult, normalizeStoredMonteCarloResult, normalizeStoredWhatIfResult } from '@/src/lib/options-simulator/stored-result-contract';
 import { calculationValidationMessages, prepareMonteCarloCalculationInput, prepareWhatIfCalculationInput } from '@/src/lib/options-simulator/validation';
-import { presentEdgeGate, presentError, presentUnavailableReason } from './error-presentation';
-import { buildPathSummaryData, buildPriceMarkers, MONTE_CARLO_PATH_SERIES } from './simulator-charts';
+import { ContractPicker, dataStatusLabels, type PickedAsset, type PickedQuote } from './ContractPicker';
+import { presentError } from './error-presentation';
 import { runExclusiveSave, type SaveFeedbackStatus } from './save-feedback';
 import { MetricDisclosure } from './MetricDisclosure';
-import { acceptTargetDate, addCalendarDays, aggregatePortfolioSensitivity, auditResultReconciliation, BASIC_PATH_OPTIONS, buildProfitLossSummary, calendarDaysBetween, clampTargetDate, convertUsdForDisplay, displayValidationMessage, engineVolatilityToPercent, formatPremiumDigits, formatResultMoney, formatResultNumber, formatSignedPercent, formatTimestamp, isBasicPathOption, normalizePercentDraft, parseFiniteDraft, parsePercentDraft, parsePremiumPaste, percentVolatilityToEngine, premiumDigitsFromValue, premiumFromDigitString, profitLossState, profitLossStateLabel, profitLossToneClass, safeProfitLossPercent, targetDateBounds, targetDateError, validationMessageParts, validationPathUnit, type ResultCurrency } from './simulator-ux';
+import { Choice, Field, FieldLabel, GreekInput, Numeric, PercentInput, PremiumInput, select } from './SimulatorFields';
+import { chip, chipOff, chipOn, outlineButton, panel, primaryButton, RangeSlider } from './SimulatorParts';
+import { driftModeHelp, MonteCarloResults, PayoffChart, WhatIfAnswer, WhatIfDetails } from './SimulatorResults';
+import { acceptTargetDate, addCalendarDays, aggregatePortfolioSensitivity, BASIC_PATH_OPTIONS, calendarDaysBetween, clampTargetDate, displayValidationMessage, engineVolatilityToPercent, formatResultMoney, formatTimestamp, isBasicPathOption, percentVolatilityToEngine, targetDateBounds, targetDateError, validationMessageParts, validationPathUnit, type ResultCurrency } from './simulator-ux';
 
 type Saved = SimulationWorkspace & { id: string; createdAt: string; updatedAt: string; version: number };
 function recordValue(value: unknown): value is Record<string, unknown> {
@@ -74,99 +74,32 @@ function monteCarloSnapshot(result: MonteCarloDisplayResult): MonteCarloResult {
   return snapshot;
 }
 
-const box = 'rounded-2xl border border-slate-800 bg-[#151B28] p-4 shadow-xl md:p-6';
-const label = 'mb-1 block text-xs text-slate-400';
-const calculateButtonClass = 'inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:pointer-events-none disabled:opacity-50';
-const outlineButtonClass = 'inline-flex h-10 items-center justify-center whitespace-nowrap rounded-md border border-[var(--border-strong)] bg-transparent px-4 py-2 text-sm font-medium text-[var(--text)] transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] disabled:pointer-events-none disabled:opacity-50';
-
 /*
-  The five tabs are one numbered walkthrough. The chips stay short so the row
-  never overflows a 320px screen; the ordinal and the beginner explanation live
-  in the page heading and the line under the tab row instead.
+  Three questions, in the order a reader asks them: what do I make at this price,
+  how likely is that, and where do the numbers come from. The contract form is not
+  one of them; it opens over the views and hands back to the one it came from.
 */
-const tabLabels: Record<string, string> = { Inputs: 'ข้อมูลสัญญา', 'What-If': 'What-If', 'Monte Carlo': 'Monte Carlo', Payoff: 'Payoff', Greeks: 'Greeks' };
-const stepHeadings: Record<string, string> = {
-  Inputs: '1. ข้อมูลสัญญา',
-  'What-If': '2. ทดลองสถานการณ์ (What-If Analysis)',
-  'Monte Carlo': '3. จำลองความเป็นไปได้ (Monte Carlo Simulation)',
-  Payoff: '4. กราฟกำไร/ขาดทุน (Payoff)',
-  Greeks: '5. ค่าความไวของสัญญา (Greeks)',
-};
-const stepDescriptions: Record<string, string> = {
-  Inputs: 'เลือกหุ้นและกรอกรายละเอียดสัญญาที่ต้องการวิเคราะห์',
-  'What-If': 'ลองเปลี่ยนราคาหุ้น วันที่ และความผันผวน เพื่อดูว่ากำไรหรือขาดทุนจะเปลี่ยนไปเท่าไร',
-  'Monte Carlo': 'จำลองราคาหุ้นหลายพันสถานการณ์ เพื่อดูโอกาสได้กำไรและระดับความเสี่ยง',
-  Payoff: 'ดูกำไร/ขาดทุนของกลยุทธ์เมื่อราคาหุ้นเปลี่ยน',
-  Greeks: 'ดูว่ามูลค่าสัญญาไวต่อราคาหุ้น เวลา และความผันผวนแค่ไหน',
-};
-/*
-  One sentence per idea, written from the reader's money outwards: what the number
-  means first, then what it does to their profit, loss or risk. Each string is
-  declared once and reused wherever the same idea appears, so the What-If tab and
-  the Monte Carlo tab never explain the same metric two different ways.
-*/
-const PRICE_IMPACT_HELP = 'กำไรหรือขาดทุนโดยประมาณที่เกิดจากการเปลี่ยนแปลงของราคาหุ้น';
-const TIME_IMPACT_HELP = 'มูลค่าที่คาดว่าจะลดลงเมื่อเวลาผ่านไป ยิ่งถือสัญญานาน มูลค่าอาจยิ่งลดลงแม้ราคาหุ้นไม่เปลี่ยน';
-const THETA_PER_DAY_HELP = 'มูลค่าที่คาดว่าจะลดลงในแต่ละวันที่ผ่านไป แม้ราคาหุ้นไม่เปลี่ยน';
-const DELTA_WHAT_IF_HELP = 'หากราคาหุ้นอ้างอิงขยับขึ้น 1 ดอลลาร์ มูลค่ารวมของสถานะคุณจะเปลี่ยนประมาณเท่าไร โดยรวมจำนวนสัญญาที่ถือแล้ว';
-const DELTA_MONTE_CARLO_HELP = 'แสดงว่ามูลค่ารวมของสถานะไวต่อการเปลี่ยนแปลงของราคาหุ้นมากเพียงใด ค่านี้ใช้ประกอบการดูความเสี่ยง';
-const PROBABILITY_OF_PROFIT_HELP = 'โอกาสที่สถานะนี้จะจบด้วยกำไร หลังหักต้นทุนและค่าธรรมเนียมแล้ว';
-const VALUE_AT_RISK_HELP = 'หากตลาดเกิดกรณีที่แย่กว่าปกติ ซึ่งพบได้ประมาณ 5% ของการจำลอง คุณอาจขาดทุนอย่างน้อยประมาณเท่าไร';
-const EXPECTED_SHORTFALL_HELP = 'หากผลลัพธ์อยู่ในกลุ่ม 5% ที่แย่ที่สุด คุณอาจขาดทุนเฉลี่ยประมาณเท่าไร';
-const TOUCH_TARGET_HELP = 'โอกาสที่ราคาหุ้นจะขึ้นหรือลงไปถึงเป้าหมายที่ตั้งไว้ อย่างน้อยหนึ่งครั้งก่อนวันเป้าหมาย';
-const CLOSE_AT_TARGET_HELP = 'โอกาสที่ราคาหุ้นในวันเป้าหมายจะอยู่ถึงหรือผ่านระดับราคาที่ตั้งไว้';
-const CLOSE_BELOW_TARGET_HELP = 'โอกาสที่ราคาหุ้นในวันเป้าหมายจะยังไม่ถึงระดับราคาที่ตั้งไว้';
+type View = 'What-If Analysis' | 'Monte Carlo Simulation' | 'Details' | 'Inputs';
+const tabLabels: Record<Exclude<View, 'Inputs'>, string> = { 'What-If Analysis': 'ลองราคา', 'Monte Carlo Simulation': 'โอกาส', Details: 'รายละเอียด' };
+const viewKeys = Object.keys(tabLabels) as Array<Exclude<View, 'Inputs'>>;
+/** Long enough that dragging a slider asks once, short enough to feel immediate. */
+const AUTO_CALCULATE_DELAY_MS = 300;
 
-const VALUE_AT_RISK_TITLE = 'ระดับขาดทุนในกรณีแย่ประมาณ 5% (VaR 95%)';
-const EXPECTED_SHORTFALL_TITLE = 'ขาดทุนเฉลี่ยของกรณีแย่สุดประมาณ 5% (Expected Shortfall 95%)';
-
-const driftModeHelp: Record<'forecast' | 'risk-neutral', string> = {
-  forecast: 'คาดการณ์ราคาจากแนวโน้มในอดีต เหมาะสำหรับทดลองว่าพอร์ตอาจเป็นอย่างไรหากแนวโน้มยังดำเนินต่อ',
-  'risk-neutral': 'ประเมินมูลค่าตามสมมติฐานมาตรฐานของตลาด โดยไม่คาดเดาว่าหุ้นจะขึ้นหรือลง เหมาะสำหรับดูมูลค่าโดยประมาณ',
-};
-
-/** Display wording for the stored data-freshness values; the stored value never changes. */
-const dataStatusLabels: Record<string, string> = {
-  live: 'ข้อมูลเรียลไทม์',
-  delayed: 'ข้อมูลล่าช้า',
-  stale: 'ข้อมูลเก่า',
-  manual: 'กรอกเอง',
-  unavailable: 'ไม่มีข้อมูล',
-};
 const simulationTypeLabels: Record<string, string> = { 'what-if': 'ทดลองสถานการณ์', 'monte-carlo': 'จำลองความเป็นไปได้' };
 /* Display names for the engine's stress-scenario ids; the ids themselves never change. */
-const stressScenarioLabels: Record<string, string> = {
-  base: 'สถานการณ์ปกติ',
-  'spot-down-10': 'หุ้นลง 10%',
-  'spot-up-10': 'หุ้นขึ้น 10%',
-  'iv-down-20': 'ความผันผวนลด 20%',
-  'iv-up-20': 'ความผันผวนเพิ่ม 20%',
-  'rate-down-100bp': 'ดอกเบี้ยลด 1%',
-  'rate-up-100bp': 'ดอกเบี้ยเพิ่ม 1%',
-  'dividend-up-100bp': 'เงินปันผลเพิ่ม 1%',
-};
-const strategySideLabels: Record<string, string> = { call: 'ฝั่ง Call', put: 'ฝั่ง Put', portfolio: 'ทั้งพอร์ต' };
-const strategyStatusLabels: Record<string, string> = { available: 'มีคะแนน', unavailable: 'ยังไม่มีคะแนน' };
-
-/*
-  `min-w-0` is the load-bearing part. A <select> takes its intrinsic minimum
-  from its longest <option>, and "Forecast — คาดการณ์จากแนวโน้ม" is wider than a
-  320px column; without it the control refuses to shrink and pushes its grid
-  cell — and the card around it — off the screen.
-*/
-const select = 'h-10 w-full min-w-0 max-w-full truncate rounded-md border border-slate-700 bg-[#151B28] px-3 text-sm text-white';
-const day = (offset = 0) => {
-  const value = new Date();
-  value.setDate(value.getDate() + offset);
-  return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-');
-};
-const uid = () => crypto.randomUUID();
 /*
   Printed wherever a calendar value is still the undated seed. Both simulator
   routes are prerendered, so the first paint has no calendar day yet; a fixed
   dash keeps that one frame stable instead of showing a build-time date.
 */
 const UNDATED_TEXT = '—';
+
+const day = (offset = 0) => {
+  const value = new Date();
+  value.setDate(value.getDate() + offset);
+  return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-');
+};
+const uid = () => crypto.randomUUID();
 
 function focusFirstValidationField(messages: string[]) {
   const path = validationMessageParts(messages[0] ?? '').path;
@@ -190,6 +123,32 @@ function newScenario(): ScenarioInput {
 function optionQuoteValue(value: number | null | undefined): string {
   return value === null || value === undefined ? 'ไม่มีข้อมูล' : `$${value.toFixed(2)}`;
 }
+
+/** The settings a Monte Carlo run uses: the workspace's own, ended on the target date. */
+function monteCarloRunSettings(workspace: SimulationWorkspace) {
+  const targetDte = Math.max(1, calendarDaysBetween(workspace.valuationDate, workspace.scenarios[0]?.valuationDate ?? ''));
+  return { ...workspace.monteCarlo, horizonDays: targetDte, steps: Math.min(workspace.monteCarlo.steps, targetDte) };
+}
+/*
+  A fingerprint of exactly what a calculation would send. A result is current
+  while the fingerprint it was made from still matches, which no edit path has to
+  remember to flag. `null` means the inputs cannot be calculated yet.
+*/
+function whatIfFingerprint(scoped: SimulationWorkspace): { key: string | null; issues: string[] } {
+  const issues = calculationValidationMessages(scoped);
+  if (issues.length > 0) return { key: null, issues };
+  const prepared = prepareWhatIfCalculationInput(scoped);
+  return prepared.success ? { key: JSON.stringify(prepared.data), issues: [] } : { key: null, issues: prepared.issues };
+}
+function monteCarloFingerprint(scoped: SimulationWorkspace, workspace: SimulationWorkspace): string | null {
+  if (calculationValidationMessages(scoped).length > 0) return null;
+  const prepared = prepareMonteCarloCalculationInput(scoped, workspace, monteCarloRunSettings(workspace));
+  return prepared.success ? JSON.stringify(prepared.data) : null;
+}
+const hasChosenContract = (workspace: SimulationWorkspace) => Boolean(workspace.symbol) && workspace.legs.every((leg) => leg.strike > 0 && Boolean(leg.expiration));
+/** The two numbers a real contract can still arrive without. */
+const missingContractNumbers = (workspace: SimulationWorkspace) => providerContractGaps({ legs: workspace.legs.map((leg) => ({ ...leg, contractSymbol: leg.contractSymbol || leg.id })) });
+const roundPrice = (value: number) => Math.round(value * 100) / 100;
 
 /*
   `/tools/what-if` and `/tools/monte-carlo` are statically prerendered, so whatever
@@ -292,16 +251,18 @@ function aggregateSensitivity(workspace: SimulationWorkspace) {
 }
 
 export default function SimulatorWorkspace({ initialType }: { initialType: SimulationType }) {
-  const router = useRouter();
   const { addToast } = useToast();
   const { can } = useEntitlement();
   const whatIfEntitled = can('simulator.what_if');
   const monteCarloEntitled = can('simulator.monte_carlo');
   const [workspace, setWorkspace] = useState(() => seedWorkspace(initialType));
-  const [tab, setTab] = useState(initialType === 'monte-carlo' ? 'Monte Carlo Simulation' : 'What-If Analysis');
-  const [query, setQuery] = useState('');
-  const [matches, setMatches] = useState<SymbolSearchResult[]>([]);
-  const [pending, setPending] = useState<SymbolSearchResult | null>(null);
+  const homeView: View = initialType === 'monte-carlo' ? 'Monte Carlo Simulation' : 'What-If Analysis';
+  const [tab, setTab] = useState<View>(homeView);
+  const [returnView, setReturnView] = useState<View>(homeView);
+  const [picking, setPicking] = useState(false);
+  /** False until the mount effects have applied whatever the reader arrived with. */
+  const [ready, setReady] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [operationError, setOperationError] = useState<string | null>(null);
   const [valuation, setValuation] = useState<WhatIfResult | null>(null);
@@ -309,20 +270,17 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const [mc, setMc] = useState<MonteCarloDisplayResult | null>(null);
   const [callPutScore, setCallPutScore] = useState<CallPutScenarioScore | null>(null);
   const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [saved, setSaved] = useState<Saved[]>([]);
   const [savedState, setSavedState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [savedQuery, setSavedQuery] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveFeedbackStatus | 'Offline draft'>('Unsaved');
   const [savingMode, setSavingMode] = useState<'save' | 'copy' | null>(null);
   const [selectedLegId, setSelectedLegId] = useState('portfolio');
-  const [resultsOutdated, setResultsOutdated] = useState(false);
-  const [inputsOutdated, setInputsOutdated] = useState(false);
-  const [scenarioDirty, setScenarioDirty] = useState(false);
+  const [whatIfResultKey, setWhatIfResultKey] = useState<string | null>(null);
+  const [monteCarloResultKey, setMonteCarloResultKey] = useState<string | null>(null);
   const [resultCurrency, setResultCurrency] = useState<ResultCurrency>('USD');
   const [fxQuote, setFxQuote] = useState<FxQuote | null>(null);
   const [fxState, setFxState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
-  const [savedWhatIfRefreshVersion, setSavedWhatIfRefreshVersion] = useState(0);
   /*
     The reader's own calendar day, empty until the mount effect supplies it.
     Both simulator routes are prerendered, so reading a clock during render would
@@ -332,14 +290,15 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const [today, setToday] = useState('');
   const calculationController = useRef<AbortController | null>(null);
   const calculationRunId = useRef(0);
-  const hasResults = useRef(false);
+  const resultsRef = useRef<HTMLDivElement>(null);
   const saveInFlight = useRef(false);
   const lastSaveMode = useRef<'save' | 'copy'>('save');
   const hydrated = useRef(false);
   const contractImportHandled = useRef(false);
   const pendingSavedScoreRefresh = useRef<string | null>(null);
-  const pendingSavedWhatIfRefresh = useRef<string | null>(null);
-  const analyzeLatest = useRef<() => void>(() => undefined);
+  const requestedSavedId = useRef<string | null>(null);
+  const analyzeLatest = useRef<(automatic?: boolean) => void>(() => undefined);
+  const openSavedLatest = useRef<(item: Saved, asked?: boolean) => void>(() => undefined);
   const analysisWorkspaceValue = useMemo(() => (
     selectedLegId === 'portfolio' || !workspace.legs.some((leg) => leg.id === selectedLegId)
       ? workspace
@@ -358,7 +317,12 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     setValidationErrors([]);
     setOperationError(null);
     setSaveStatus('Unsaved');
-    if (hasResults.current) setResultsOutdated(true);
+  }, [cancelCalculation]);
+  const clearResults = useCallback(() => {
+    cancelCalculation();
+    setValuation(null); setWhatIfDecomposition(null); setMc(null); setCallPutScore(null);
+    setWhatIfResultKey(null); setMonteCarloResultKey(null);
+    setValidationErrors([]); setOperationError(null);
   }, [cancelCalculation]);
   const loadSaved = useCallback(async () => {
     if (!whatIfEntitled) {
@@ -411,7 +375,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         workspace they left behind last week would answer a different question
         under the position's own name.
       */
-      const importing = new URLSearchParams(search).has('contract') || hasToolHandoff(search);
+      const params = new URLSearchParams(search);
+      const importing = params.has('contract') || params.has('saved') || hasToolHandoff(search);
+      requestedSavedId.current = params.get('saved');
       const draft = importing ? null : localStorage.getItem('nexora-options-simulator-draft-v1');
       let restored: SimulationWorkspace | null = null;
       if (draft) try {
@@ -437,11 +403,10 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         const prefilled = applyPortfolioOptionHandoff(base, handoff, today);
         return prefilled ? normalizeUiWorkspace(prefilled, today) : base;
       });
-      if (handoff) {
-        setSelectedLegId('portfolio');
-        setTab('Inputs');
-      }
+      if (handoff) setSelectedLegId('portfolio');
       hydrated.current = true;
+      // The chain import and a saved simulation finish loading before the page settles.
+      if (!params.has('contract') && !params.has('saved')) setReady(true);
     }, 0);
     return () => window.clearTimeout(timer);
   }, []);
@@ -459,7 +424,10 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       : acceptedMode === 'STALE' || acceptedMode === 'CACHED' ? 'stale'
         : acceptedMode === 'DELAYED' || acceptedMode === 'END-OF-DAY' ? 'delayed'
           : null;
-    if (!symbol || !expiration || !contractSymbol) return;
+    if (!symbol || !expiration || !contractSymbol) {
+      if (contractSymbol) queueMicrotask(() => setReady(true));
+      return;
+    }
     contractImportHandled.current = true;
     const controller = new AbortController();
     void (async () => {
@@ -497,26 +465,37 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           return normalizeUiWorkspace(canonicalUnderlying);
         });
         setSelectedLegId('portfolio');
-        setValuation(null); setWhatIfDecomposition(null); setMc(null); setCallPutScore(null);
-        setSaveStatus('Unsaved'); setTab('Inputs');
+        clearResults();
+        setSaveStatus('Unsaved');
         addToast({ title: 'นำเข้าสัญญาจริงแล้ว', message: contractSymbol, type: 'success' });
       } catch (cause) {
         if (controller.signal.aborted) return;
         setOperationError(presentError(cause).message);
+      } finally {
+        if (!controller.signal.aborted) setReady(true);
       }
     })();
     return () => controller.abort();
-  }, [addToast]);
+  }, [addToast, clearResults]);
   useEffect(() => {
-    if (!hydrated.current || saveStatus !== 'Unsaved') return;
+    if (!requestedSavedId.current || savedState === 'loading') return;
+    const timer = window.setTimeout(() => {
+      const item = saved.find((candidate) => candidate.id === requestedSavedId.current);
+      requestedSavedId.current = null;
+      if (item) openSavedLatest.current(item, false);
+      setReady(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [saved, savedState]);
+  useEffect(() => {
+    if (!hydrated.current || saveStatus !== 'Unsaved' || !workspace.symbol) return;
     const timer = setTimeout(() => { localStorage.setItem('nexora-options-simulator-draft-v1', JSON.stringify(workspace)); if (!navigator.onLine) setSaveStatus('Offline draft'); }, 800);
     return () => clearTimeout(timer);
   }, [workspace, saveStatus]);
-  useEffect(() => { hasResults.current = Boolean(valuation || mc); }, [valuation, mc]);
   useEffect(() => {
-    const guard = (event: BeforeUnloadEvent) => { if (saveStatus !== 'Saved') event.preventDefault(); };
+    const guard = (event: BeforeUnloadEvent) => { if (workspace.symbol && saveStatus !== 'Saved') event.preventDefault(); };
     window.addEventListener('beforeunload', guard); return () => window.removeEventListener('beforeunload', guard);
-  }, [saveStatus]);
+  }, [saveStatus, workspace.symbol]);
   useEffect(() => () => { calculationController.current?.abort(); }, []);
   useEffect(() => {
     if (whatIfEntitled && monteCarloEntitled) return;
@@ -534,33 +513,51 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     });
     return () => { cancelled = true; };
   }, [monteCarloEntitled, whatIfEntitled]);
-  useEffect(() => {
-    if (!query.trim()) return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const response = await fetch(`/api/market/search?q=${encodeURIComponent(query)}&limit=8`, { signal: controller.signal });
-        const payload = await response.json() as MarketDataEnvelope<SymbolSearchResult[]>;
-        setMatches((payload.data ?? []).filter((item) => item.status === 'active' && ['Stock', 'ETF'].includes(item.assetType)));
-      } catch { if (!controller.signal.aborted) setMatches([]); }
-    }, 250);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [query]);
-
-  async function setSymbol(asset: SymbolSearchResult, duplicate = false) {
-    let quote: MarketDataEnvelope<Quote> | null = null;
-    try { quote = await (await fetch(`/api/market/quote/${encodeURIComponent(asset.symbol)}`)).json() as MarketDataEnvelope<Quote>; } catch { /* explicit unavailable state */ }
-    const price = quote?.data?.price ?? null;
-    const freshness = quote?.meta.freshness.status;
-    const dataStatus = !price ? 'unavailable' : freshness === 'realtime' ? 'live' : freshness === 'stale' ? 'stale' : 'delayed';
-    if (hasResults.current) setInputsOutdated(true);
-    change({ id: undefined, updatedAt: undefined, name: duplicate ? `${workspace.name} (copy)` : `New ${asset.symbol} simulation`, symbol: asset.symbol,
-      companyName: asset.name, exchange: asset.exchange, currency: asset.currency ?? 'USD', underlyingPrice: price,
-      legs: duplicate ? workspace.legs.map(() => newLeg()) : [newLeg()], scenarios: workspace.scenarios.map((item) => ({ ...item, id: uid(), targetPrice: price ?? 0 })),
-      dataSource: quote?.meta.provider ?? null, dataTimestamp: quote?.meta.freshness.asOf ?? quote?.meta.timestamp ?? null, dataStatus });
-    setPending(null); setQuery(''); setMatches([]);
+  function pickContract({ asset, chain, contractSymbol, side }: { asset: PickedAsset; chain: OptionsChain; contractSymbol: string; side: OptionLeg['side'] }) {
+    const blank = fresh(initialType);
+    const next = importOptionContract({ ...blank, symbol: asset.symbol, companyName: asset.name, exchange: asset.exchange, legs: [{ ...newLeg(), side }] }, chain, contractSymbol);
+    if (!next) { addToast({ title: 'สัญญานี้หมดอายุแล้ว เลือกสัญญาอื่น', type: 'error' }); return; }
+    // The same stock keeps the scenario being tried, so contracts can be compared on it.
+    const current = workspace.scenarios[0];
+    const keepScenario = workspace.symbol === asset.symbol && hasChosenContract(workspace) && current.targetPrice > 0;
+    clearResults();
+    setWorkspace(normalizeUiWorkspace(keepScenario ? { ...next, scenarios: next.scenarios.map((scenario, index) => index === 0
+      ? { ...scenario, targetPrice: current.targetPrice, valuationDate: clampTargetDate(current.valuationDate, next.valuationDate, next.legs[0].expiration, today) }
+      : scenario) } : next, today));
+    setSelectedLegId('portfolio'); setSaveStatus('Unsaved'); setPicking(false);
+    window.scrollTo?.({ top: 0 });
   }
-  function choose(asset: SymbolSearchResult) { workspace.symbol && workspace.symbol !== asset.symbol ? setPending(asset) : void setSymbol(asset); }
+  function enterManually(asset: PickedAsset, quote: PickedQuote | null) {
+    if (workspace.symbol !== asset.symbol) {
+      const blank = fresh(initialType);
+      clearResults();
+      setWorkspace({ ...blank, name: `${asset.symbol} ใหม่`, symbol: asset.symbol, companyName: asset.name, exchange: asset.exchange, currency: asset.currency ?? 'USD',
+        underlyingPrice: quote?.price ?? null, scenarios: blank.scenarios.map((item) => ({ ...item, targetPrice: quote?.price ?? 0 })),
+        dataSource: quote?.provider ?? null, dataTimestamp: quote?.asOf ?? null, dataStatus: quote?.status ?? 'unavailable' });
+      setSelectedLegId('portfolio'); setSaveStatus('Unsaved');
+    }
+    openForm();
+  }
+  function openForm() {
+    setPicking(false);
+    if (tab !== 'Inputs') setReturnView(tab);
+    setTab('Inputs');
+    window.scrollTo?.({ top: 0 });
+  }
+  function closeForm() {
+    if (!validate()) return;
+    setTab(returnView);
+    window.scrollTo?.({ top: 0 });
+  }
+  /** One way to begin again: the inputs, the results made from them and the draft all go together. */
+  function startNew() {
+    if (workspace.symbol && saveStatus !== 'Saved' && !confirm('ข้อมูลที่ยังไม่ได้บันทึกจะหายไป ต้องการทำต่อหรือไม่?')) return;
+    clearResults();
+    localStorage.removeItem('nexora-options-simulator-draft-v1');
+    setWorkspace(fresh(initialType));
+    setSelectedLegId('portfolio'); setSaveStatus('Unsaved'); setPicking(false); setSavedOpen(false); setTab(homeView);
+    window.scrollTo?.({ top: 0 });
+  }
   function legChange(index: number, patch: Partial<OptionLeg>) {
     const legs = workspace.legs.map((item, itemIndex) => itemIndex === index ? {
       ...item,
@@ -571,7 +568,6 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     const changedLeg = legs[index];
     const syncsSelectedContract = (selectedLegId === 'portfolio' && index === 0) || workspace.legs[index]?.id === selectedLegId;
     const dte = Math.max(1, calendarDaysBetween(workspace.valuationDate, changedLeg.expiration));
-    if (hasResults.current) setInputsOutdated(true);
     /*
       Pulling an expiration earlier can strand the Target Date past it. There is
       no reader deciding this one — they moved the expiration, not the target —
@@ -591,11 +587,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     } : workspace.monteCarlo });
   }
   function scenarioChange(index: number, patch: Partial<ScenarioInput>) {
-    setScenarioDirty(true);
     change({ scenarios: workspace.scenarios.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item) });
   }
   function monteCarloChange(patch: Partial<SimulationWorkspace['monteCarlo']>) {
-    setScenarioDirty(true);
     change({ monteCarlo: { ...workspace.monteCarlo, ...patch } });
   }
   function validate(): boolean {
@@ -608,16 +602,14 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       const prepared = prepareWhatIfCalculationInput(analysisWorkspace());
       if (!prepared.success) issues.push(...prepared.issues.map(remapSelectedLeg));
     } else {
-      const targetDte = Math.max(1, calendarDaysBetween(workspace.valuationDate, workspace.scenarios[0]?.valuationDate ?? ''));
-      const settings = { ...workspace.monteCarlo, horizonDays: targetDte, steps: Math.min(workspace.monteCarlo.steps, targetDte) };
-      const prepared = prepareMonteCarloCalculationInput(analysisWorkspace(), workspace, settings);
+      const prepared = prepareMonteCarloCalculationInput(analysisWorkspace(), workspace, monteCarloRunSettings(workspace));
       if (!prepared.success) issues.push(...prepared.issues.map(remapSelectedLeg));
     }
     if (tab === 'Monte Carlo Simulation' && !isBasicPathOption(workspace.monteCarlo.paths)) issues.push('monteCarlo.paths: จำนวนรอบจำลองต้องเป็น 1,000, 5,000, 10,000, 25,000 หรือ 50,000');
     setValidationErrors(issues);
     if (issues.length > 0) {
       const firstPath = validationMessageParts(issues[0]).path;
-      if (firstPath?.startsWith('legs.')) setTab('Inputs');
+      if (firstPath?.startsWith('legs.') && tab !== 'Inputs') openForm();
       if (process.env.NODE_ENV === 'development') {
         console.debug('[Options Simulator validation]', issues.map((message) => {
           const path = validationMessageParts(message).path ?? 'simulation';
@@ -632,23 +624,25 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   function analysisWorkspace(): SimulationWorkspace {
     return analysisWorkspaceValue;
   }
-  async function analyze() {
+  /** `automatic` is a slider settling: it never asks, never moves focus and never opens the form. */
+  async function analyze(automatic = false) {
     const requiredCapability = tab === 'Monte Carlo Simulation' ? 'simulator.monte_carlo' : 'simulator.what_if';
     if (!can(requiredCapability)) return;
-    if (!validate()) return;
-    if (analysisWorkspace().legs.some((leg) => leg.contractStatus === 'stale') && !confirm('ข้อมูลสัญญาที่นำเข้ามาเป็นข้อมูลเก่าแล้ว ต้องการคำนวณต่อด้วยข้อมูลชุดนี้หรือไม่?')) return;
+    if (!automatic) {
+      if (!validate()) return;
+      if (analysisWorkspace().legs.some((leg) => leg.contractStatus === 'stale') && !confirm('ข้อมูลสัญญาที่นำเข้ามาเป็นข้อมูลเก่าแล้ว ต้องการคำนวณต่อด้วยข้อมูลชุดนี้หรือไม่?')) return;
+    }
     cancelCalculation();
     const controller = new AbortController();
     calculationController.current = controller;
     const runId = ++calculationRunId.current;
-    setRunning(true); setProgress(0); setValidationErrors([]); setOperationError(null);
+    setRunning(true); setValidationErrors([]); setOperationError(null);
 
     try {
       if (tab === 'Monte Carlo Simulation') {
         setCallPutScore(null);
         const scoped = analysisWorkspace();
-        const targetDte = Math.max(1, calendarDaysBetween(workspace.valuationDate, workspace.scenarios[0].valuationDate));
-        const settings = { ...workspace.monteCarlo, horizonDays: targetDte, steps: Math.min(workspace.monteCarlo.steps, targetDte) };
+        const settings = monteCarloRunSettings(workspace);
         const prepared = prepareMonteCarloCalculationInput(scoped, workspace, settings);
         if (!prepared.success) {
           setValidationErrors(prepared.issues);
@@ -667,8 +661,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           if (issues.length > 0) {
             setValidationErrors(issues);
             const firstPath = validationMessageParts(issues[0]).path;
-            if (firstPath?.startsWith('legs.')) setTab('Inputs');
-            focusFirstValidationField(issues);
+            if (!automatic) { if (firstPath?.startsWith('legs.')) openForm(); focusFirstValidationField(issues); }
             return;
           }
           throw new Error(calculationPayloadMessage(payload, 'ระบบจำลองผลไม่สำเร็จ กรุณาลองกดจำลองใหม่อีกครั้ง'));
@@ -680,13 +673,16 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         const result = data.result;
         const scenarioScore = data.scenarioScore;
         if (runId !== calculationRunId.current) return;
-        setProgress(settings.paths);
-        hasResults.current = true; setResultsOutdated(false); setInputsOutdated(false); setScenarioDirty(false); setMc(result); setCallPutScore(scenarioScore); setWorkspace((current) => ({ ...current, monteCarlo: settings, resultSnapshot: { ...current.resultSnapshot, monteCarlo: monteCarloSnapshot(result), scenarioScore } })); setSaveStatus('Unsaved');
+        setMonteCarloResultKey(JSON.stringify(prepared.data)); setMc(result); setCallPutScore(scenarioScore); setWorkspace((current) => ({ ...current, monteCarlo: settings, resultSnapshot: { ...current.resultSnapshot, monteCarlo: monteCarloSnapshot(result), scenarioScore } })); setSaveStatus('Unsaved');
+        window.requestAnimationFrame(() => {
+          const top = resultsRef.current?.getBoundingClientRect().top ?? 0;
+          // Only when the answer landed out of sight; the header covers the first 80px.
+          if (top < 80 || top > window.innerHeight * 0.6) window.scrollTo?.({ top: Math.max(0, window.scrollY + top - 80), behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        });
       } else {
         const prepared = prepareWhatIfCalculationInput(analysisWorkspace());
         if (!prepared.success) {
-          setValidationErrors(prepared.issues);
-          focusFirstValidationField(prepared.issues);
+          if (!automatic) { setValidationErrors(prepared.issues); focusFirstValidationField(prepared.issues); }
           return;
         }
         const response = await fetch('/api/option-simulations/compute/what-if', {
@@ -701,8 +697,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           if (issues.length > 0) {
             setValidationErrors(issues);
             const firstPath = validationMessageParts(issues[0]).path;
-            if (firstPath?.startsWith('legs.')) setTab('Inputs');
-            focusFirstValidationField(issues);
+            if (!automatic) { if (firstPath?.startsWith('legs.')) openForm(); focusFirstValidationField(issues); }
             return;
           }
           throw new Error(calculationPayloadMessage(payload, 'ระบบคำนวณผลไม่สำเร็จ กรุณาลองใหม่'));
@@ -712,7 +707,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         const result = data.valuation;
         const decomposition = data.decomposition;
         if (runId !== calculationRunId.current) return;
-        hasResults.current = true; setResultsOutdated(false); setInputsOutdated(false); setScenarioDirty(false); setValuation(result); setWhatIfDecomposition(decomposition); setWorkspace((current) => ({ ...current, resultSnapshot: { ...current.resultSnapshot, whatIf: result } })); setSaveStatus('Unsaved');
+        setWhatIfResultKey(JSON.stringify(prepared.data)); setValuation(result); setWhatIfDecomposition(decomposition); setWorkspace((current) => ({ ...current, resultSnapshot: { ...current.resultSnapshot, whatIf: result } }));
+        // Recalculating what was saved is not an edit.
+        setSaveStatus((current) => automatic && (current === 'Saved' || current === 'Saving') ? current : 'Unsaved');
       }
     } catch (cause) {
       if (!controller.signal.aborted && runId === calculationRunId.current) setOperationError(presentError(cause).message);
@@ -724,13 +721,23 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     }
   }
 
-  analyzeLatest.current = () => { void analyze(); };
+  const whatIfInput = useMemo(() => whatIfFingerprint(analysisWorkspaceValue), [analysisWorkspaceValue]);
+  const monteCarloKey = useMemo(() => monteCarloFingerprint(analysisWorkspaceValue, workspace), [analysisWorkspaceValue, workspace]);
+  const whatIfOutdated = Boolean(valuation) && whatIfInput.key !== whatIfResultKey;
+  const monteCarloOutdated = Boolean(mc) && monteCarloKey !== monteCarloResultKey;
+  analyzeLatest.current = (automatic = false) => { void analyze(automatic); };
+  openSavedLatest.current = openSaved;
+  /*
+    The What-If answer follows its inputs. It waits for them to settle, asks once
+    per distinct set of numbers, and stays out of the way while the contract form
+    or a Monte Carlo run is on screen.
+  */
+  const autoKey = ready && whatIfEntitled && !picking && (tab === 'What-If Analysis' || tab === 'Details') ? whatIfInput.key : null;
   useEffect(() => {
-    const pendingId = pendingSavedWhatIfRefresh.current;
-    if (!pendingId || workspace.id !== pendingId || tab !== 'What-If Analysis') return;
-    pendingSavedWhatIfRefresh.current = null;
-    analyzeLatest.current();
-  }, [savedWhatIfRefreshVersion, tab, workspace.id]);
+    if (autoKey === null || autoKey === whatIfResultKey) return;
+    const timer = window.setTimeout(() => analyzeLatest.current(true), AUTO_CALCULATE_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [autoKey, whatIfResultKey]);
   useEffect(() => {
     const pendingId = pendingSavedScoreRefresh.current;
     if (!pendingId || workspace.id !== pendingId || tab !== 'Monte Carlo Simulation') return;
@@ -740,19 +747,16 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
 
   function selectAnalysisContract(nextSelection: string) {
     if (nextSelection === analysisSelection) return;
-    if (scenarioDirty && !confirm('ค่าจำลองที่ยังไม่ได้คำนวณจะถูกรีเซ็ต ต้องการเปลี่ยนสัญญาหรือไม่?')) return;
     cancelCalculation();
     const nextLeg = workspace.legs.find((leg) => leg.id === nextSelection) ?? null;
     const nextLegs = nextLeg ? [nextLeg] : workspace.legs;
     const expiration = nextLegs.map((leg) => leg.expiration).sort()[0] ?? workspace.valuationDate;
     setSelectedLegId(nextLeg?.id ?? 'portfolio');
     setWorkspace((current) => ({ ...current,
-      scenarios: current.scenarios.map((item, index) => index === 0 ? { ...item, targetPrice: current.underlyingPrice ?? item.targetPrice,
-        valuationDate: clampTargetDate(addCalendarDays(current.valuationDate, 1), current.valuationDate, expiration, today), volatilityShift: 0 } : item),
+      scenarios: current.scenarios.map((item, index) => index === 0 ? { ...item, valuationDate: clampTargetDate(item.valuationDate, current.valuationDate, expiration, today), volatilityShift: 0 } : item),
       monteCarlo: { ...current.monteCarlo, volatility: nextLeg?.impliedVolatility ?? current.legs[0]?.impliedVolatility ?? current.monteCarlo.volatility },
     }));
-    setScenarioDirty(false); setValidationErrors([]); setSaveStatus('Unsaved');
-    if (hasResults.current) setResultsOutdated(true);
+    setValidationErrors([]); setSaveStatus('Unsaved');
   }
   async function save(copy = false) {
     if (!validate()) return;
@@ -787,11 +791,15 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   }
   async function remove(item: Saved) {
     if (!confirm(`ลบแบบจำลอง “${item.name}” หรือไม่?`)) return;
-    if ((await fetch(`/api/option-simulations/${item.id}`, { method: 'DELETE' })).ok) void loadSaved();
+    const response = await fetch(`/api/option-simulations/${item.id}`, { method: 'DELETE' }).catch(() => null);
+    if (!response?.ok) { addToast({ title: 'ลบไม่สำเร็จ ลองใหม่อีกครั้ง', type: 'error' }); return; }
+    // The open copy lost its row, so the next save has to create one.
+    if (workspace.id === item.id) { setWorkspace((current) => ({ ...current, id: undefined, updatedAt: undefined })); setSaveStatus('Unsaved'); }
+    void loadSaved();
   }
 
-  function openSaved(item: Saved) {
-    if (saveStatus !== 'Saved' && !confirm('ข้อมูลที่ยังไม่ได้บันทึกจะหายไป ต้องการทำต่อหรือไม่?')) return;
+  function openSaved(item: Saved, asked = true) {
+    if (asked && workspace.symbol && saveStatus !== 'Saved' && !confirm('ข้อมูลที่ยังไม่ได้บันทึกจะหายไป ต้องการทำต่อหรือไม่?')) return;
     /*
       Validate what will actually be opened, not what is on the wire. The
       normalized copy has already had a stranded Target Date clamped back inside
@@ -816,15 +824,15 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     const restoredMonteCarlo = normalizeStoredMonteCarloResult(item.resultSnapshot?.monteCarlo, normalized);
     const restoredScore = isCallPutScenarioScore(item.resultSnapshot?.scenarioScore) ? item.resultSnapshot.scenarioScore : null;
     const restoredWhatIf = normalizeStoredWhatIfResult(item.resultSnapshot?.whatIf, normalized);
+    clearResults();
     setWorkspace(normalized);
+    setSelectedLegId('portfolio'); setPicking(false); setSavedOpen(false);
+    setTab(monteCarloEntitled && homeView === 'Monte Carlo Simulation' ? homeView : normalized.simulationType === 'monte-carlo' && monteCarloEntitled && restoredMonteCarlo ? 'Monte Carlo Simulation' : 'What-If Analysis');
+    setMonteCarloResultKey(restoredMonteCarlo ? monteCarloFingerprint(normalized, normalized) : null);
     setValuation(restoredWhatIf);
     setWhatIfDecomposition(null);
     setMc(restoredMonteCarlo);
     setCallPutScore(restoredScore);
-    if (restoredWhatIf) {
-      pendingSavedWhatIfRefresh.current = item.id;
-      setSavedWhatIfRefreshVersion((version) => version + 1);
-    }
     if (restoredMonteCarlo && restoredScore?.status !== 'available') pendingSavedScoreRefresh.current = item.id;
     setSaveStatus('Saved');
   }
@@ -833,7 +841,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const activeLeg = selectedLegId === 'portfolio' ? null : workspace.legs.find((leg) => leg.id === selectedLegId) ?? null;
   const analysisSelection = activeLeg ? selectedLegId : 'portfolio';
   const scopedLegs = activeLeg ? [activeLeg] : workspace.legs;
-  const contractGaps = providerContractGaps(workspace);
+  const contractGaps = missingContractNumbers(analysisWorkspaceValue);
   const earliestExpiration = scopedLegs.map((leg) => leg.expiration).sort()[0] ?? workspace.valuationDate;
   /*
     One window for both tabs, from the shared rule. `maximum` is the expiration
@@ -849,248 +857,248 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const changeTargetDate = (next: string) => scenarioChange(0, {
     valuationDate: acceptTargetDate(next, workspace.scenarios[0]?.valuationDate ?? '', workspace.valuationDate, earliestExpiration, today),
   });
-  const dte = Math.max(0, calendarDaysBetween(workspace.scenarios[0].valuationDate, earliestExpiration));
-  const monteCarloDte = Math.max(1, calendarDaysBetween(workspace.valuationDate, earliestExpiration));
   const scenario = workspace.scenarios[0];
   const currentIv = activeLeg?.impliedVolatility ?? scopedLegs[0]?.impliedVolatility ?? 0;
   // True once the mount effect has applied the reader's calendar day to the seed.
   const datesReady = Boolean(workspace.valuationDate);
-  const calendarText = (value: string) => value || UNDATED_TEXT;
-  const dayCountText = (value: number) => datesReady ? `${value} วัน` : UNDATED_TEXT;
   const dateIssue = datesReady ? targetDateError(scenario.valuationDate, workspace.valuationDate, earliestExpiration, today) : null;
   const sensitivity = useMemo(() => (
     whatIfEntitled
       ? valuation ? { delta: valuation.greeks.delta, theta: valuation.greeks.theta } : aggregateSensitivity(analysisWorkspaceValue)
       : { delta: 0, theta: 0 }
   ), [analysisWorkspaceValue, valuation, whatIfEntitled]);
-  const priceImpactApprox = workspace.underlyingPrice === null ? null : sensitivity.delta * (scenario.targetPrice - workspace.underlyingPrice);
-  const timeImpactApprox = sensitivity.theta * Math.max(0, calendarDaysBetween(workspace.valuationDate, scenario.valuationDate));
-  const progressPercent = workspace.monteCarlo.paths > 0 ? Math.min(100, progress / workspace.monteCarlo.paths * 100) : 0;
-  const calculateLabel = tab === 'Monte Carlo Simulation' ? 'เริ่มจำลอง' : 'คำนวณผลลัพธ์';
-  const calculationCapability = tab === 'Monte Carlo Simulation' ? 'simulator.monte_carlo' as const : 'simulator.what_if' as const;
   const saveCapability = workspace.simulationType === 'monte-carlo' || workspace.resultSnapshot?.monteCarlo !== undefined
     ? 'simulator.monte_carlo' as const
     : 'simulator.what_if' as const;
   const driftMode = workspace.monteCarlo.driftMode ?? 'forecast';
-  const calculateDisabledReason = running ? 'กำลังคำนวณอยู่ กรุณารอให้เสร็จหรือกดยกเลิกก่อน' : null;
-  /** The two tabs that carry a sticky action, and therefore owe it bottom clearance. */
-  const stickyCalculateVisible = tab === 'What-If Analysis' || tab === 'Monte Carlo Simulation';
   const isSaving = saveStatus === 'Saving';
   const fieldError = (path: string) => {
     const issue = validationErrors.find((message) => validationMessageParts(message).path === path);
     return issue ? validationMessageParts(issue).reason : undefined;
   };
-  const tabKey = tab === 'What-If Analysis' ? 'What-If' : tab === 'Monte Carlo Simulation' ? 'Monte Carlo' : tab;
-  const tabDisplay = tabLabels[tabKey] ?? tabKey;
   // Only a persisted simulation has a real creation time; a fresh draft has none and must not borrow a provider timestamp.
   const createdAt = (workspace as Partial<Saved>).createdAt ?? null;
 
+  /** Setting the first known price also starts the scenario there, so it is never left at zero. */
+  const setUnderlyingPrice = (value: number) => change({
+    underlyingPrice: value || null, dataStatus: 'manual',
+    scenarios: workspace.scenarios.map((item, index) => index === 0 && !(item.targetPrice > 0) ? { ...item, targetPrice: value } : item),
+  });
+  function fillMissing(values: Record<string, number>) {
+    const legs = workspace.legs.map((leg, index) => {
+      const premium = values[`legs.${index}.entryPremium`];
+      const volatility = values[`legs.${index}.impliedVolatility`];
+      return { ...leg, ...(premium ? { entryPremium: premium, premiumSource: 'manual' as const } : {}), ...(volatility ? { impliedVolatility: volatility } : {}) };
+    });
+    const price = values.underlyingPrice;
+    change({
+      legs,
+      ...(price ? { underlyingPrice: price, dataStatus: 'manual' as const } : {}),
+      scenarios: workspace.scenarios.map((item, index) => index === 0 && price && !(item.targetPrice > 0) ? { ...item, targetPrice: price } : item),
+      monteCarlo: { ...workspace.monteCarlo, volatility: legs[0]?.impliedVolatility || workspace.monteCarlo.volatility },
+    });
+  }
+  const contractChosen = hasChosenContract(workspace);
+  const missing = [
+    ...(workspace.underlyingPrice ? [] : [{ path: 'underlyingPrice', label: 'ราคาหุ้นปัจจุบัน' }]),
+    ...(contractGaps.length > 0 ? missingContractNumbers(workspace) : []),
+  ];
+  const choosing = picking || !contractChosen;
+  const view = tab === 'Inputs' ? returnView : tab;
+  const targetPercent = workspace.underlyingPrice ? (scenario.targetPrice / workspace.underlyingPrice - 1) * 100 : 0;
+  const targetDays = Math.max(0, calendarDaysBetween(workspace.valuationDate, scenario.valuationDate));
+  const firstTargetDay = Math.max(0, calendarDaysBetween(workspace.valuationDate, minimumTargetDate));
+  const lastTargetDay = Math.max(firstTargetDay, calendarDaysBetween(workspace.valuationDate, maximumTargetDate));
+  const setTargetPercent = (percent: number) => scenarioChange(0, { targetPrice: roundPrice((workspace.underlyingPrice ?? 0) * (1 + percent / 100)) });
+  const setTargetDay = (days: number) => changeTargetDate(addCalendarDays(workspace.valuationDate, days));
+  const sliderIv = Math.round(scenario.volatilityShift * 100);
+  const breakEven = valuation?.breakEvenPrices.length === 1 ? valuation.breakEvenPrices[0] : null;
+  const signed = (value: number, digits = 1) => `${value > 0 ? '+' : ''}${value.toFixed(digits)}%`;
+
+  const scenarioControls = <>
+    <div className="min-w-0">
+      <Numeric title="ราคาหุ้นที่อยากลอง (Target Stock Price)" placeholder="เช่น 130" min={0.0000001} externalError={fieldError('scenarios.0.targetPrice')} validationPath="scenarios.0.targetPrice" value={scenario.targetPrice} onChange={(value) => scenarioChange(0, { targetPrice: value })} />
+      <RangeSlider label="ปรับราคาหุ้นที่อยากลองเป็นเปอร์เซ็นต์" min={-50} max={100} value={Math.round(targetPercent)} valueText={signed(targetPercent)} onChange={setTargetPercent} />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {[-10, 0, 10].map((percent) => <button key={percent} type="button" aria-pressed={Math.abs(targetPercent - percent) < 0.05} onClick={() => setTargetPercent(percent)} className={`${chip} ${Math.abs(targetPercent - percent) < 0.05 ? chipOn : chipOff}`}>{percent === 0 ? 'ราคาตอนนี้' : signed(percent, 0)}</button>)}
+        {breakEven !== null && <button type="button" onClick={() => scenarioChange(0, { targetPrice: roundPrice(breakEven) })} className={`${chip} ${chipOff}`}>จุดคุ้มทุน</button>}
+        <span className="ml-auto text-xs tabular-nums text-[var(--text-muted)]">{`${signed(targetPercent)} จากตอนนี้`}</span>
+      </div>
+    </div>
+    <div className="min-w-0">
+      <FieldLabel title="วันที่ต้องการดูผล (Target Date)" />
+      <div className="relative w-full min-w-0"><Input className="w-full min-w-0 max-w-full cursor-pointer" type="date" aria-label="วันที่ต้องการดูผล (Target Date)" min={minimumTargetDate} max={maximumTargetDate} value={scenario.valuationDate} data-validation-path="scenarios.0.valuationDate" onChange={(event) => changeTargetDate(event.target.value)} /></div>
+      <RangeSlider label="เลื่อนวันที่ต้องการดูผล" min={firstTargetDay} max={lastTargetDay} value={targetDays} valueText={`อีก ${targetDays} วัน`} onChange={setTargetDay} />
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {[7, 30].filter((days) => days > firstTargetDay && days < lastTargetDay).map((days) => <button key={days} type="button" aria-pressed={targetDays === days} onClick={() => setTargetDay(days)} className={`${chip} ${targetDays === days ? chipOn : chipOff}`}>อีก {days} วัน</button>)}
+        <button type="button" aria-pressed={targetDays === lastTargetDay} onClick={() => setTargetDay(lastTargetDay)} className={`${chip} ${targetDays === lastTargetDay ? chipOn : chipOff}`}>วันหมดอายุ</button>
+        <span className="ml-auto text-xs tabular-nums text-[var(--text-muted)]">อีก {targetDays} วัน</span>
+      </div>
+      {dateIssue && <p role="alert" className="mt-1 break-words text-xs text-[var(--negative)]">{dateIssue}</p>}
+      {analysisSelection === 'portfolio' && new Set(scopedLegs.map((leg) => leg.expiration)).size > 1 && <p className="mt-1 break-words text-xs text-[var(--warning)]">เมื่อดูทั้งพอร์ต ระบบใช้วันหมดอายุที่ใกล้ที่สุดเป็นขอบเขต</p>}
+    </div>
+  </>;
+
+  const saveControl = <span className="inline-flex items-center gap-2" data-testid="save-simulation-actions">
+    <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">{displayedSaveStatus[saveStatus] ?? saveStatus}</span>
+    <LockedFeatureButton capability={saveCapability} source="simulator.save" disabled={isSaving || missing.length > 0} onActivate={() => void save(saveStatus === 'Failed' && lastSaveMode.current === 'copy')} className={outlineButton}>{isSaving && savingMode === 'save' ? <LoaderCircle aria-hidden="true" size={15} className="animate-spin motion-reduce:animate-none" /> : saveStatus === 'Saved' ? <Check aria-hidden="true" size={15} /> : <Save aria-hidden="true" size={15} />}{saveStatus === 'Failed' ? 'ลองบันทึกอีกครั้ง' : saveStatus === 'Saved' ? 'บันทึกแล้ว' : 'บันทึก'}</LockedFeatureButton>
+  </span>;
+
+  const savedList = (items: Saved[]) => <ul className="min-w-0">{items.map((item) => <li key={item.id}><article className="flex min-w-0 items-center gap-1 border-b border-[var(--hairline)] py-1">
+    <button type="button" onClick={() => openSaved(item)} className="press min-h-14 min-w-0 flex-1 rounded-[var(--radius-control)] px-2 py-2 text-left hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"><strong className="block break-words text-sm text-[var(--text)]">{item.name}</strong><span className="block break-words text-xs text-[var(--text-muted)]">{item.symbol} · {simulationTypeLabels[item.simulationType] ?? item.simulationType} · {formatTimestamp(item.updatedAt)}</span></button>
+    <Button variant="ghost" className="min-h-11 min-w-11 px-0" aria-label={`ลบ ${item.name}`} onClick={() => void remove(item)}><Trash2 aria-hidden="true" size={16} /></Button>
+  </article></li>)}</ul>;
+  const foundSaved = saved.filter((item) => `${item.name} ${item.symbol} ${item.strategyType}`.toLowerCase().includes(savedQuery.trim().toLowerCase()));
+  const errorNotice = operationError && <section role="alert" className="rounded-[var(--radius-control)] border border-[var(--negative-line)] bg-[var(--negative-soft)] p-4 text-sm text-[var(--text)]">{operationError}{!choosing && tab !== 'Inputs' && <Button size="sm" variant="outline" className="mt-3 flex min-h-11" onClick={() => void analyze()}>ลองใหม่</Button>}</section>;
+
   // Short enough to survive the header's `truncate` at 320px, where the old English title ellipsed.
-  return <div><Header title="จำลองออปชัน" subtitle="จำลองและวิเคราะห์เท่านั้น ไม่มีการส่งคำสั่งซื้อขายจริง" />
-    {/*
-      The shell's <main> already pads the whole dock footprint, so this page must
-      not reserve it a second time — doing so left roughly a dock's height of
-      dead space under the last card on every tab. What it does owe is the
-      sticky Calculate bar's own height, and only on the two tabs that show one.
-    */}
-    <main className={`mx-auto min-w-0 max-w-7xl space-y-5 p-4 md:p-8 ${stickyCalculateVisible ? 'pb-[var(--simulator-cta-clearance)]' : ''}`}>
-      <div className="flex flex-wrap justify-between gap-2" data-testid="workspace-top-bar"><Button variant="ghost" onClick={() => goBack(router)}><ArrowLeft size={16} className="mr-2" />กลับไปหน้าเครื่องมือ</Button></div>
-      <section className={box}><h2 className="mb-3 text-lg font-bold">เลือกหุ้นหรือ ETF</h2><div className="relative w-full min-w-0 max-w-xl"><Search size={16} className="absolute left-3 top-3 text-slate-500" /><Input className="pl-9" value={query} data-validation-path="symbol" onChange={(event) => { setQuery(event.target.value); if (!event.target.value.trim()) setMatches([]); }} placeholder="ค้นหา Symbol หรือชื่อบริษัท" />{matches.length > 0 && <div className="absolute z-20 mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 shadow-2xl">{matches.map((asset) => <button key={asset.symbol} onClick={() => choose(asset)} className="flex w-full justify-between p-3 text-left hover:bg-slate-800"><span><strong>{asset.symbol}</strong> <span className="text-sm text-slate-400">{asset.name}</span></span><small>{asset.exchange} · {asset.assetType}</small></button>)}</div>}</div>
-        {workspace.symbol ? <div className="mt-4 flex min-w-0 flex-wrap gap-4 break-words rounded-xl bg-slate-900 p-3 text-sm"><strong>{workspace.symbol} · {workspace.companyName}</strong><span>{workspace.exchange ?? 'ไม่มีข้อมูลตลาด'}</span><span>{workspace.currency}</span><span>{workspace.underlyingPrice ?? 'ไม่มีข้อมูลราคา'}</span><span>{dataStatusLabels[workspace.dataStatus] ?? 'ไม่มีข้อมูล'}</span><span className="text-slate-500">{formatTimestamp(workspace.dataTimestamp, 'ไม่มีเวลาข้อมูล')}</span></div> : <p className="mt-3 text-sm text-amber-300">เลือกหุ้นจากระบบ ข้อมูลราคาหรือสัญญาจะไม่ถูกสร้างขึ้นเอง</p>}
-        {workspace.symbol && <div className="mt-3 w-full min-w-0 max-w-xs"><Numeric title="ราคาหุ้นปัจจุบัน" placeholder="เช่น 130" helper="กรอกเองเมื่อไม่มีราคาจากผู้ให้บริการ" value={workspace.underlyingPrice ?? 0} min={0.0000001} validationPath="underlyingPrice" onChange={(value) => { if (hasResults.current) setInputsOutdated(true); change({ underlyingPrice: value || null, dataStatus: 'manual' }); }} /></div>}
-      </section>
-      <Tabs tabs={Object.values(tabLabels)} activeTab={tabDisplay} onChange={(next) => {
-        const key = Object.keys(tabLabels).find((item) => tabLabels[item] === next) ?? next;
-        setTab(key === 'What-If' ? 'What-If Analysis' : key === 'Monte Carlo' ? 'Monte Carlo Simulation' : key);
-      }} />
-      <p className="text-sm text-slate-400" data-testid="tab-step-description">{stepDescriptions[tabKey]}</p>
-      {(tab === 'What-If Analysis' || tab === 'Monte Carlo Simulation') && <>
-        <ContractSummary workspace={workspace} selectedLegId={analysisSelection} sensitivityEntitled={whatIfEntitled} onSelect={selectAnalysisContract} onEdit={() => setTab('Inputs')} />
+  return <div><Header title="จำลองออปชัน" subtitle="จำลองและวิเคราะห์เท่านั้น ไม่มีการส่งคำสั่งซื้อขายจริง" back />
+    <div className="mx-auto w-full min-w-0 max-w-6xl space-y-4 p-4 md:p-8">
+      {!whatIfEntitled ? <section className={panel} data-testid="simulator-locked">
+        <h1 className="text-lg font-bold text-[var(--text)]">{homeView === 'Monte Carlo Simulation' ? 'ออปชันนี้มีโอกาสกำไรแค่ไหน' : 'ถ้าหุ้นไปถึงราคานี้ ออปชันจะได้หรือเสียเท่าไร'}</h1>
+        <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">เลือกสัญญา ลองเปลี่ยนราคาหุ้นกับวันที่ แล้วดูกำไรหรือขาดทุนก่อนตัดสินใจ</p>
+        <LockedNotice capability={homeView === 'Monte Carlo Simulation' ? 'simulator.monte_carlo' : 'simulator.what_if'} source="simulator.page" className="mt-4" />
+      </section> : !ready ? <div role="status" className="space-y-4" data-testid="simulator-loading"><span className="sr-only">กำลังโหลด…</span>{['h-28', 'h-56', 'h-40'].map((height) => <div key={height} className={`${height} rounded-[var(--radius-panel)] bg-[var(--surface-elevated)] motion-safe:animate-pulse`} />)}</div> : <>
+
+      {choosing && tab !== 'Inputs' && <>
+        {errorNotice}
+        <ContractPicker initialAsset={workspace.symbol ? { symbol: workspace.symbol, name: workspace.companyName, exchange: workspace.exchange ?? '' } : null} today={today} onPick={pickContract} onManual={enterManually} onCancel={contractChosen ? () => setPicking(false) : undefined} />
+        {!contractChosen && <section className={panel} data-testid="saved-simulations">
+          <div className="flex min-w-0 items-center justify-between gap-3"><h2 className="text-base font-bold text-[var(--text)]">แบบจำลองของฉัน</h2>{saved.length > 3 && <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setSavedOpen(true)}>ดูทั้งหมด</Button>}</div>
+          {savedState === 'loading' ? <div className="mt-2 h-14 rounded bg-[var(--surface-elevated)] motion-safe:animate-pulse" /> : savedState === 'error' ? <Button variant="outline" className="mt-2 min-h-11" onClick={() => void loadSaved()}>โหลดไม่สำเร็จ ลองใหม่</Button> : saved.length === 0 ? <p className="mt-1 text-sm text-[var(--text-muted)]">เมื่อกดบันทึก แบบจำลองจะมาอยู่ที่นี่</p> : savedList(saved.slice(0, 3))}
+        </section>}
       </>}
-      {tab === 'What-If Analysis' && <section className={box} data-testid="what-if-controls">
-        <h1 className="text-xl font-bold">{stepHeadings['What-If']}</h1>
-        <p className="mb-5 text-sm text-slate-400">ตั้งราคาหุ้นที่อยากลอง วันที่ที่อยากดูผล และความผันผวน แล้วดูว่ากำไรหรือขาดทุนจะเป็นเท่าไร</p>
-        <div className="grid min-w-0 gap-5 [&>*]:min-w-0 lg:grid-cols-3">
-          <div className="min-w-0 rounded-xl border border-slate-700 p-4"><Numeric title="ราคาหุ้นที่อยากลอง (Target Stock Price)" placeholder="เช่น 130" helper="ราคาหุ้นที่ต้องการทดลองว่าจะขึ้นหรือลงไปถึงระดับใด" min={0.0000001} externalError={fieldError('scenarios.0.targetPrice')} validationPath="scenarios.0.targetPrice" value={scenario.targetPrice} onChange={(value) => scenarioChange(0, { targetPrice: value })} />
-            <input aria-label="ปรับราคาหุ้นที่อยากลองเป็นเปอร์เซ็นต์" className="mt-3 w-full min-w-0 max-w-full accent-[#D4FF00]" type="range" min="-50" max="100" value={workspace.underlyingPrice ? Math.round((scenario.targetPrice / workspace.underlyingPrice - 1) * 100) : 0} onChange={(event) => scenarioChange(0, { targetPrice: (workspace.underlyingPrice ?? 0) * (1 + Number(event.target.value) / 100) })} />
-            <p className="mt-1 text-xs text-slate-400">ราคาหุ้นปัจจุบัน {workspace.underlyingPrice?.toFixed(2) ?? 'ไม่มีข้อมูล'} · เปลี่ยนไป {workspace.underlyingPrice ? `${((scenario.targetPrice / workspace.underlyingPrice - 1) * 100).toFixed(1)}%` : 'ไม่มีข้อมูล'}</p></div>
-          <div className="min-w-0 rounded-xl border border-slate-700 p-4"><FieldLabel title="วันที่ต้องการดูผล (Target Date)" helper="เลือกวันในอนาคต และต้องไม่เกินวันหมดอายุ" /><div className="relative w-full min-w-0"><Input className="w-full min-w-0 max-w-full cursor-pointer pr-9" type="date" aria-label="วันที่ต้องการดูผล (Target Date)" min={minimumTargetDate} max={maximumTargetDate} placeholder="เลือกวันที่จากปฏิทิน" value={scenario.valuationDate} data-validation-path="scenarios.0.valuationDate" onChange={(event) => changeTargetDate(event.target.value)} /><CalendarDays aria-hidden="true" size={16} className="pointer-events-none absolute right-3 top-3 text-slate-500" /></div>
-            <p className="mt-2 break-words text-xs text-slate-400">วันหมดอายุ {calendarText(earliestExpiration)} · จำนวนวันที่เหลือก่อนหมดอายุ (DTE) {dayCountText(dte)}</p>{dateIssue && <p role="alert" className="mt-1 break-words text-xs text-red-300">{dateIssue}</p>}</div>
-          <div className="min-w-0 rounded-xl border border-slate-700 p-4"><PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" placeholder="เช่น 114.50" helper="กรอกเป็นเปอร์เซ็นต์ เช่น 114.50 = 114.50%" value={currentIv * (1 + scenario.volatilityShift) * 100} onChange={(value) => scenarioChange(0, { volatilityShift: currentIv > 0 ? Math.max(-0.99, value / (currentIv * 100) - 1) : 0 })} />
-            <input aria-label="ปรับความผันผวนที่ตลาดคาดเป็นเปอร์เซ็นต์" className="mt-3 w-full min-w-0 max-w-full accent-[#D4FF00]" type="range" min="-90" max="200" value={Math.round(scenario.volatilityShift * 100)} onChange={(event) => scenarioChange(0, { volatilityShift: Number(event.target.value) / 100 })} />
-            <p className="mt-1 text-xs text-slate-400">ความผันผวนปัจจุบัน {(currentIv * 100).toFixed(1)}% · ปรับไป {scenario.volatilityShift >= 0 ? '+' : ''}{(scenario.volatilityShift * 100).toFixed(1)}%</p></div>
+
+      {!choosing && tab !== 'Inputs' && <section className={panel} data-testid="contract-summary">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <h1 className="text-lg font-bold text-[var(--text)]">{workspace.symbol}</h1>
+          {workspace.underlyingPrice !== null && <span className="text-lg font-bold tabular-nums text-[var(--text)]">{formatResultMoney(workspace.underlyingPrice, 'USD', null)}</span>}
+          <span className="text-xs text-[var(--text-muted)]">{dataStatusLabels[workspace.dataStatus] ?? 'ไม่มีข้อมูล'}{workspace.dataTimestamp ? ` · ${formatTimestamp(workspace.dataTimestamp)}` : ''}</span>
         </div>
-        {whatIfEntitled ? <div className="mt-5 grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0 md:grid-cols-4" data-testid="sensitivity-summary"><Metric title="Delta ของทั้งสถานะ" value={`${formatResultMoney(sensitivity.delta, 'USD', null, true)} ต่อราคาหุ้นเปลี่ยน $1`} helper={DELTA_WHAT_IF_HELP} /><Metric title="มูลค่าที่ลดลงต่อวัน (Theta)" value={`${formatResultMoney(sensitivity.theta, 'USD', null, true)}/วัน`} helper={THETA_PER_DAY_HELP} /><Metric title="ผลจากราคาหุ้น" value={priceImpactApprox === null ? 'ไม่มีข้อมูล' : formatResultMoney(priceImpactApprox, 'USD', null, true)} helper={PRICE_IMPACT_HELP} /><Metric title="ผลจากเวลาที่ผ่านไป" value={formatResultMoney(timeImpactApprox, 'USD', null, true)} helper={TIME_IMPACT_HELP} /></div> : <LockedNotice capability="simulator.what_if" source="simulator.what-if-preview" className="mt-5" />}
-        <div className="mt-5 hidden justify-end md:flex" data-testid="desktop-calculate-action"><div><LockedFeatureButton capability="simulator.what_if" source="simulator.what-if-calculate-desktop" disabled={running} aria-describedby={calculateDisabledReason ? 'desktop-calculate-disabled-reason' : undefined} onActivate={() => void analyze()} className={calculateButtonClass}>{calculateLabel}</LockedFeatureButton>{calculateDisabledReason && <p id="desktop-calculate-disabled-reason" className="mt-1 text-xs text-amber-300">{calculateDisabledReason}</p>}</div></div>
+        <ul className="mt-2 min-w-0 divide-y divide-[var(--hairline)]">{workspace.legs.map((leg, index) => analysisSelection !== 'portfolio' && leg.id !== analysisSelection ? null : <li key={leg.id} className="flex min-w-0 items-center justify-between gap-3 py-1">
+          <div className="min-w-0"><p className="break-words text-sm font-semibold text-[var(--text)]">{`${leg.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${leg.kind === 'call' ? 'Call' : 'Put'} $${leg.strike}`}</p><p className="break-words text-xs tabular-nums text-[var(--text-muted)]">{`หมดอายุ ${formatThaiDateOnly(leg.expiration)} · อีก ${Math.max(0, calendarDaysBetween(workspace.valuationDate, leg.expiration))} วัน`}</p><p className="text-xs tabular-nums text-[var(--text-muted)]">{leg.entryPremium > 0 ? `${leg.side === 'buy' ? 'จ่าย' : 'รับ'} ${formatResultMoney(leg.entryPremium * leg.multiplier * leg.quantity, 'USD', null)} · $${leg.entryPremium.toFixed(2)} ต่อหุ้น` : 'ยังไม่มีราคาสัญญา'}</p></div>
+          <div role="group" aria-label={`จำนวนสัญญาที่ ${index + 1}`} className="flex shrink-0 items-center rounded-full bg-[var(--surface-elevated)]">
+            <button type="button" aria-label="ลดจำนวนสัญญา" disabled={leg.quantity <= 1} onClick={() => legChange(index, { quantity: leg.quantity - 1 })} className="press flex h-11 w-11 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-40"><Minus aria-hidden="true" size={16} /></button>
+            <span className="min-w-6 text-center text-sm font-bold tabular-nums text-[var(--text)]">{leg.quantity}</span>
+            <button type="button" aria-label="เพิ่มจำนวนสัญญา" onClick={() => legChange(index, { quantity: leg.quantity + 1 })} className="press flex h-11 w-11 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--surface-hover)]"><Plus aria-hidden="true" size={16} /></button>
+          </div>
+        </li>)}</ul>
+        {workspace.legs.some((leg) => leg.contractStatus === 'stale') && <p role="status" className="mt-1 text-xs text-[var(--warning)]">ราคาสัญญานี้เป็นข้อมูลเก่า เลือกสัญญาใหม่เพื่อดึงราคาล่าสุด</p>}
+        {workspace.legs.length > 1 && <select aria-label="เลือกสัญญาหรือทั้งพอร์ตที่ต้องการทดลอง" className={`${select} mt-2`} value={analysisSelection} onChange={(event) => selectAnalysisContract(event.target.value)}><option value="portfolio">ดูรวมทุกสัญญา</option>{workspace.legs.map((leg, index) => <option key={leg.id} value={leg.id}>{`เฉพาะสัญญาที่ ${index + 1} · ${leg.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${leg.kind === 'call' ? 'Call' : 'Put'} $${leg.strike}`}</option>)}</select>}
+        <div className="mt-3 flex min-w-0 flex-wrap gap-2 border-t border-[var(--hairline)] pt-3">
+          <button type="button" className={outlineButton} onClick={() => setPicking(true)}><RotateCcw aria-hidden="true" size={15} />เปลี่ยนสัญญา</button>
+          <button type="button" className={outlineButton} onClick={openForm}><Pencil aria-hidden="true" size={15} />แก้ตัวเลข</button>
+          {saveControl}
+          <button type="button" className={outlineButton} onClick={() => setSavedOpen(true)}><FolderOpen aria-hidden="true" size={15} />ที่บันทึกไว้</button>
+        </div>
       </section>}
-      {tab === 'Monte Carlo Simulation' && <section className={box} data-testid="monte-carlo-controls">
-        <h1 className="text-xl font-bold">{stepHeadings['Monte Carlo']}</h1><p className="mb-5 text-sm text-slate-400">ระบบจำลองราคาหุ้นหลายพันสถานการณ์ แล้วสรุปว่าสถานะของคุณมีโอกาสกำไรหรือขาดทุนแค่ไหน</p>
-        <div className="grid min-w-0 gap-4 [&>*]:min-w-0 md:grid-cols-2 lg:grid-cols-3"><div><Numeric title="ราคาหุ้นที่อยากลอง (Target Stock Price)" placeholder="เช่น 130" helper="ราคาที่อยากรู้ว่ามีโอกาสไปถึงมากน้อยแค่ไหน" min={0.0000001} externalError={fieldError('scenarios.0.targetPrice')} validationPath="scenarios.0.targetPrice" value={scenario.targetPrice} onChange={(value) => scenarioChange(0, { targetPrice: value })} /><p className="mt-1 text-xs text-slate-400">ต่างจากราคาปัจจุบัน {workspace.underlyingPrice ? `${((scenario.targetPrice / workspace.underlyingPrice - 1) * 100).toFixed(2)}%` : 'ไม่มีข้อมูล'}</p></div>
-          <div className="min-w-0"><FieldLabel title="วันที่ต้องการดูผล (Target Date)" helper="วันที่อยากรู้ผล ระบบจะดูโอกาสไปถึงเป้าหมายภายในวันนี้" /><div className="relative w-full min-w-0"><Input className="w-full min-w-0 max-w-full cursor-pointer pr-9" type="date" aria-label="วันที่ต้องการดูผล ของการจำลองความเป็นไปได้" min={minimumTargetDate} max={maximumTargetDate} value={scenario.valuationDate} data-validation-path="scenarios.0.valuationDate" onChange={(event) => changeTargetDate(event.target.value)} /><CalendarDays aria-hidden="true" size={16} className="pointer-events-none absolute right-3 top-3 text-slate-500" /></div><p className="mt-2 break-words text-xs text-slate-400">เหลือ {dayCountText(Math.max(0, calendarDaysBetween(workspace.valuationDate, scenario.valuationDate)))} · ต้องไม่เกิน {calendarText(earliestExpiration)}</p>{dateIssue && <p role="alert" className="mt-1 break-words text-xs text-red-300">{dateIssue}</p>}{analysisSelection === 'portfolio' && new Set(scopedLegs.map((leg) => leg.expiration)).size > 1 && <p className="mt-1 break-words text-xs text-amber-300">เมื่อดูทั้งพอร์ต ระบบใช้วันหมดอายุที่ใกล้ที่สุดเป็นขอบเขต</p>}</div>
-          <PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" placeholder="เช่น 114.50" helper="กรอกเป็นเปอร์เซ็นต์ เช่น 114.50 = 114.50%" value={engineVolatilityToPercent(workspace.monteCarlo.volatility)} onChange={(value) => monteCarloChange({ volatility: percentVolatilityToEngine(value) })} />
-          <div><FieldLabel title="รูปแบบการจำลอง" helper="เลือกวิธีที่ระบบใช้ประเมินผล" /><select aria-label="รูปแบบการจำลอง" className={select} value={driftMode} onChange={(event) => monteCarloChange({ driftMode: event.target.value as 'forecast' | 'risk-neutral' })}><option value="forecast">Forecast — คาดการณ์จากแนวโน้ม</option><option value="risk-neutral">Risk-neutral — มูลค่าตามมาตรฐานตลาด</option></select><p className="mt-1 text-[10px] leading-tight text-slate-500" data-testid="drift-mode-help">{driftModeHelp[driftMode]}</p></div>
-          <div><FieldLabel title="จำนวนรอบจำลอง" helper="ยิ่งจำลองหลายรอบ ผลยิ่งนิ่ง แต่ใช้เวลานานขึ้น" /><select aria-label="จำนวนรอบจำลอง" className={select} value={workspace.monteCarlo.paths} data-validation-path="monteCarlo.paths" onChange={(event) => monteCarloChange({ paths: Number(event.target.value) })}>{BASIC_PATH_OPTIONS.map((value) => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select>{fieldError('monteCarlo.paths') && <p role="alert" className="mt-1 text-xs text-red-300">{fieldError('monteCarlo.paths')}</p>}</div>
-          {monteCarloEntitled ? <><Metric title="Delta ของทั้งสถานะ" value={`${formatResultMoney(sensitivity.delta, 'USD', null, true)} ต่อราคาหุ้นเปลี่ยน $1`} helper={DELTA_MONTE_CARLO_HELP} /><Metric title="มูลค่าที่ลดลงต่อวัน (Theta)" value={`${formatResultMoney(sensitivity.theta, 'USD', null, true)}/วัน`} helper={THETA_PER_DAY_HELP} /><Metric title="จำนวนวันที่เหลือก่อนหมดอายุ (DTE)" value={dayCountText(monteCarloDte)} helper="ดึงจากวันหมดอายุ (Expiration) ในหน้าข้อมูลสัญญา" /><Metric title="เงินที่จ่ายเป็นค่าสัญญา" value={formatResultMoney(scopedLegs.reduce((sum, leg) => sum + leg.entryPremium * leg.quantity * leg.multiplier + leg.fees, 0), 'USD', null)} helper="เงินที่คุณจ่ายไปทั้งหมดเพื่อเปิดสถานะนี้ รวมค่าธรรมเนียมแล้ว" /></> : <div className="md:col-span-2 lg:col-span-3"><LockedNotice capability="simulator.monte_carlo" source="simulator.monte-carlo-preview" /></div>}</div>
-        <p className="mt-4 text-xs text-slate-500">ค่าตั้งต้นอื่น ๆ ของการจำลอง ระบบกำหนดให้เอง เพื่อให้ผลแต่ละครั้งเทียบกันได้</p>
-        {running && <div className="mt-5"><div className="mb-1 flex justify-between text-xs text-slate-400"><span>{progress.toLocaleString()} / {workspace.monteCarlo.paths.toLocaleString()}</span><span>{progressPercent.toFixed(0)}%</span></div><div className="h-2 rounded bg-slate-800"><div className="h-2 rounded bg-[#D4FF00]" style={{ width: `${progressPercent}%` }} /></div><Button className="mt-3 min-h-11" variant="danger" onClick={cancelCalculation}>ยกเลิก</Button></div>}
-        <div className="mt-5 hidden justify-end md:flex" data-testid="desktop-simulation-action"><div><LockedFeatureButton capability="simulator.monte_carlo" source="simulator.monte-carlo-calculate-desktop" disabled={running} aria-describedby={calculateDisabledReason ? 'desktop-simulation-disabled-reason' : undefined} onActivate={() => void analyze()} className={calculateButtonClass}>{calculateLabel}</LockedFeatureButton>{calculateDisabledReason && <p id="desktop-simulation-disabled-reason" className="mt-1 text-xs text-amber-300">{calculateDisabledReason}</p>}</div></div>
-      </section>}
-      {resultsOutdated && (valuation || mc) && <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">{inputsOutdated ? 'ข้อมูลสัญญามีการเปลี่ยนแปลง กรุณาคำนวณใหม่' : 'ข้อมูลมีการเปลี่ยนแปลง กรุณาคำนวณใหม่'}</p>}
-      {tab === 'What-If Analysis' && whatIfEntitled && valuation && <WhatIfHighlights workspace={analysisWorkspace()} valuation={valuation} decomposition={whatIfDecomposition} sensitivity={sensitivity} currency={resultCurrency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={setResultCurrency} />}
-      {tab === 'Monte Carlo Simulation' && monteCarloEntitled && mc && <MonteCarloHighlights workspace={analysisWorkspace()} result={mc} scenarioScore={callPutScore} currency={resultCurrency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={setResultCurrency} />}
-      {tab === 'Inputs' && <section className={box} data-testid="option-legs-form">
-        <div className="mb-4"><h1 className="text-xl font-bold">{stepHeadings.Inputs}</h1><p className="mt-1 text-sm text-slate-400">{stepDescriptions.Inputs}</p>{createdAt && <p className="mt-1 text-xs text-slate-500" data-testid="workspace-created-at">สร้างแบบจำลองเมื่อ {formatTimestamp(createdAt)}</p>}</div>
-        <div className="grid min-w-0 gap-3 [&>*]:min-w-0 md:grid-cols-3"><Field title="ชื่อแบบจำลอง" placeholder="เช่น Earnings Call" helper="ชื่อสำหรับค้นหาแบบจำลองภายหลัง" value={workspace.name} onChange={(value) => change({ name: value })} /><Field title="รูปแบบกลยุทธ์ (Strategy)" placeholder="เช่น Long Call" helper="ชื่อกลยุทธ์ที่ตรวจจับจากรายละเอียดสัญญา" value={workspace.strategyType} onChange={(value) => change({ strategyType: value })} /><div><FieldLabel title="วันที่ใช้คำนวณ (Valuation Date)" helper="วันที่ฐานสำหรับการคำนวณ" /><Input type="date" aria-label="วันที่ใช้คำนวณ (Valuation Date)" value={workspace.valuationDate} onChange={(event) => { if (hasResults.current) setInputsOutdated(true); change({ valuationDate: event.target.value, scenarios: workspace.scenarios.map((item, index) => index === 0 ? { ...item, valuationDate: clampTargetDate(item.valuationDate, event.target.value, workspace.legs.map((leg) => leg.expiration).sort()[0] ?? item.valuationDate, today) } : item) }); }} /></div></div>
-        <div className="my-4"><h2 className="text-lg font-bold">รายละเอียดสัญญา (Option Legs)</h2><p className="text-xs text-slate-400">กรอกและแก้ไขข้อมูลสัญญาได้ที่นี่ที่เดียว</p></div>
-        {/* A provider that could not supply a field says so by name here, rather than leaving a fabricated 0 in the input. */}
-        {contractGaps.length > 0 && <section role="status" data-testid="provider-contract-gaps" className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200"><strong>ข้อมูลจากผู้ให้บริการยังไม่ครบ กรุณากรอกเองก่อนคำนวณ:</strong><ul className="mt-1 list-disc pl-5">{contractGaps.map((gap) => <li key={gap.path}>สัญญาที่ {Number(gap.path.split('.')[1]) + 1} · {gap.label}</li>)}</ul></section>}
-        <div className="space-y-4">{workspace.legs.map((leg, index) => { const resolved = whatIfEntitled ? legSensitivity(leg) : { delta: null, theta: null, deltaSource: 'model' as const, thetaSource: 'model' as const }; return <article key={leg.id} className="overflow-hidden rounded-2xl border border-slate-700 bg-slate-950/20 p-4"><div className="mb-4 flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><strong>สัญญาที่ {index + 1}</strong><span className="rounded-full bg-violet-500/10 px-2 py-1 text-[10px] font-semibold text-violet-300">{leg.kind === 'call' ? 'Call' : 'Put'}</span><span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${leg.side === 'buy' ? 'bg-emerald-500/10 text-emerald-300' : 'bg-amber-500/10 text-amber-300'}`}>{leg.side === 'buy' ? 'Buy' : 'Sell'}</span>{leg.inputMode && <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${leg.inputMode === 'provider' ? 'bg-sky-500/10 text-sky-300' : 'bg-amber-500/10 text-amber-300'}`}>{leg.inputMode === 'provider' ? 'ข้อมูลจริง' : 'กำหนดเอง'}</span>}</div><div className="flex shrink-0 gap-1"><Button className="min-h-11 px-3" variant="ghost" aria-label={`ทำสำเนาสัญญาที่ ${index + 1}`} onClick={() => change({ legs: [...workspace.legs.slice(0, index + 1), { ...leg, id: uid(), inputMode: 'custom' }, ...workspace.legs.slice(index + 1)] })}><Copy size={15} /><span className="sr-only sm:not-sr-only sm:ml-2">ทำสำเนา</span></Button><Button className="min-h-11 min-w-11" variant="danger" aria-label={`ลบสัญญาที่ ${index + 1}`} disabled={workspace.legs.length === 1} onClick={() => change({ legs: workspace.legs.filter((_, i) => i !== index) })}><Trash2 size={15} /></Button></div></div>
+
+      {!choosing && tab !== 'Inputs' && missing.length > 0 && <MissingNumbers key={`${workspace.symbol}:${missing.map((item) => item.path).join()}`} items={missing} legCount={workspace.legs.length} onSubmit={fillMissing} />}
+
+      {!choosing && tab !== 'Inputs' && missing.length === 0 && <>
+        <Tabs tabs={viewKeys} labels={tabLabels} activeTab={view} onChange={(next) => { setValidationErrors([]); setOperationError(null); setTab(next as View); }} />
+        {errorNotice}
+
+        {tab !== 'Monte Carlo Simulation' && !valuation && <section className={panel} role="status">{whatIfInput.issues.length > 0
+          ? <><p className="text-sm font-semibold text-[var(--text)]">ยังคำนวณไม่ได้</p><ul className="mt-1 list-disc pl-5 text-sm text-[var(--text-secondary)]">{[...new Set(whatIfInput.issues.map(displayValidationMessage))].slice(0, 3).map((issue) => <li key={issue}>{issue}</li>)}</ul><Button variant="outline" className="mt-3 min-h-11" onClick={openForm}>แก้ตัวเลข</Button></>
+          : <p className="flex items-center gap-2 text-sm text-[var(--text-muted)]"><LoaderCircle aria-hidden="true" size={16} className="animate-spin motion-reduce:animate-none" />กำลังคำนวณ…</p>}</section>}
+
+        {tab === 'What-If Analysis' && <div className="grid min-w-0 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          {valuation && <div className="lg:col-start-2 lg:row-start-1"><WhatIfAnswer workspace={analysisWorkspaceValue} valuation={valuation} decomposition={whatIfDecomposition} updating={whatIfOutdated} currency={resultCurrency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={setResultCurrency} /></div>}
+          <section className={`${panel} space-y-5 lg:col-start-1 lg:row-span-2 lg:row-start-1`} data-testid="what-if-controls">
+            {scenarioControls}
+            <div className="min-w-0">
+              <PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" placeholder="เช่น 114.50" helper="" value={currentIv * (1 + scenario.volatilityShift) * 100} onChange={(value) => scenarioChange(0, { volatilityShift: currentIv > 0 ? Math.max(-0.99, value / (currentIv * 100) - 1) : 0 })} />
+              <RangeSlider label="ปรับความผันผวนที่ตลาดคาดเป็นเปอร์เซ็นต์" min={-90} max={200} value={sliderIv} valueText={signed(sliderIv, 0)} onChange={(value) => scenarioChange(0, { volatilityShift: value / 100 })} />
+              <div className="flex min-w-0 items-center justify-between gap-2"><button type="button" aria-pressed={sliderIv === 0} onClick={() => scenarioChange(0, { volatilityShift: 0 })} className={`${chip} ${sliderIv === 0 ? chipOn : chipOff}`}>เท่าตอนนี้</button><span className="text-xs tabular-nums text-[var(--text-muted)]">{`ตอนนี้ ${(currentIv * 100).toFixed(1)}% · ปรับไป ${signed(scenario.volatilityShift * 100)}`}</span></div>
+            </div>
+          </section>
+          {valuation && <div className="lg:col-start-2 lg:row-start-2"><PayoffChart valuation={valuation} strikes={workspace.legs.map((leg) => leg.strike)} spot={workspace.underlyingPrice} target={scenario.targetPrice} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} /></div>}
+        </div>}
+
+        {tab === 'Monte Carlo Simulation' && (!monteCarloEntitled ? <section className={panel}><h2 className="mb-3 text-base font-bold text-[var(--text)]">ออปชันนี้มีโอกาสกำไรแค่ไหน</h2><LockedNotice capability="simulator.monte_carlo" source="simulator.monte-carlo-preview" /></section> : <div className="grid min-w-0 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+          <div ref={resultsRef} className="space-y-3 lg:col-start-2 lg:row-start-1">
+            {mc && monteCarloOutdated && !running && <p role="status" className="rounded-[var(--radius-control)] border border-[var(--warning-line)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--text)]">ผลนี้มาจากตัวเลขเดิม กดจำลองใหม่เพื่อดูผลล่าสุด</p>}
+            {running && <section className={panel} role="status"><p className="flex items-center gap-2 text-sm text-[var(--text)]"><LoaderCircle aria-hidden="true" size={16} className="animate-spin motion-reduce:animate-none" />กำลังจำลอง {workspace.monteCarlo.paths.toLocaleString()} รอบ…</p><Button className="mt-3 min-h-11" variant="outline" onClick={cancelCalculation}>ยกเลิก</Button></section>}
+            {mc ? <MonteCarloResults workspace={analysisWorkspaceValue} result={mc} scenarioScore={callPutScore} outdated={monteCarloOutdated} currency={resultCurrency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={setResultCurrency} />
+              : !running && <section className={panel}><h2 className="text-base font-bold text-[var(--text)]">ออปชันนี้มีโอกาสกำไรแค่ไหน</h2><p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">ระบบจำลองราคาหุ้นหลายพันแบบจากวันนี้ถึงวันที่เลือก แล้วนับว่าจบด้วยกำไรกี่ครั้ง</p></section>}
+          </div>
+          <section className={`${panel} space-y-5 lg:col-start-1 lg:row-start-1`} data-testid="monte-carlo-controls">
+            {scenarioControls}
+            <MetricDisclosure summary="ตั้งค่าการจำลอง" icon="chevron" triggerClassName="min-h-11 text-sm font-semibold text-[var(--text-secondary)]" panelClassName="mt-2">
+              <div className="grid min-w-0 gap-4 [&>*]:min-w-0">
+                <PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" placeholder="เช่น 114.50" helper="กรอกเป็นเปอร์เซ็นต์ เช่น 114.50 = 114.50%" value={engineVolatilityToPercent(workspace.monteCarlo.volatility)} onChange={(value) => monteCarloChange({ volatility: percentVolatilityToEngine(value) })} />
+                <div><FieldLabel title="รูปแบบการจำลอง" /><select aria-label="รูปแบบการจำลอง" className={select} value={driftMode} onChange={(event) => monteCarloChange({ driftMode: event.target.value as 'forecast' | 'risk-neutral' })}><option value="forecast">คาดการณ์จากแนวโน้ม (Forecast)</option><option value="risk-neutral">มาตรฐานตลาด (Risk-neutral)</option></select><p className="mt-1 text-xs leading-snug text-[var(--text-muted)]" data-testid="drift-mode-help">{driftModeHelp[driftMode]}</p></div>
+                <div><FieldLabel title="จำนวนรอบจำลอง" helper="ยิ่งจำลองหลายรอบ ผลยิ่งนิ่ง แต่ใช้เวลานานขึ้น" /><select aria-label="จำนวนรอบจำลอง" className={select} value={workspace.monteCarlo.paths} data-validation-path="monteCarlo.paths" onChange={(event) => monteCarloChange({ paths: Number(event.target.value) })}>{BASIC_PATH_OPTIONS.map((value) => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select>{fieldError('monteCarlo.paths') && <p role="alert" className="mt-1 text-xs text-[var(--negative)]">{fieldError('monteCarlo.paths')}</p>}</div>
+              </div>
+            </MetricDisclosure>
+            <button type="button" data-testid="run-simulation" disabled={running} onClick={() => void analyze()} className={`${primaryButton} w-full`}>{running ? 'กำลังจำลอง…' : mc ? 'จำลองใหม่' : 'เริ่มจำลอง'}</button>
+          </section>
+        </div>)}
+
+        {tab === 'Details' && <>
+          {valuation && <WhatIfDetails workspace={analysisWorkspaceValue} valuation={valuation} decomposition={whatIfDecomposition} sensitivity={sensitivity} currency={resultCurrency} fxQuote={fxQuote} />}
+          {scopedLegs.filter((leg) => leg.contractSymbol && leg.contractAsOf).map((leg) => <ContractMarketData key={leg.id} leg={leg} />)}
+        </>}
+      </>}
+
+      {tab === 'Inputs' && <section className={panel} data-testid="option-legs-form">
+        <div className="mb-4 flex min-w-0 items-start justify-between gap-3"><div className="min-w-0"><h1 className="text-lg font-bold text-[var(--text)]">แก้ตัวเลขของ {workspace.symbol}</h1>{createdAt && <p className="mt-1 text-xs text-[var(--text-muted)]" data-testid="workspace-created-at">สร้างแบบจำลองเมื่อ {formatTimestamp(createdAt)}</p>}</div>{!contractChosen && <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setTab(returnView)}>ยกเลิก</Button>}</div>
+        <div className="mb-3 max-w-xs"><Numeric title="ราคาหุ้นปัจจุบัน" placeholder="เช่น 130" value={workspace.underlyingPrice ?? 0} min={0.0000001} externalError={fieldError('underlyingPrice')} validationPath="underlyingPrice" onChange={(value) => { if (value !== workspace.underlyingPrice) setUnderlyingPrice(value); }} /></div>
+        <div className="grid min-w-0 gap-3 [&>*]:min-w-0 md:grid-cols-3"><Field title="ชื่อแบบจำลอง" placeholder="เช่น Earnings Call" helper="ชื่อสำหรับค้นหาแบบจำลองภายหลัง" value={workspace.name} onChange={(value) => change({ name: value })} /><Field title="รูปแบบกลยุทธ์ (Strategy)" placeholder="เช่น Long Call" helper="ชื่อกลยุทธ์ที่ตรวจจับจากรายละเอียดสัญญา" value={workspace.strategyType} onChange={(value) => change({ strategyType: value })} /><div><FieldLabel title="วันที่ใช้คำนวณ (Valuation Date)" helper="วันที่ฐานสำหรับการคำนวณ" /><Input type="date" aria-label="วันที่ใช้คำนวณ (Valuation Date)" value={workspace.valuationDate} onChange={(event) => { change({ valuationDate: event.target.value, scenarios: workspace.scenarios.map((item, index) => index === 0 ? { ...item, valuationDate: clampTargetDate(item.valuationDate, event.target.value, workspace.legs.map((leg) => leg.expiration).sort()[0] ?? item.valuationDate, today) } : item) }); }} /></div></div>
+        <div className="my-4"><h2 className="text-lg font-bold">รายละเอียดสัญญา (Option Legs)</h2><p className="text-xs text-[var(--text-secondary)]">กรอกและแก้ไขข้อมูลสัญญาได้ที่นี่ที่เดียว</p></div>
+        <div className="space-y-4">{workspace.legs.map((leg, index) => { const resolved = whatIfEntitled ? legSensitivity(leg) : { delta: null, theta: null, deltaSource: 'model' as const, thetaSource: 'model' as const }; return <article key={leg.id} className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] p-4"><div className="mb-4 flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><strong>สัญญาที่ {index + 1}</strong><span className="rounded-full bg-[var(--surface-elevated)] px-2 py-1 text-xs font-semibold text-[var(--text-secondary)]">{leg.kind === 'call' ? 'Call' : 'Put'}</span><span className={`rounded-full px-2 py-1 text-xs font-semibold ${leg.side === 'buy' ? 'bg-[var(--positive-soft)] text-[var(--positive)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{leg.side === 'buy' ? 'Buy' : 'Sell'}</span>{leg.inputMode && <span className={`rounded-full px-2 py-1 text-xs font-semibold ${leg.inputMode === 'provider' ? 'bg-[var(--surface-elevated)] text-[var(--text-secondary)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{leg.inputMode === 'provider' ? 'ข้อมูลจริง' : 'กำหนดเอง'}</span>}</div><div className="flex shrink-0 gap-1"><Button className="min-h-11 px-3" variant="ghost" aria-label={`ทำสำเนาสัญญาที่ ${index + 1}`} onClick={() => change({ legs: [...workspace.legs.slice(0, index + 1), { ...leg, id: uid(), inputMode: 'custom' }, ...workspace.legs.slice(index + 1)] })}><Copy size={15} /><span className="sr-only sm:not-sr-only sm:ml-2">ทำสำเนา</span></Button><Button className="min-h-11 min-w-11" variant="danger" aria-label={`ลบสัญญาที่ ${index + 1}`} disabled={workspace.legs.length === 1} onClick={() => change({ legs: workspace.legs.filter((_, i) => i !== index) })}><Trash2 size={15} /></Button></div></div>
           <div className="grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4"><Choice title="ประเภทสัญญา (Call/Put)" value={leg.kind} options={['call', 'put']} optionLabels={{ call: 'Call', put: 'Put' }} validationPath={`legs.${index}.kind`} onChange={(value) => legChange(index, { kind: value as OptionLeg['kind'] })} /><Choice title="ฝั่งซื้อ/ขาย (Buy/Sell)" value={leg.side} options={['buy', 'sell']} optionLabels={{ buy: 'Buy', sell: 'Sell' }} validationPath={`legs.${index}.side`} onChange={(value) => legChange(index, { side: value as OptionLeg['side'] })} /><Numeric title="จำนวนสัญญา (Quantity)" placeholder="เช่น 1" min={1} integer helper="จำนวนสัญญาที่ต้องการวิเคราะห์" externalError={fieldError(`legs.${index}.quantity`)} validationPath={`legs.${index}.quantity`} value={leg.quantity} onChange={(value) => legChange(index, { quantity: value })} /><Numeric title="ราคาใช้สิทธิ (Strike Price)" placeholder="เช่น 120" min={0.0000001} helper="ราคาใช้สิทธิตามสัญญา" externalError={fieldError(`legs.${index}.strike`)} validationPath={`legs.${index}.strike`} value={leg.strike} onChange={(value) => legChange(index, { strike: value })} /></div>
-          <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4"><div><FieldLabel title="วันหมดอายุ (Expiration)" helper="วันหมดอายุของสัญญา" /><Input type="date" aria-label={`วันหมดอายุ ของสัญญาที่ ${index + 1}`} min={addCalendarDays(workspace.valuationDate, 1)} value={leg.expiration} data-validation-path={`legs.${index}.expiration`} onChange={(event) => legChange(index, { expiration: event.target.value })} />{fieldError(`legs.${index}.expiration`) && <p role="alert" className="mt-1 text-xs text-red-300">{fieldError(`legs.${index}.expiration`)}</p>}</div><PremiumInput value={leg.entryPremium} helper="ต้นทุนต่อหุ้น เช่น $1.40" externalError={fieldError(`legs.${index}.entryPremium`)} validationPath={`legs.${index}.entryPremium`} onChange={(value) => legChange(index, { entryPremium: value })} /><PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" value={engineVolatilityToPercent(leg.impliedVolatility)} placeholder="เช่น 114.50" helper="กรอกเป็นเปอร์เซ็นต์ เช่น 114.50 = 114.50%" externalError={fieldError(`legs.${index}.impliedVolatility`)} validationPath={`legs.${index}.impliedVolatility`} onChange={(value) => legChange(index, { impliedVolatility: percentVolatilityToEngine(value) })} /><Numeric title="จำนวนหุ้นต่อ 1 สัญญา (Contract Multiplier)" placeholder="เช่น 100" min={0.0000001} helper="หุ้นสหรัฐฯ ส่วนใหญ่ 1 สัญญา = 100 หุ้น" externalError={fieldError(`legs.${index}.multiplier`)} validationPath={`legs.${index}.multiplier`} value={leg.multiplier} onChange={(value) => legChange(index, { multiplier: value })} /></div>
+          <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4"><div><FieldLabel title="วันหมดอายุ (Expiration)" helper="วันหมดอายุของสัญญา" /><Input type="date" aria-label={`วันหมดอายุ ของสัญญาที่ ${index + 1}`} min={addCalendarDays(workspace.valuationDate, 1)} value={leg.expiration} data-validation-path={`legs.${index}.expiration`} onChange={(event) => legChange(index, { expiration: event.target.value })} />{fieldError(`legs.${index}.expiration`) && <p role="alert" className="mt-1 text-xs text-[var(--negative)]">{fieldError(`legs.${index}.expiration`)}</p>}</div><PremiumInput value={leg.entryPremium} helper="ต้นทุนต่อหุ้น เช่น $1.40" externalError={fieldError(`legs.${index}.entryPremium`)} validationPath={`legs.${index}.entryPremium`} onChange={(value) => legChange(index, { entryPremium: value })} /><PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" value={engineVolatilityToPercent(leg.impliedVolatility)} placeholder="เช่น 114.50" helper="กรอกเป็นเปอร์เซ็นต์ เช่น 114.50 = 114.50%" externalError={fieldError(`legs.${index}.impliedVolatility`)} validationPath={`legs.${index}.impliedVolatility`} onChange={(value) => legChange(index, { impliedVolatility: percentVolatilityToEngine(value) })} /><Numeric title="จำนวนหุ้นต่อ 1 สัญญา (Contract Multiplier)" placeholder="เช่น 100" min={0.0000001} helper="หุ้นสหรัฐฯ ส่วนใหญ่ 1 สัญญา = 100 หุ้น" externalError={fieldError(`legs.${index}.multiplier`)} validationPath={`legs.${index}.multiplier`} value={leg.multiplier} onChange={(value) => legChange(index, { multiplier: value })} /></div>
           <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:max-w-[50%]"><GreekInput title="ราคาสัญญาเปลี่ยนโดยประมาณเมื่อหุ้นเปลี่ยน $1 (Delta)" invalidMessage="Delta ต้องอยู่ระหว่าง -1 ถึง 1" placeholder="เช่น 0.35" helper="ค่าบวกคือขึ้นตามหุ้น ค่าลบคือสวนทางหุ้น" value={leg.delta ?? null} fallbackValue={resolved.delta} source={leg.deltaSource ?? (leg.delta == null ? 'model' : 'manual')} timestamp={leg.deltaTimestamp} min={-1} max={1} externalError={fieldError(`legs.${index}.delta`)} validationPath={`legs.${index}.delta`} onChange={(value) => legChange(index, { delta: value, deltaSource: value === null ? 'model' : 'manual', deltaTimestamp: null })} /><GreekInput title="มูลค่าที่ลดลงโดยประมาณต่อวัน (Theta/day)" invalidMessage="Theta ต้องเป็นตัวเลขที่ถูกต้อง" placeholder="เช่น -0.04" helper="มูลค่าที่หายไปในแต่ละวันจาก Time Decay" value={leg.theta ?? null} fallbackValue={resolved.theta} source={leg.thetaSource ?? (leg.theta == null ? 'model' : 'manual')} timestamp={leg.thetaTimestamp} externalError={fieldError(`legs.${index}.theta`)} validationPath={`legs.${index}.theta`} onChange={(value) => legChange(index, { theta: value, thetaSource: value === null ? 'model' : 'manual', thetaTimestamp: null })} /></div>
           {leg.contractSymbol && <ContractMarketData leg={leg} />}
-        </article>; })}</div><Button className="mt-4 min-h-11 w-full border-dashed" variant="outline" onClick={() => change({ legs: [...workspace.legs, newLeg()] })}><Plus size={16} className="mr-2" />เพิ่มสัญญาอีก 1 รายการ</Button></section>}
-      {validationErrors.length > 0 && <section role="alert" data-testid="validation-warning" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4"><strong>กรุณาตรวจสอบข้อมูลก่อนคำนวณ:</strong><ul className="list-disc pl-5 text-sm">{[...new Set(validationErrors.map(displayValidationMessage))].map((error) => <li key={error}>{error}</li>)}</ul></section>}
-      {operationError && <section role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm">{operationError}</section>}
-      {/* Steps 4 and 5 read from the What-If valuation, so they still announce themselves and say what to do when it has not been run yet. */}
-      {tab === 'Payoff' && (!whatIfEntitled
-        ? <section className={box}><LockedNotice capability="simulator.what_if" source="simulator.payoff" /></section>
-        : valuation
-          ? <Payoff heading={stepHeadings.Payoff} valuation={valuation} spot={workspace.underlyingPrice} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} />
-          : <StepPlaceholder heading={stepHeadings.Payoff} onGoToWhatIf={() => setTab('What-If Analysis')} />)}
-      {tab === 'Greeks' && (!whatIfEntitled
-        ? <section className={box}><LockedNotice capability="simulator.what_if" source="simulator.greeks" /></section>
-        : valuation
-          ? <section className={box}><h1 className="mb-3 text-xl font-bold">{stepHeadings.Greeks}</h1><div className="grid min-w-0 grid-cols-2 gap-3 [&>*]:min-w-0 md:grid-cols-5">{Object.entries(valuation.greeks).map(([key, value]) => <Metric key={key} title={key === 'delta' ? 'Delta (ทั้งสถานะ)' : key[0].toUpperCase() + key.slice(1)} value={key === 'delta' ? `${formatResultMoney(value, 'USD', null, true)} ต่อราคาหุ้นเปลี่ยน $1 USD` : formatResultNumber(value, 4)} helper={greekHelpers[key]} />)}</div></section>
-          : <StepPlaceholder heading={stepHeadings.Greeks} onGoToWhatIf={() => setTab('What-If Analysis')} />)}
-      <section className={box} data-testid="save-simulation-actions"><h2 className="text-lg font-bold">บันทึกแบบจำลอง</h2><p className="mt-1 text-xs text-slate-400">บันทึกทับของเดิม หรือบันทึกเป็นสำเนาเพื่อเก็บเวอร์ชันก่อนหน้าไว้</p>
-        <div className="mt-3 flex flex-wrap items-center gap-2"><LockedFeatureButton capability={saveCapability} source="simulator.save-copy" disabled={isSaving} onActivate={() => void save(true)} className={outlineButtonClass}>{isSaving && savingMode === 'copy' ? <LoaderCircle aria-hidden="true" size={15} className="mr-2 animate-spin motion-reduce:animate-none" /> : <Copy aria-hidden="true" size={15} className="mr-2" />}บันทึกเป็นสำเนา</LockedFeatureButton><LockedFeatureButton capability={saveCapability} source="simulator.save" disabled={isSaving} onActivate={() => void save(saveStatus === 'Failed' && lastSaveMode.current === 'copy')} className={calculateButtonClass}>{isSaving && savingMode === 'save' ? <LoaderCircle aria-hidden="true" size={15} className="mr-2 animate-spin motion-reduce:animate-none" /> : saveStatus === 'Saved' ? <Check aria-hidden="true" size={15} className="mr-2" /> : <Save aria-hidden="true" size={15} className="mr-2" />}{saveStatus === 'Failed' ? 'ลองบันทึกอีกครั้ง' : 'บันทึก'}</LockedFeatureButton><span role="status" aria-live="polite" aria-atomic="true" className="inline-flex min-h-10 items-center gap-1.5 text-xs text-slate-400">{saveStatus === 'Saving' && <LoaderCircle aria-hidden="true" size={14} className="animate-spin motion-reduce:animate-none" />}{saveStatus === 'Saved' && <Check aria-hidden="true" size={14} className="text-emerald-400" />}{displayedSaveStatus[saveStatus] ?? saveStatus}</span></div></section>
-      {/*
-        The search field used to be a fixed `w-56` in a nowrap row beside two
-        buttons: 224px of input plus both buttons inside a 320px viewport, which
-        is where this section ran off the screen. The field is full width on its
-        own line until there is room for the row, and the buttons wrap.
-      */}
-      {whatIfEntitled ? <section className={box}><div className="mb-3 flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"><h2 className="min-w-0 break-words text-lg font-bold">แบบจำลองของฉัน</h2><div className="flex min-w-0 flex-wrap items-center gap-2"><Input className="w-full min-w-0 sm:w-56" value={savedQuery} onChange={(event) => setSavedQuery(event.target.value)} placeholder="ค้นหาชื่อ หุ้น หรือกลยุทธ์" /><Button className="min-h-11 shrink-0" size="sm" variant="outline" onClick={() => { if (saveStatus === 'Saved' || confirm('ข้อมูลที่ยังไม่ได้บันทึกจะหายไป ต้องการทำต่อหรือไม่?')) setWorkspace(fresh(initialType)); }}><Plus size={14} /> สร้างใหม่</Button><Button className="min-h-11 shrink-0" size="sm" variant="danger" onClick={() => { if (confirm('ล้างข้อมูลทั้งหมดของแบบจำลองนี้หรือไม่?')) { setWorkspace(fresh(initialType)); setSaveStatus('Unsaved'); } }}>ล้างข้อมูล</Button></div></div>{savedState === 'loading' ? <div className="h-20 animate-pulse rounded bg-slate-800" /> : savedState === 'error' ? <Button onClick={() => void loadSaved()}>ลองใหม่</Button> : saved.length === 0 ? <p className="text-sm text-slate-400">ยังไม่มีแบบจำลองบนเซิร์ฟเวอร์ เข้าสู่ระบบเพื่อบันทึก โดยระบบจะเก็บฉบับร่างไว้ในเครื่อง</p> : <div className="grid min-w-0 gap-3 md:grid-cols-2">{saved.filter((item) => `${item.name} ${item.symbol} ${item.strategyType} ${item.simulationType}`.toLowerCase().includes(savedQuery.toLowerCase())).map((item) => <article key={item.id} className="min-w-0 rounded-xl border border-slate-700 p-3"><strong className="block break-words">{item.name}</strong><p className="break-words text-xs text-slate-400">{item.symbol} · {item.strategyType} · {simulationTypeLabels[item.simulationType] ?? item.simulationType} · {formatTimestamp(item.updatedAt)} · {dataStatusLabels[item.dataStatus] ?? 'ไม่มีข้อมูล'}</p><div className="mt-2 flex flex-wrap gap-2"><Button className="min-h-11 shrink-0" size="sm" onClick={() => openSaved(item)}>เปิด</Button><Button className="min-h-11 shrink-0" size="sm" variant="outline" onClick={() => { setWorkspace(normalizeUiWorkspace({ ...item, id: undefined, updatedAt: undefined, name: `${item.name} (copy)`, legs: item.legs.map((leg) => ({ ...leg, id: uid() })), scenarios: item.scenarios.map((scenario) => ({ ...scenario, id: uid() })) }, today)); setSaveStatus('Unsaved'); }}>ทำสำเนา</Button><Button className="min-h-11 shrink-0" size="sm" variant="danger" onClick={() => void remove(item)}>ลบ</Button></div></article>)}</div>}</section> : <section className={box}><LockedNotice capability="simulator.what_if" source="simulator.saved-list" /></section>}
-      <p className="rounded-xl border border-slate-800 p-4 text-xs text-slate-500"><strong>สิ่งที่ควรรู้ก่อนใช้ผลลัพธ์:</strong> ตัวเลขทั้งหมดมาจากแบบจำลองมาตรฐานของตลาดออปชัน (Black-Scholes และ binomial tree) ซึ่งตั้งสมมติฐานว่าความผันผวนและแนวโน้มคงที่ แบบจำลองยังไม่รวมการถูกใช้สิทธิก่อนกำหนด ภาษี ส่วนต่างราคาซื้อขาย และสภาพคล่องที่แท้จริง ผลลัพธ์จึงเป็นเครื่องมือประกอบการวิเคราะห์ ไม่ใช่คำแนะนำซื้อขายและไม่รับประกันผลตอบแทน</p>
-    </main>{stickyCalculateVisible && <div data-testid="mobile-calculate-action" className="fixed inset-x-0 bottom-[var(--dock-clearance)] z-40 min-w-0 border-t border-slate-800 bg-slate-950/95 p-3 backdrop-blur md:hidden"><LockedFeatureButton capability={calculationCapability} source="simulator.calculate-mobile" disabled={running} aria-describedby={calculateDisabledReason ? 'mobile-calculate-disabled-reason' : undefined} onActivate={() => void analyze()} className={`${calculateButtonClass} min-h-11 w-full`}>{calculateLabel}</LockedFeatureButton>{calculateDisabledReason && <p id="mobile-calculate-disabled-reason" className="mt-1 text-center text-xs text-amber-300">{calculateDisabledReason}</p>}</div>}
-    <Modal isOpen={Boolean(pending)} onClose={() => setPending(null)} title="เปลี่ยนหุ้นอ้างอิงหรือไม่?"><p className="mb-3 text-sm">ราคาใช้สิทธิ วันหมดอายุ ราคาสัญญา และความผันผวนจะถูกล้าง เพราะค่าเหล่านี้ใช้กับหุ้นตัวใหม่ไม่ได้</p><div className="space-y-2"><Button className="w-full" onClick={() => pending && void setSymbol(pending)}>เริ่มใหม่ทั้งหมด</Button><Button className="w-full" variant="outline" onClick={() => pending && void setSymbol(pending, true)}>เก็บการตั้งค่าไว้ แต่ล้างข้อมูลสัญญา</Button><Button className="w-full" variant="ghost" onClick={() => setPending(null)}>ยกเลิก</Button></div></Modal>
+        </article>; })}</div>
+        <Button className="mt-4 min-h-11 w-full border-dashed" variant="outline" onClick={() => change({ legs: [...workspace.legs, newLeg()] })}><Plus size={16} className="mr-2" />เพิ่มสัญญาอีก 1 รายการ</Button>
+        <button type="button" data-testid="form-done" className={`${primaryButton} mt-4 w-full`} onClick={closeForm}>ดูผล</button>
+      </section>}
+      {validationErrors.length > 0 && <section role="alert" data-testid="validation-warning" className="rounded-[var(--radius-control)] border border-[var(--negative-line)] bg-[var(--negative-soft)] p-4 text-[var(--text)]"><strong className="text-sm">กรุณาตรวจสอบข้อมูลก่อนคำนวณ:</strong><ul className="list-disc pl-5 text-sm">{[...new Set(validationErrors.map(displayValidationMessage))].map((error) => <li key={error}>{error}</li>)}</ul></section>}
+
+      </>}
+      {whatIfEntitled && ready && contractChosen && <MetricDisclosure summary="สิ่งที่ควรรู้ก่อนใช้ผลลัพธ์" icon="chevron" triggerClassName="min-h-11 text-xs font-semibold text-[var(--text-muted)]" panelClassName="text-xs leading-relaxed text-[var(--text-muted)]">ตัวเลขทั้งหมดมาจากแบบจำลองมาตรฐานของตลาดออปชัน (Black-Scholes และ binomial tree) ซึ่งตั้งสมมติฐานว่าความผันผวนและแนวโน้มคงที่ แบบจำลองยังไม่รวมการถูกใช้สิทธิก่อนกำหนด ภาษี ส่วนต่างราคาซื้อขาย และสภาพคล่องที่แท้จริง ผลลัพธ์จึงเป็นเครื่องมือประกอบการวิเคราะห์ ไม่ใช่คำแนะนำซื้อขายและไม่รับประกันผลตอบแทน</MetricDisclosure>}
+      <p className="text-xs leading-relaxed text-[var(--text-muted)]">ผลลัพธ์เป็นค่าประมาณจากแบบจำลอง ไม่ใช่ราคาตลาดจริง และไม่ใช่คำแนะนำซื้อขาย</p>
+    </div>
+
+    <Modal isOpen={savedOpen} onClose={() => setSavedOpen(false)} title="แบบจำลองของฉัน" footer={<div className="flex min-w-0 flex-wrap gap-2">
+      <Button variant="outline" className="min-h-11 flex-1" onClick={startNew}><Plus aria-hidden="true" size={15} />เริ่มใหม่</Button>
+      {contractChosen && missing.length === 0 && workspace.id && <LockedFeatureButton capability={saveCapability} source="simulator.save-copy" disabled={isSaving} onActivate={() => void save(true)} className={`${outlineButton} flex-1`}>{isSaving && savingMode === 'copy' ? <LoaderCircle aria-hidden="true" size={15} className="animate-spin motion-reduce:animate-none" /> : <Copy aria-hidden="true" size={15} />}บันทึกเป็นสำเนา</LockedFeatureButton>}
+    </div>}>
+      {savedState === 'error' ? <Button variant="outline" className="min-h-11" onClick={() => void loadSaved()}>โหลดไม่สำเร็จ ลองใหม่</Button> : savedState === 'ready' && saved.length === 0 ? <p className="text-sm text-[var(--text-muted)]">ยังไม่มีแบบจำลองที่บันทึกไว้</p> : <>
+        {saved.length > 5 && <Input className="mb-2" value={savedQuery} aria-label="ค้นหาแบบจำลอง" onChange={(event) => setSavedQuery(event.target.value)} placeholder="ค้นหาชื่อ หุ้น หรือกลยุทธ์" />}
+        {savedList(foundSaved)}
+        {savedState === 'ready' && foundSaved.length === 0 && <p className="text-sm text-[var(--text-muted)]">ไม่พบแบบจำลองที่ตรงกับคำค้น</p>}
+      </>}
+    </Modal>
   </div>;
 }
 
-const greekHelpers: Record<string, string> = {
-  delta: 'ราคาสัญญาเปลี่ยนเมื่อหุ้นขยับ $1',
-  gamma: 'การเปลี่ยนแปลงของ Delta',
-  theta: 'มูลค่าที่ลดลงจากเวลาโดยประมาณต่อวัน',
-  vega: 'ผลกระทบจาก IV เปลี่ยน 1%',
-  rho: 'ผลกระทบจากอัตราดอกเบี้ยเปลี่ยน 1%',
-};
-
-function Helper({ children, id }: { children?: string; id?: string }) { return children ? <p id={id} className="mt-1 text-[10px] leading-tight text-slate-500">{children}</p> : null; }
-function StepPlaceholder({ heading, onGoToWhatIf }: { heading: string; onGoToWhatIf: () => void }) {
-  return <section className={box} data-testid="step-placeholder">
-    <h1 className="text-xl font-bold">{heading}</h1>
-    <p className="mt-2 text-sm text-slate-400">ขั้นตอนนี้ใช้ผลจากขั้นที่ 2 กรุณากด “คำนวณผลลัพธ์” ก่อน แล้วกลับมาดูที่นี่</p>
-    <Button className="mt-3" size="sm" variant="outline" onClick={onGoToWhatIf}>ไปที่ขั้นที่ 2 ทดลองสถานการณ์</Button>
+/**
+ * Only the numbers the market data could not supply, asked for once. They are
+ * held here until the reader confirms, so a half-typed IV never reaches a result.
+ */
+function MissingNumbers({ items, legCount, onSubmit }: { items: Array<{ path: string; label: string }>; legCount: number; onSubmit: (values: Record<string, number>) => void }) {
+  const [values, setValues] = useState<Record<string, number>>({});
+  const [asked, setAsked] = useState(false);
+  const set = (path: string, value: number) => setValues((current) => ({ ...current, [path]: value }));
+  const errorFor = (path: string) => asked && !(values[path] > 0) ? 'กรอกตัวเลขที่มากกว่า 0' : undefined;
+  return <section className={panel} data-testid="provider-contract-gaps">
+    <h2 className="text-base font-bold text-[var(--text)]">กรอกอีกนิดก็คำนวณได้</h2>
+    <p className="mt-1 text-sm text-[var(--text-secondary)]">ข้อมูลตลาดไม่มีตัวเลขนี้ ดูได้จากหน้าสัญญาในแอพโบรกเกอร์ของคุณ</p>
+    <div className="mt-4 grid min-w-0 gap-4 [&>*]:min-w-0 sm:grid-cols-2">{items.map(({ path, label }) => {
+      const leg = /^legs\.(\d+)\./.exec(path);
+      return <div key={path}>{leg && legCount > 1 && <p className="mb-1 text-xs font-semibold text-[var(--text)]">สัญญาที่ {Number(leg[1]) + 1}</p>}{path.endsWith('.entryPremium')
+        ? <PremiumInput value={values[path] ?? 0} helper="ราคาต่อหุ้น เช่น $1.40" externalError={errorFor(path)} validationPath={path} onChange={(value) => set(path, value)} />
+        : path.endsWith('.impliedVolatility')
+          ? <PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" value={engineVolatilityToPercent(values[path] ?? 0)} placeholder="เช่น 45.00" helper="แอพโบรกเกอร์มักเขียนว่า IV หรือ Implied Volatility" externalError={errorFor(path)} validationPath={path} onChange={(value) => set(path, percentVolatilityToEngine(value))} />
+          : <Numeric title={label} value={values[path] ?? 0} placeholder="เช่น 130" min={0} externalError={errorFor(path)} validationPath={path} onChange={(value) => set(path, value)} />}</div>;
+    })}</div>
+    <button type="button" className={`${primaryButton} mt-4 w-full`} onClick={() => { if (items.every(({ path }) => values[path] > 0)) onSubmit(values); else setAsked(true); }}>ดูผล</button>
   </section>;
 }
-// A field's helper is a subtitle needed to fill the field in, so it stays visible; only metric explanations are disclosed.
-function FieldLabel({ title, helper, htmlFor }: { title: string; helper?: string; htmlFor?: string }) { return <><label htmlFor={htmlFor} className={label}>{title}</label>{helper && <Helper id={htmlFor ? `${htmlFor}-helper` : undefined}>{helper}</Helper>}</>; }
-type NumericProps = { title: string; value: number; step?: string; helper?: string; suffix?: string; placeholder?: string; min?: number; max?: number; validationPath?: string; onChange: (value: number) => void };
-type ValidatedNumericProps = NumericProps & { integer?: boolean; externalError?: string };
-function Numeric({ title, value, step = 'any', helper, suffix, placeholder, min, max, integer = false, externalError, validationPath, onChange }: ValidatedNumericProps) {
-  const id = useId();
-  const focused = useRef(false);
-  const [draft, setDraft] = useState(() => Number.isFinite(value) ? String(value) : '');
-  const [draftError, setDraftError] = useState<string | null>(null);
-  useEffect(() => { if (!focused.current) setDraft(Number.isFinite(value) ? String(value) : ''); }, [value]);
-  const commit = () => {
-    focused.current = false;
-    const parsed = parseFiniteDraft(draft);
-    if (parsed === null || (integer && !Number.isInteger(parsed)) || (min !== undefined && parsed < min) || (max !== undefined && parsed > max)) {
-      setDraftError(`${title} มีค่าไม่ถูกต้อง`);
-      setDraft(Number.isFinite(value) ? String(value) : '');
-      return;
-    }
-    setDraftError(null); onChange(parsed); setDraft(String(parsed));
-  };
-  const error = draftError ?? externalError;
-  return <div><FieldLabel htmlFor={id} title={title} helper={helper} /><div className="relative"><Input id={id} aria-describedby={helper ? `${id}-helper` : undefined} aria-invalid={Boolean(error)} className={suffix ? 'pr-10' : undefined} type="text" inputMode="decimal" placeholder={placeholder} value={draft} onFocus={(event) => { focused.current = true; if (value === 0) event.currentTarget.select(); }} onChange={(event) => { setDraft(event.target.value); setDraftError(null); }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} data-step={step} data-validation-path={validationPath} />{suffix && <span className="pointer-events-none absolute right-3 top-2.5 text-xs text-slate-500">{suffix}</span>}</div>{error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}</div>;
-}
-
-function PremiumInput({ value, helper, externalError, validationPath, onChange }: { value: number; helper: string; externalError?: string; validationPath?: string; onChange: (value: number) => void }) {
-  const id = useId();
-  const focused = useRef(false);
-  const [digits, setDigits] = useState(() => premiumDigitsFromValue(value));
-  const [draftError, setDraftError] = useState<string | null>(null);
-  useEffect(() => { if (!focused.current) setDigits(premiumDigitsFromValue(value)); }, [value]);
-  const commitDigits = (next: string) => {
-    const normalized = next.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
-    setDigits(normalized);
-    onChange(premiumFromDigitString(normalized) ?? 0);
-  };
-  const error = draftError ?? externalError;
-  return <div><FieldLabel htmlFor={id} title="ราคาสัญญาต่อหุ้น (Premium)" helper={helper} /><div className="relative"><span className="pointer-events-none absolute left-3 top-2.5 text-sm text-slate-400">$</span><Input id={id} className="pl-8" type="text" inputMode="decimal" placeholder="เช่น 1.40" value={formatPremiumDigits(digits)} aria-invalid={Boolean(error)} data-validation-path={validationPath} onFocus={() => { focused.current = true; }} onChange={(event) => { commitDigits(event.target.value); setDraftError(null); }} onPaste={(event) => { event.preventDefault(); const parsed = parsePremiumPaste(event.clipboardData.getData('text')); if (parsed === null) { setDraftError('Premium ต้องเป็นจำนวนเงินที่ไม่ติดลบ'); return; } setDraftError(null); commitDigits(premiumDigitsFromValue(parsed)); }} onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && ['a', 'c', 'v', 'x'].includes(event.key.toLowerCase())) return; if (/^\d$/.test(event.key)) { event.preventDefault(); commitDigits(`${digits}${event.key}`); } else if (event.key === 'Backspace') { event.preventDefault(); commitDigits(digits.slice(0, -1)); } else if (event.key === 'Delete') { event.preventDefault(); commitDigits(''); } else if (event.key === 'Enter') event.currentTarget.blur(); }} onBlur={() => { focused.current = false; if (digits && premiumFromDigitString(digits) === null) setDraftError('Premium ต้องเป็นจำนวนเงินที่ไม่ติดลบ'); }} /></div>{error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}</div>;
-}
-
-function PercentInput({ title, value, helper, placeholder, externalError, validationPath, onChange }: { title: string; value: number; helper: string; placeholder: string; externalError?: string; validationPath?: string; onChange: (value: number) => void }) {
-  const id = useId();
-  const focused = useRef(false);
-  const [draft, setDraft] = useState(() => value > 0 && Number.isFinite(value) ? value.toFixed(2) : '');
-  const [draftError, setDraftError] = useState<string | null>(null);
-  useEffect(() => { if (!focused.current) setDraft(value > 0 && Number.isFinite(value) ? value.toFixed(2) : ''); }, [value]);
-  const commit = () => {
-    focused.current = false;
-    const parsed = parsePercentDraft(draft);
-    if (parsed === null || parsed <= 0) { setDraftError('IV ต้องมากกว่า 0'); return; }
-    setDraftError(null); onChange(parsed); setDraft(parsed.toFixed(2));
-  };
-  const error = draftError ?? externalError;
-  return <div><FieldLabel htmlFor={id} title={title} helper={helper} /><div className="relative"><Input id={id} className="pr-8" type="text" inputMode="decimal" placeholder={placeholder} value={draft} aria-invalid={Boolean(error)} data-validation-path={validationPath} onFocus={() => { focused.current = true; }} onChange={(event) => { const normalized = normalizePercentDraft(event.target.value); if (normalized === null) return; setDraft(normalized); setDraftError(null); const parsed = parsePercentDraft(normalized); onChange(parsed !== null && parsed > 0 ? parsed : 0); }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /><span className="pointer-events-none absolute right-3 top-2.5 text-xs text-slate-500">%</span></div>{error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}</div>;
-}
-
-function GreekInput({ title, invalidMessage, value, fallbackValue, source, timestamp, helper, placeholder, min, max, externalError, validationPath, onChange }: { title: string; invalidMessage: string; value: number | null; fallbackValue: number | null; source: OptionLeg['deltaSource']; timestamp?: string | null; helper: string; placeholder: string; min?: number; max?: number; externalError?: string; validationPath?: string; onChange: (value: number | null) => void }) {
-  const id = useId();
-  const focused = useRef(false);
-  const shownValue = value ?? fallbackValue;
-  const [draft, setDraft] = useState(() => shownValue === null ? '' : String(shownValue));
-  const [draftError, setDraftError] = useState<string | null>(null);
-  useEffect(() => { if (!focused.current) setDraft(shownValue === null ? '' : String(shownValue)); }, [shownValue]);
-  const commit = () => {
-    focused.current = false;
-    if (!draft.trim()) { setDraftError(null); onChange(null); setDraft(fallbackValue === null ? '' : String(fallbackValue)); return; }
-    const parsed = parseFiniteDraft(draft);
-    if (parsed === null || (min !== undefined && parsed < min) || (max !== undefined && parsed > max)) { setDraftError(invalidMessage); return; }
-    setDraftError(null); onChange(parsed); setDraft(String(parsed));
-  };
-  const labelText = source === 'provider' ? 'ข้อมูลจากผู้ให้บริการ' : source === 'manual' ? 'คุณกรอกเอง' : 'ระบบประเมินให้';
-  const error = draftError ?? externalError;
-  return <div><div className="flex items-start justify-between gap-2"><FieldLabel htmlFor={id} title={title} helper={helper} />{source === 'manual' && <button type="button" className="text-[10px] text-[#D4FF00]" onClick={() => onChange(null)}>ใช้ค่าระบบ</button>}</div><Input id={id} type="text" inputMode="decimal" placeholder={placeholder} value={draft} aria-invalid={Boolean(error)} data-validation-path={validationPath} onFocus={(event) => { focused.current = true; event.currentTarget.select(); }} onChange={(event) => { setDraft(event.target.value); setDraftError(null); }} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /><p className={`mt-1 text-[10px] ${source === 'manual' ? 'text-amber-300' : source === 'provider' ? 'text-emerald-300' : 'text-slate-400'}`}>{labelText}{source === 'provider' && timestamp ? ` · ${formatTimestamp(timestamp)}` : ''}</p>{error && <p role="alert" className="mt-1 text-xs text-red-300">{error}</p>}</div>;
-}
-function Field({ title, value, helper, placeholder, onChange }: { title: string; value: string; helper?: string; placeholder?: string; onChange: (value: string) => void }) { const id = useId(); return <div><FieldLabel htmlFor={id} title={title} helper={helper} /><Input id={id} placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} /></div>; }
-function Choice({ title, value, options, optionLabels = {}, helper, validationPath, onChange }: { title: string; value: string; options: string[]; optionLabels?: Record<string, string>; helper?: string; validationPath?: string; onChange: (value: string) => void }) { const id = useId(); return <div><FieldLabel htmlFor={id} title={title} helper={helper} /><select id={id} className={select} value={value} data-validation-path={validationPath} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option} value={option}>{optionLabels[option] ?? option}</option>)}</select></div>; }
-/*
-  Every metric card explains itself through one collapsed disclosure. The old
-  layout paired a hover-only ⓘ with an always-printed helper line, so the
-  explanation was on screen before anyone pressed the icon.
-*/
-function Metric({ title, value, helper, testId }: { title: string; value: string; helper?: string; testId?: string }) { return <div className="min-w-0 rounded-xl bg-slate-900 p-3" data-metric={title} data-testid={testId}><small className="text-slate-500">{title}</small><p className="break-words font-mono font-bold">{value}</p>{helper && <MetricDisclosure summary="ดูคำอธิบาย" openSummary="ซ่อนคำอธิบาย" label={title} className="mt-2">{helper}</MetricDisclosure>}</div>; }
-function ContractSummary({ workspace, selectedLegId, sensitivityEntitled, onSelect, onEdit }: { workspace: SimulationWorkspace; selectedLegId: string; sensitivityEntitled: boolean; onSelect: (value: string) => void; onEdit: () => void }) {
-  const date = workspace.valuationDate;
-  const selectorId = useId();
-  const summaryLegs = useMemo(() => workspace.legs
-    .filter((leg) => selectedLegId === 'portfolio' || leg.id === selectedLegId)
-    .map((leg) => ({
-      leg,
-      dte: Math.max(0, calendarDaysBetween(date, leg.expiration)),
-      legNumber: workspace.legs.findIndex((item) => item.id === leg.id) + 1,
-      resolved: sensitivityEntitled ? legSensitivity(leg) : { delta: null, theta: null, deltaSource: 'model' as const, thetaSource: 'model' as const },
-    })), [date, selectedLegId, sensitivityEntitled, workspace]);
-  return <section className={box} data-testid="contract-summary"><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">เลือกสัญญาหรือทั้งพอร์ตที่ต้องการทดลอง</h2><p className="text-xs text-slate-400">เลือกทั้งพอร์ตหรือรายสัญญา ระบบจะดึงค่าจากหน้าข้อมูลสัญญาให้อัตโนมัติ</p></div><Button size="sm" variant="outline" onClick={onEdit}>แก้ไขข้อมูลสัญญา</Button></div>
-    <div className="mb-4 w-full min-w-0 max-w-md"><FieldLabel htmlFor={selectorId} title="สัญญา" helper="เปลี่ยนสัญญาแล้วจะรีเซ็ตเฉพาะค่าจำลองที่ขึ้นกับสัญญา" /><select id={selectorId} aria-label="เลือกสัญญาหรือทั้งพอร์ตที่ต้องการทดลอง" className={select} value={selectedLegId} onChange={(event) => onSelect(event.target.value)}><option value="portfolio">ทั้งพอร์ต</option>{workspace.legs.map((leg, index) => <option key={leg.id} value={leg.id}>สัญญาที่ {index + 1} · {leg.side === 'buy' ? 'Buy' : 'Sell'} {leg.kind === 'call' ? 'Call' : 'Put'} · ราคาใช้สิทธิ {leg.strike}</option>)}</select></div>
-    <div className="space-y-3">{summaryLegs.map(({ leg, dte, legNumber, resolved }) => <article key={leg.id} className="grid min-w-0 grid-cols-2 gap-3 rounded-xl border border-slate-700 p-3 text-sm [&>*]:min-w-0 sm:grid-cols-3 lg:grid-cols-6"><span className="sr-only">สัญญาที่ {legNumber}</span><SummaryValue label="ประเภทสัญญา" value={leg.kind === 'call' ? 'Call' : 'Put'} /><SummaryValue label="ฝั่งซื้อ/ขาย" value={leg.side === 'buy' ? 'Buy' : 'Sell'} /><SummaryValue label="จำนวนสัญญา" value={leg.quantity.toString()} /><SummaryValue label="ราคาใช้สิทธิ (Strike)" value={leg.strike.toString()} /><SummaryValue label="วันหมดอายุ" value={leg.expiration || UNDATED_TEXT} /><SummaryValue label="ราคาสัญญาต่อหุ้น (Premium)" value={`$${leg.entryPremium.toFixed(2)}`} /><SummaryValue label="ความผันผวนที่ตลาดคาด (IV)" value={`${engineVolatilityToPercent(leg.impliedVolatility).toFixed(2)}%`} /><SummaryValue label="Delta ต่อหุ้น" value={resolved.delta === null ? 'ไม่มีข้อมูล' : `${formatResultMoney(resolved.delta, 'USD', null, true)}/หุ้น ต่อราคาหุ้นเปลี่ยน $1 USD · ${sourceLabel(resolved.deltaSource)}`} /><SummaryValue label="Theta/day ต่อหุ้น" value={resolved.theta === null ? 'ไม่มีข้อมูล' : `${formatResultMoney(resolved.theta, 'USD', null, true)}/หุ้น/วัน · ${sourceLabel(resolved.thetaSource)}`} /><SummaryValue label="จำนวนหุ้นต่อ 1 สัญญา" value={leg.multiplier.toString()} /><SummaryValue label="จำนวนวันที่เหลือก่อนหมดอายุ (DTE)" value={date ? `${dte} วัน` : UNDATED_TEXT} />{(leg.deltaSource === 'provider' || leg.thetaSource === 'provider') && <SummaryValue label="ข้อมูลราคา ณ เวลา" value={leg.deltaTimestamp ?? leg.thetaTimestamp ?? 'ไม่มีข้อมูล'} />}</article>)}</div></section>;
-}
-function sourceLabel(source: OptionLeg['deltaSource']) { return source === 'provider' ? 'ข้อมูลจริง' : source === 'manual' ? 'กรอกเอง' : 'ระบบประเมิน'; }
 
 const contractStatusLabels: Record<NonNullable<OptionLeg['contractStatus']>, string> = {
   live: 'เรียลไทม์',
@@ -1122,394 +1130,28 @@ const premiumBasisLabels: Record<NonNullable<OptionLeg['premiumSource']>, string
 function ContractMarketData({ leg }: { leg: OptionLeg }) {
   const stale = leg.contractStatus === 'stale';
   const manualEntry = leg.premiumSource === 'manual' || leg.premiumSource === undefined;
-  return <div className={`mt-3 rounded-lg border p-3 text-xs ${stale ? 'border-amber-500/30 bg-amber-500/10 text-amber-100' : 'border-slate-700 bg-slate-950/40 text-slate-300'}`} data-testid="contract-market-data">
-    <p className="font-semibold text-slate-100">ข้อมูลตลาดของสัญญา</p>
+  return <div className={`mt-3 rounded-lg border p-3 text-xs ${stale ? 'border-[var(--warning-line)] bg-[var(--warning-soft)] text-[var(--text)]' : 'border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--text-secondary)]'}`} data-testid="contract-market-data">
+    <p className="font-semibold text-[var(--text)]">ข้อมูลตลาดของสัญญา</p>
     <dl className="mt-2 grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 [&>*]:min-w-0 sm:grid-cols-3">
-      <div><dt className="text-slate-500">วันหมดอายุสัญญา</dt><dd>{leg.expiration}</dd></div>
-      <div><dt className="text-slate-500">ข้อมูลราคา ณ เวลา</dt><dd>{formatTimestamp(leg.contractAsOf)}</dd></div>
-      <div><dt className="text-slate-500">สถานะข้อมูล</dt><dd>{leg.contractStatus ? contractStatusLabels[leg.contractStatus] : 'ไม่มีข้อมูล'}</dd></div>
-      <div><dt className="text-slate-500">ราคาล่าสุด</dt><dd className="font-mono">{optionQuoteValue(leg.last)}</dd></div>
-      <div><dt className="text-slate-500">ราคาที่มีผู้เสนอซื้อ</dt><dd className="font-mono">{optionQuoteValue(leg.bid)}</dd></div>
-      <div><dt className="text-slate-500">ราคาที่มีผู้เสนอขาย</dt><dd className="font-mono">{optionQuoteValue(leg.ask)}</dd></div>
-      <div><dt className="text-slate-500">ราคากลาง</dt><dd className="font-mono">{optionQuoteValue(leg.midpoint)}</dd></div>
-      <div><dt className="text-slate-500">ราคาที่ใช้เริ่มคำนวณ</dt><dd>{leg.premiumSource ? premiumBasisLabels[leg.premiumSource] : 'กรอกเอง'}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">วันหมดอายุสัญญา</dt><dd>{leg.expiration}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">ข้อมูลราคา ณ เวลา</dt><dd>{formatTimestamp(leg.contractAsOf)}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">สถานะข้อมูล</dt><dd>{leg.contractStatus ? contractStatusLabels[leg.contractStatus] : 'ไม่มีข้อมูล'}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">ราคาล่าสุด</dt><dd className="font-mono">{optionQuoteValue(leg.last)}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">ราคาที่มีผู้เสนอซื้อ</dt><dd className="font-mono">{optionQuoteValue(leg.bid)}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">ราคาที่มีผู้เสนอขาย</dt><dd className="font-mono">{optionQuoteValue(leg.ask)}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">ราคากลาง</dt><dd className="font-mono">{optionQuoteValue(leg.midpoint)}</dd></div>
+      <div><dt className="text-[var(--text-muted)]">ราคาที่ใช้เริ่มคำนวณ</dt><dd>{leg.premiumSource ? premiumBasisLabels[leg.premiumSource] : 'กรอกเอง'}</dd></div>
     </dl>
     {manualEntry && <p className="mt-2">ราคาตลาดด้านบนใช้สำหรับอ้างอิง และไม่ได้ถูกนำมาแทนราคาที่คุณกรอก</p>}
     {stale && <p className="mt-2">ข้อมูลชุดนี้เก่าแล้ว ระบบจะถามยืนยันอีกครั้งก่อนคำนวณ</p>}
-    <MetricDisclosure summary="รายละเอียดข้อมูลทางเทคนิค" icon="chevron" className="mt-3" triggerClassName="text-xs font-semibold text-[#D4FF00]">
+    <MetricDisclosure summary="รายละเอียดข้อมูลทางเทคนิค" icon="chevron" className="mt-3" triggerClassName="text-xs font-semibold text-[var(--accent)]">
       <dl className="mt-1 grid min-w-0 gap-x-4 gap-y-1 [&>*]:min-w-0 sm:grid-cols-2">
-        <div><dt className="text-slate-500">รหัสสัญญา</dt><dd className="font-mono break-all">{leg.contractSymbol ?? 'ไม่มีข้อมูล'}</dd></div>
-        <div><dt className="text-slate-500">ข้อมูล ณ เวลา</dt><dd>{leg.contractAsOf ?? 'ไม่มีข้อมูล'}</dd></div>
-        <div><dt className="text-slate-500">สถานะข้อมูล</dt><dd>{leg.contractStatus ? contractStatusLabels[leg.contractStatus] : 'ไม่มีข้อมูล'}</dd></div>
-        <div><dt className="text-slate-500">ที่มาของราคาสัญญา</dt><dd>{leg.premiumSource ? premiumBasisLabels[leg.premiumSource] : 'กรอกเอง'}</dd></div>
-        <div><dt className="text-slate-500">วิธีกรอกข้อมูล</dt><dd>{leg.inputMode === 'provider' ? 'นำเข้าจากข้อมูลจริง' : 'กรอกเอง'}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">รหัสสัญญา</dt><dd className="font-mono break-all">{leg.contractSymbol ?? 'ไม่มีข้อมูล'}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">ข้อมูล ณ เวลา</dt><dd>{leg.contractAsOf ?? 'ไม่มีข้อมูล'}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">สถานะข้อมูล</dt><dd>{leg.contractStatus ? contractStatusLabels[leg.contractStatus] : 'ไม่มีข้อมูล'}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">ที่มาของราคาสัญญา</dt><dd>{leg.premiumSource ? premiumBasisLabels[leg.premiumSource] : 'กรอกเอง'}</dd></div>
+        <div><dt className="text-[var(--text-muted)]">วิธีกรอกข้อมูล</dt><dd>{leg.inputMode === 'provider' ? 'นำเข้าจากข้อมูลจริง' : 'กรอกเอง'}</dd></div>
       </dl>
     </MetricDisclosure>
   </div>;
-}
-function SummaryValue({ label: title, value }: { label: string; value: string }) { return <div><small className="text-slate-500">{title}</small><p className="font-medium text-slate-100">{value}</p></div>; }
-interface ResultDisplayProps {
-  currency: ResultCurrency;
-  fxQuote: FxQuote | null;
-  fxState: 'loading' | 'ready' | 'unavailable';
-  onCurrencyChange: (currency: ResultCurrency) => void;
-}
-
-function ResultCurrencyControl({ currency, fxQuote, fxState, onCurrencyChange }: ResultDisplayProps) {
-  const thbAvailable = fxState === 'ready' && fxQuote !== null;
-  const status = fxQuote?.stale ? 'stale' : fxQuote?.cached ? 'cached' : fxQuote ? 'live' : null;
-  return <div className="rounded-xl border border-slate-700 bg-slate-950/40 p-3" data-testid="result-currency-control">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="inline-flex rounded-lg border border-slate-700 p-1" role="group" aria-label="สกุลเงินผลลัพธ์">
-        {(['USD', 'THB'] as const).map((item) => <button key={item} type="button" aria-pressed={currency === item} disabled={item === 'THB' && !thbAvailable} onClick={() => onCurrencyChange(item)} className={`min-h-10 rounded-md px-4 text-sm font-semibold ${currency === item ? 'bg-[#D4FF00] text-slate-950' : 'text-slate-300'} disabled:cursor-not-allowed disabled:opacity-40`}>{item}</button>)}
-      </div>
-      {fxQuote ? <div className="text-right text-xs text-slate-400"><p>1 USD = {Number(fxQuote.rate).toFixed(2)} THB <span className={`ml-1 rounded-full px-2 py-0.5 font-semibold uppercase ${fxQuote.stale ? 'bg-amber-500/15 text-amber-300' : 'bg-emerald-500/15 text-emerald-300'}`}>{status}</span></p><p>อัตรา ณ {formatTimestamp(fxQuote.asOf)}</p></div>
-        : <p role="status" className="text-xs text-amber-300">{fxState === 'loading' ? 'กำลังโหลดอัตราแลกเปลี่ยน ยังเลือกบาทไม่ได้' : 'ยังไม่มีอัตราแลกเปลี่ยนที่ใช้ได้ จึงแสดงผลเป็นดอลลาร์เท่านั้น'}</p>}
-    </div>
-    <p className="mt-2 text-[11px] text-slate-500">ระบบคำนวณเป็นดอลลาร์เสมอ การเลือกบาทเป็นการแปลงหน่วยตอนแสดงผลเท่านั้น ตัวเลขผลลัพธ์ไม่เปลี่ยน</p>
-  </div>;
-}
-
-function ProfitLossValue({ amount, denominator, currency, usdThbRate, prefix }: { amount: number; denominator: number | null; currency: ResultCurrency; usdThbRate: number | null; prefix?: string }) {
-  const state = profitLossState(amount);
-  const percentage = safeProfitLossPercent(amount, denominator);
-  const label = profitLossStateLabel(state);
-  const value = `${formatResultMoney(amount, currency, usdThbRate, true)} (${formatSignedPercent(percentage)})`;
-  return <div className="min-w-0" role="status" aria-label={`${prefix ? `${prefix} ` : ''}${label} ${value}`}><p className={`break-words font-mono font-bold ${profitLossToneClass(state)}`}>{value}</p><p className={`text-xs ${profitLossToneClass(state)}`}>{percentage === null ? `${label} · ไม่มีฐานเงินสำหรับคำนวณเปอร์เซ็นต์` : `${label} · เทียบกับฐานเงินที่เสี่ยงเริ่มต้น`}</p></div>;
-}
-
-function ProfitLossMetric({ title, amount, denominator, currency, usdThbRate, helper }: { title: string; amount: number; denominator: number | null; currency: ResultCurrency; usdThbRate: number | null; helper?: string }) {
-  return <div className="min-w-0 rounded-xl bg-slate-900 p-3" data-metric={title}><small className="text-slate-500">{title}</small><ProfitLossValue amount={amount} denominator={denominator} currency={currency} usdThbRate={usdThbRate} prefix={title} />{helper && <MetricDisclosure summary="ดูคำอธิบาย" openSummary="ซ่อนคำอธิบาย" label={title} className="mt-2">{helper}</MetricDisclosure>}</div>;
-}
-
-function ExplainedProfitLossMetric({ title, amount, currency, usdThbRate, helper }: { title: string; amount: number; currency: ResultCurrency; usdThbRate: number | null; helper: string }) {
-  const state = profitLossState(amount);
-  return <div className="min-w-0 rounded-xl bg-slate-900 p-3" data-metric={title}>
-    <small className="text-slate-400">{title}</small>
-    <p className={`mt-1 break-words font-mono font-bold ${profitLossToneClass(state)}`}>{formatResultMoney(amount, currency, usdThbRate, true)}</p>
-    <MetricDisclosure summary="ดูคำอธิบาย" openSummary="ซ่อนคำอธิบาย" label={title} className="mt-2">{helper}</MetricDisclosure>
-  </div>;
-}
-
-/** Says which canonical risk capital the percentage is measured against. */
-function profitLossPercentBasis(initialRisk: number | null): string {
-  return initialRisk === null
-    ? 'สถานะนี้ไม่มีขอบเขตเงินเสี่ยงที่เป็นจำนวนจำกัดมากกว่า 0 จึงคิดเป็นเปอร์เซ็นต์ไม่ได้'
-    : 'เปอร์เซ็นต์วัดเทียบกับเงินเสี่ยงเริ่มต้นเดียวกับขาดทุนสูงสุดและคะแนนสถานการณ์';
-}
-
-const auditStatusLabels: Record<string, string> = { matched: 'ตรงกัน', mismatch: 'พบส่วนต่าง', unavailable: 'ข้อมูลไม่พอ' };
-
-function ExplainedResultMetric({ title, value, helper, toneClass = 'text-slate-100', secondary, testId }: { title: string; value: string; helper: string; toneClass?: string; secondary?: string; testId?: string }) {
-  return <div className="min-w-0 rounded-xl bg-slate-900 p-3" data-metric={title} data-testid={testId}>
-    <small className="text-slate-400">{title}</small>
-    <p className={`mt-1 break-words font-mono font-bold ${toneClass}`}>{value}</p>
-    {secondary && <p className="mt-1 text-xs text-slate-400">{secondary}</p>}
-    <MetricDisclosure summary="ดูคำอธิบาย" openSummary="ซ่อนคำอธิบาย" label={title} className="mt-2">{helper}</MetricDisclosure>
-  </div>;
-}
-
-function ResultGroup({ title, testId, summary, children }: { title: string; testId: string; summary?: string; children: ReactNode }) {
-  return <section className="mt-4 rounded-xl border border-slate-700 bg-slate-950/30 p-3" data-testid={testId}>
-    <h3 className="font-semibold text-slate-100">{title}</h3>
-    {summary && <p className="mt-1 text-xs text-slate-400">{summary}</p>}
-    <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
-  </section>;
-}
-
-function WhatIfHighlights({ workspace, valuation, decomposition, sensitivity, currency, fxQuote, fxState, onCurrencyChange }: { workspace: SimulationWorkspace; valuation: WhatIfResult; decomposition: WhatIfDecomposition | null; sensitivity: { delta: number; theta: number } } & ResultDisplayProps) {
-  const currentValue = valuation.currentValue;
-  const priceImpact = decomposition?.priceImpact ?? null;
-  const timeImpact = decomposition?.timeImpact ?? null;
-  const ivImpact = decomposition?.ivImpact ?? null;
-  const usdThbRate = fxQuote ? Number(fxQuote.rate) : null;
-  const audit = auditResultReconciliation({
-    currentValue,
-    simulatedValue: valuation.simulatedValue,
-    changeFromCurrent: valuation.changeFromCurrent,
-    initialCostOrCredit: valuation.costBasis,
-    projectedProfitLoss: valuation.projectedPnL,
-    priceImpact,
-    timeDecayImpact: timeImpact,
-    ivImpact,
-    deltaEstimate: sensitivity.delta,
-  });
-  const state = profitLossState(valuation.projectedPnL);
-  const percentage = valuation.returnPct;
-  const breakEvenValue = valuation.breakEvenPrices
-    .map((value) => `${formatResultMoney(value, currency, usdThbRate)}/หุ้น`)
-    .join(', ') || 'ไม่มีข้อมูล';
-  const reconciled = audit.valueChange.status === 'matched'
-    && audit.projectedProfitLoss.status === 'matched'
-    && audit.impactDecomposition.status === 'matched';
-  const reconciliationMessage = reconciled
-    ? 'ตรวจสอบแล้ว ตัวเลขทุกส่วนสอดคล้องกัน'
-    : audit.impactDecomposition.status === 'unavailable'
-      ? 'ยังตรวจสอบที่มาของกำไร/ขาดทุนไม่ได้ เพราะข้อมูลบางส่วนยังไม่ครบ'
-      : 'พบส่วนต่างเล็กน้อยจากการตรวจสอบ ดูได้ที่ “ผลอื่น ๆ”';
-  return <section className={box} data-testid="what-if-results" data-decomposition-status={decomposition ? 'available' : 'refreshing'} data-current-value={valuation.currentValue} data-simulated-value={valuation.simulatedValue} data-change-from-current={valuation.changeFromCurrent} data-cost-basis={valuation.costBasis} data-projected-pnl={valuation.projectedPnL} data-initial-risk={valuation.initialRisk ?? ''} data-max-loss={valuation.maxLoss ?? ''} data-return-pct={valuation.returnPct ?? ''} data-break-even-count={valuation.breakEvenPrices.length}><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">ผลลัพธ์การทดลอง</h2><p className="text-xs text-slate-400">กำไรหรือขาดทุนที่คาดว่าจะได้ จากสถานการณ์ที่คุณตั้งไว้</p></div><span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">สกุลเงินที่เลือก: {currency}</span></div>
-    <ResultCurrencyControl currency={currency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={onCurrencyChange} />
-    <p className={`mt-4 rounded-xl border p-4 text-sm ${state === 'profit' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : state === 'loss' ? 'border-red-500/30 bg-red-500/10 text-red-200' : 'border-slate-600 bg-slate-800/60 text-slate-200'}`} role="status">
-      {buildProfitLossSummary(valuation.projectedPnL, valuation.initialRisk, currency, usdThbRate)}
-    </p>
-
-    <div data-testid="result-summary">
-      <ResultGroup title="สรุปผลสำคัญ" testId="result-group-key-summary">
-        <ExplainedResultMetric title="กำไร/ขาดทุนที่คาดจากสถานการณ์ (Projected P&L)" value={formatResultMoney(valuation.projectedPnL, currency, usdThbRate, true)} toneClass={profitLossToneClass(state)} helper="กำไรหรือขาดทุนที่คาดว่าจะได้ หากราคาหุ้นและเวลาเป็นไปตามที่ทดลองไว้ รวมค่าธรรมเนียมแล้ว" />
-        <ExplainedResultMetric title="กำไร/ขาดทุน (%)" value={formatSignedPercent(percentage)} toneClass={profitLossToneClass(state)} helper="กำไรหรือขาดทุนคิดเป็นกี่เปอร์เซ็นต์ของเงินที่คุณเสี่ยงไปตั้งแต่แรก" />
-        <ExplainedResultMetric title="ราคาคุ้มทุนต่อหุ้น (Break-even)" value={breakEvenValue} helper="ราคาหุ้นในวันหมดอายุที่ทำให้คุณไม่กำไรและไม่ขาดทุน ต่ำกว่านี้เริ่มขาดทุน" testId="break-even-values" />
-      </ResultGroup>
-
-      <ResultGroup title="มูลค่าสถานะ" testId="result-group-position-value">
-        <ExplainedResultMetric title="มูลค่าปัจจุบัน (Current Value)" value={formatResultMoney(valuation.currentValue, currency, usdThbRate)} helper="มูลค่าของสถานะนี้ ณ ราคาหุ้นและวันที่ปัจจุบัน ค่าติดลบเกิดได้กับสถานะที่เป็นฝั่งขาย" />
-        <ExplainedResultMetric title="มูลค่าหลังทดลอง (Simulated Value)" value={formatResultMoney(valuation.simulatedValue, currency, usdThbRate)} helper="มูลค่าของสถานะนี้หากสถานการณ์เป็นไปตามที่ทดลองไว้ ยังไม่ได้หักต้นทุนที่จ่ายไปตอนเปิดสถานะ" />
-        <ExplainedResultMetric title="เพิ่ม/ลดจากปัจจุบัน (Change from Current)" value={formatResultMoney(valuation.changeFromCurrent, currency, usdThbRate, true)} toneClass={profitLossToneClass(profitLossState(valuation.changeFromCurrent))} helper="มูลค่าสถานะเพิ่มขึ้นหรือลดลงเท่าไร เมื่อเทียบกับตอนนี้" />
-      </ResultGroup>
-
-      <ResultGroup title="ความเสี่ยงสูงสุด" testId="result-group-maximum-risk">
-        <ExplainedResultMetric title="เงินที่จ่ายเริ่มต้น (Initial Debit)" value={formatResultMoney(valuation.initialDebit, currency, usdThbRate)} helper="เงินสดสุทธิที่จ่ายเพื่อเปิดสถานะ ค่านี้มากกว่า 0 สำหรับ Long Call ที่มีข้อมูลพรีเมียมครบ" />
-        <ExplainedResultMetric title="เงินเสี่ยงเริ่มต้น (Initial Risk)" value={valuation.initialRisk === null ? 'ไม่มีขอบเขตจำกัด' : formatResultMoney(valuation.initialRisk, currency, usdThbRate)} helper="ฐานเดียวที่ใช้คำนวณเปอร์เซ็นต์ผลตอบแทน ขาดทุนสูงสุด และคะแนนสถานการณ์" />
-        <ExplainedResultMetric title="กำไรสูงสุด (Max Profit)" value={valuation.unlimitedProfit ? 'ไม่จำกัด' : formatResultMoney(valuation.maxProfit ?? Number.NaN, currency, usdThbRate, true)} toneClass="text-emerald-400" helper="กำไรมากที่สุดที่สถานะนี้เป็นไปได้ ถ้ากำไรเพิ่มได้ไม่สิ้นสุดจะแสดงว่าไม่จำกัด" />
-        <ExplainedResultMetric title="ขาดทุนสูงสุด (Max Loss)" value={valuation.unlimitedLoss ? 'ไม่จำกัด' : formatResultMoney(-(valuation.maxLoss ?? Number.NaN), currency, usdThbRate, true)} toneClass="text-red-400" helper="เงินมากที่สุดที่คุณเสี่ยงจะเสียไปกับสถานะนี้ ถ้าขาดทุนเพิ่มได้ไม่สิ้นสุดจะแสดงว่าไม่จำกัด" />
-      </ResultGroup>
-
-      {decomposition ? <ResultGroup title="ที่มาของกำไร/ขาดทุน" testId="result-group-estimate-details" summary="แยกให้เห็นว่ากำไรหรือขาดทุนมาจากราคาหุ้น จากเวลา และจากความผันผวน อย่างละเท่าไร">
-        <ExplainedResultMetric title="ผลจากราคาหุ้น (Price Impact)" value={priceImpact === null ? 'ไม่มีข้อมูล' : formatResultMoney(priceImpact, currency, usdThbRate, true)} helper={PRICE_IMPACT_HELP} />
-        <ExplainedResultMetric title="ผลจากเวลาที่ผ่านไป (Time Decay)" value={timeImpact === null ? 'ไม่มีข้อมูล' : formatResultMoney(timeImpact, currency, usdThbRate, true)} helper={TIME_IMPACT_HELP} />
-        <ExplainedResultMetric title="ผลจาก IV (IV Impact)" value={ivImpact === null ? 'ไม่มีข้อมูล' : formatResultMoney(ivImpact, currency, usdThbRate, true)} helper="ส่วนที่เปลี่ยนไปเพราะตลาดคาดว่าราคาหุ้นจะเหวี่ยงมากขึ้นหรือน้อยลงกว่าเดิม" />
-        <ExplainedResultMetric title="ค่าประมาณจาก Delta (ทั้งสถานะ)" value={audit.deltaEstimate === null ? 'ไม่มีข้อมูล' : `${formatResultMoney(audit.deltaEstimate, currency, usdThbRate, true)} ต่อราคาหุ้นเปลี่ยน $1 USD`} helper="ค่าเทียบเคียงจาก Delta ว่ามูลค่าน่าจะเปลี่ยนเท่าไรเมื่อราคาหุ้นขยับ 1 ดอลลาร์ เป็นตัวเลขไว้เทียบเท่านั้น ไม่ใช่กำไรที่ได้เพิ่ม" />
-        {audit.impactDecomposition.residual !== null && audit.impactDecomposition.residual !== 0 && <ExplainedResultMetric title="ผลอื่น ๆ (Other Impact)" value={formatResultMoney(audit.impactDecomposition.residual, currency, usdThbRate, true)} helper="ส่วนต่างเล็กน้อยที่เหลือจากการแยกผลข้างต้น เกิดจากปัจจัยที่ส่งผลพร้อมกันและการปัดเศษ" />}
-      </ResultGroup> : <p className="mt-4 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 text-xs text-sky-200" role="status">กำลังคำนวณที่มาของกำไร/ขาดทุนจากข้อมูลสัญญาที่บันทึกไว้…</p>}
-    </div>
-
-    <p className={`mt-4 rounded-lg p-3 text-xs ${reconciled ? 'bg-emerald-500/10 text-emerald-200' : 'bg-amber-500/10 text-amber-200'}`} data-testid="reconciliation-status" role="status">{reconciliationMessage}</p>
-    <MetricDisclosure summary="ระบบดูอย่างไร" icon="chevron" className="mt-3 rounded-xl border border-slate-700 bg-slate-950/40 p-3 text-xs text-slate-300" panelClassName="text-xs text-slate-300">
-      <div className="mt-3 space-y-2 leading-relaxed">
-        <p>ระบบเทียบมูลค่าสถานะหลังทดลองกับมูลค่าตอนนี้ แล้วหักต้นทุนที่จ่ายไปตอนเปิดสถานะ จึงได้กำไรหรือขาดทุนที่คาดไว้</p>
-        <p>{profitLossPercentBasis(valuation.initialRisk)}</p>
-        <p>จากนั้นแยกให้เห็นว่าส่วนไหนมาจากราคาหุ้น ส่วนไหนมาจากเวลาที่ผ่านไป และส่วนไหนมาจากความผันผวน รวมกันแล้วต้องเท่ากับมูลค่าที่เปลี่ยนไปทั้งหมด</p>
-        <p>Delta เป็นตัวเลขไว้เทียบเท่านั้น ไม่ถูกนำไปบวกซ้ำในผลรวม</p>
-        <ul className="list-disc space-y-1 pl-5">
-          <li>ตรวจมูลค่าที่เปลี่ยนไป: {auditStatusLabels[audit.valueChange.status]}</li>
-          <li>ตรวจกำไร/ขาดทุน: {auditStatusLabels[audit.projectedProfitLoss.status]}</li>
-          <li>ตรวจที่มาของกำไร/ขาดทุน: {auditStatusLabels[audit.impactDecomposition.status]}</li>
-        </ul>
-      </div>
-    </MetricDisclosure>
-    <p className="mt-4 text-xs text-slate-500">ผลลัพธ์เป็นค่าประมาณจากแบบจำลอง ไม่ใช่ราคาตลาดจริง และไม่ใช่คำแนะนำซื้อขาย</p></section>;
-}
-/*
-  Display-only Thai wording for the engine's classification values. The raw
-  classification still drives `tone` and is kept in the label, so a reader who
-  wants to audit the score against the library sees the exact same term.
-*/
-const classificationLabels: Record<string, string> = {
-  'Positive Scenario Edge': 'แบบจำลองพบความได้เปรียบเชิงสถิติ (Positive Scenario Edge)',
-  'No Positive Edge': 'แบบจำลองไม่พบความได้เปรียบ (No Positive Edge)',
-  'No Clear Edge': 'ยังไม่ชัดเจน (No Clear Edge)',
-  Neutral: 'ใกล้เคียงกันทั้งสองฝั่ง (Neutral)',
-  'Bullish Call Edge': 'ฝั่ง Call ได้เปรียบ (Bullish Call Edge)',
-  'Bearish Put Edge': 'ฝั่ง Put ได้เปรียบ (Bearish Put Edge)',
-  'Not directly comparable': 'เทียบกันตรง ๆ ไม่ได้ (Not directly comparable)',
-  'Score Unavailable': 'ยังไม่มีคะแนน (Score Unavailable)',
-};
-function classificationLabel(classification: string): string { return classificationLabels[classification] ?? classification; }
-const SCORE_CAVEAT = 'คะแนนนี้ไม่ใช่โอกาสชนะและไม่รับประกันผลลัพธ์';
-
-function CallPutScenarioScoreCard({ score }: { score: CallPutScenarioScore | null }) {
-  if (!score || score.status === 'unavailable') {
-    return <section className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4" data-testid="call-put-scenario-score">
-      <h3 className="font-semibold text-slate-100">คะแนนความน่าสนใจของสถานการณ์ (Scenario Quality Score)</h3>
-      <p className="mt-2 font-medium text-amber-200">{classificationLabel('Score Unavailable')}</p>
-      <p className="mt-1 text-xs text-amber-100/80">{presentUnavailableReason(score?.reason, 'ผลที่บันทึกไว้ยังไม่มีคะแนน กรุณากดจำลองใหม่อีกครั้ง')}</p>
-      <p className="mt-3 text-xs text-slate-400">{SCORE_CAVEAT} — เป็นการประเมินภายใต้สมมติฐานของแบบจำลอง ไม่ใช่คำแนะนำซื้อขายและไม่รับประกันผลลัพธ์</p>
-    </section>;
-  }
-  const tone = (classification: string) => classification.includes('Positive') || classification.includes('Bullish') || classification.includes('Bearish')
-    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
-    : classification === 'No Positive Edge'
-      ? 'border-red-500/30 bg-red-500/10 text-red-200'
-      : 'border-amber-500/30 bg-amber-500/10 text-amber-200';
-  const summary = score.mode === 'comparison'
-    ? score.comparisonClassification ?? 'Not directly comparable'
-    : score.strategies[0]?.classification ?? 'Score Unavailable';
-  return <section className="mt-4 rounded-xl border border-slate-700 bg-slate-950/40 p-4" data-testid="call-put-scenario-score">
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div><h3 className="font-semibold text-slate-100">{score.mode === 'comparison' ? 'เปรียบเทียบฝั่ง Call/Put (Call/Put Comparison)' : 'คะแนนความน่าสนใจของสถานการณ์ (Scenario Quality Score)'}</h3><p className="mt-1 text-xs text-slate-400">{SCORE_CAVEAT}</p><p className="mt-1 text-xs text-slate-400">แต่ละฝั่งได้คะแนนของตัวเองจากชุดการจำลองเดียวกัน คะแนนสองฝั่งจึงไม่จำเป็นต้องรวมกันได้ 100</p></div>
-      <div className="flex flex-wrap gap-2"><span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] text-sky-200">{driftModeHelp[score.pricingMode === 'risk-neutral' ? 'risk-neutral' : 'forecast'].split(' ')[0]}</span><span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[10px] text-emerald-300">ใช้ชุดการจำลองเดียวกันทั้งสองฝั่ง</span></div>
-    </div>
-    <p className={`mt-3 rounded-lg border p-3 text-sm font-semibold ${tone(summary)}`}>{classificationLabel(summary)}{score.mode === 'comparison' && !score.comparable ? ' · แสดงคะแนนแยกกัน ยังไม่ชี้ว่าฝั่งใดดีกว่า' : ''}</p>
-    <div className={`mt-4 grid min-w-0 gap-3 [&>*]:min-w-0 ${score.strategies.length > 1 ? 'lg:grid-cols-2' : ''}`}>
-      {score.strategies.map((strategy) => <article key={strategy.id} className="rounded-xl border border-slate-700 bg-slate-900/50 p-4">
-        <div className="flex items-start justify-between gap-3"><div><p className="font-semibold text-slate-100">{strategy.strategy}</p><p className="mt-1 text-xs text-slate-500">{strategySideLabels[strategy.side] ?? strategy.side} · {strategyStatusLabels[strategy.status] ?? strategy.status}</p></div><div className="text-right"><p className="text-3xl font-bold text-[#D4FF00]">{strategy.edgeScore === null ? 'ไม่มีข้อมูล' : strategy.edgeScore.toFixed(2)}</p><p className="text-[10px] text-slate-500">คะแนนความได้เปรียบ เต็ม 100</p></div></div>
-        <p className={`mt-3 rounded-md border px-2 py-1 text-xs font-semibold ${tone(strategy.classification)}`}>{classificationLabel(strategy.classification)}</p>
-        {strategy.status === 'available' && strategy.metrics && strategy.confidence && <>
-          <dl className="mt-3 grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-xs [&>*]:min-w-0 sm:grid-cols-3">
-            <div><dt className="text-slate-500">โอกาสได้กำไร (POP)</dt><dd>{formatResultNumber(strategy.metrics.probabilityOfProfit * 100)}%</dd></div>
-            <div><dt className="text-slate-500">กำไร/ขาดทุนเฉลี่ยจากการจำลอง (Expected P&amp;L)</dt><dd>${formatResultNumber(strategy.metrics.expectedPnL)}</dd></div>
-            <div><dt className="text-slate-500">ผลตอบแทนคาดหวังต่อเงินที่เสี่ยง (EVR)</dt><dd>{formatResultNumber(strategy.metrics.evr * 100)}%</dd></div>
-            <div><dt className="text-slate-500">ผลตอบแทนค่ากลางต่อเงินที่เสี่ยง</dt><dd>{formatResultNumber(strategy.metrics.medianR * 100)}%</dd></div>
-            <div><dt className="text-slate-500">ขาดทุนกรณีแย่สุดต่อเงินที่เสี่ยง</dt><dd>{formatResultNumber(strategy.metrics.es95R * 100)}%</dd></div>
-            <div><dt className="text-slate-500">อัตราส่วนกำไรต่อขาดทุน</dt><dd>{strategy.metrics.profitFactor === null ? 'ไม่มีข้อมูล' : formatResultNumber(strategy.metrics.profitFactor)}</dd></div>
-            <div><dt className="text-slate-500">ความทนเมื่อสถานการณ์เปลี่ยน</dt><dd>{formatResultNumber(strategy.metrics.robustness * 100)}%</dd></div>
-            <div><dt className="text-slate-500">ขาดทุนสูงสุด / เงินที่เสี่ยง</dt><dd>${formatResultNumber(strategy.metrics.maxLoss)}</dd></div>
-            <div><dt className="text-slate-500">ความน่าเชื่อถือของข้อมูล</dt><dd>{formatResultNumber(strategy.confidence.score)} / 100</dd></div>
-          </dl>
-          {!strategy.positiveEdge && (() => { const gate = presentEdgeGate(strategy.positiveEdgeReasons); return <div className="mt-3 rounded-md bg-red-500/10 p-2 text-xs text-red-200" data-testid="positive-edge-gate"><p className="font-semibold">{gate.title}</p><p className="mt-1">{gate.message}</p></div>; })()}
-        </>}
-        {strategy.reason && <p className="mt-3 text-xs text-amber-200">{presentUnavailableReason(strategy.reason)}</p>}
-        <MetricDisclosure summary="รายละเอียดทางเทคนิคของคะแนนนี้" icon="chevron" className="mt-3 rounded-lg border border-slate-700 p-3 text-xs text-slate-300" panelClassName="text-xs text-slate-300"><div className="mt-2 space-y-2">
-          <p>ค่าสัญญา ${formatResultNumber(strategy.assumptions.premium)} · ค่าธรรมเนียม ${formatResultNumber(strategy.assumptions.fees)} · จำนวนหุ้นต่อสัญญา {strategy.assumptions.multiplier.join(', ')} · จำนวนสัญญา {strategy.assumptions.quantity.join(', ')}</p>
-          <p>ที่มาของราคาสัญญา {strategy.assumptions.premiumSources.join(', ')} · ข้อมูล ณ {formatTimestamp(strategy.assumptions.asOf)}</p>
-          {strategy.scoreComponents && <p>ที่มาของคะแนน — โอกาสได้กำไร {formatResultNumber(strategy.scoreComponents.pop)} · กำไรที่คาดหวัง {formatResultNumber(strategy.scoreComponents.ev)} · ผลค่ากลาง {formatResultNumber(strategy.scoreComponents.median)} · กรณีแย่ที่สุด {formatResultNumber(strategy.scoreComponents.tail)} · รูปแบบผลตอบแทน {formatResultNumber(strategy.scoreComponents.payoff)} · ความทนเมื่อสถานการณ์เปลี่ยน {formatResultNumber(strategy.scoreComponents.robustness)}</p>}
-          {strategy.metrics && <p>ความคลาดเคลื่อนของผล — โอกาสได้กำไร ±{formatResultNumber(strategy.metrics.popStandardError * 100, 4)}% · กำไรที่คาดหวัง ±${formatResultNumber(strategy.metrics.expectedPnLStandardError, 4)} · ช่วงที่เป็นไปได้ 95% อยู่ระหว่าง ${formatResultNumber(strategy.metrics.expectedPnLConfidence95[0])} ถึง ${formatResultNumber(strategy.metrics.expectedPnLConfidence95[1])}</p>}
-          {strategy.stressScenarios.length > 0 && <p>ผลตอบแทนต่อเงินที่เสี่ยง เมื่อลองเปลี่ยนสถานการณ์ — {strategy.stressScenarios.map((item) => `${stressScenarioLabels[item.id] ?? item.id}: ${formatResultNumber(item.evr * 100)}%`).join(' · ')}</p>}
-          {strategy.confidence && <p>ความน่าเชื่อถือของข้อมูล เต็ม 100 — คุณภาพข้อมูลที่กรอก {formatResultNumber(strategy.confidence.inputQuality.score)} · ความนิ่งเมื่อสถานการณ์เปลี่ยน {formatResultNumber(strategy.confidence.scenarioStability.score)} · ความแม่นของผลจำลอง {formatResultNumber(strategy.confidence.statisticalPrecision.score)} · สภาพคล่องของสัญญา {formatResultNumber(strategy.confidence.liquidityQuality.score)}</p>}
-        </div></MetricDisclosure>
-      </article>)}
-    </div>
-    {score.mode === 'comparison' && <div className="mt-3 grid min-w-0 gap-2 rounded-lg border border-slate-700 p-3 text-xs [&>*]:min-w-0 sm:grid-cols-3"><p>เทียบกันได้: <strong>{score.comparable ? 'ได้' : 'ยังไม่ได้'}</strong></p><p>คะแนนต่างกัน: <strong>{score.scoreDifference === null ? 'ไม่มีข้อมูล' : formatResultNumber(score.scoreDifference)}</strong></p><p>ความน่าเชื่อถือของการเทียบ: <strong>{score.comparisonConfidence === null ? 'ไม่มีข้อมูล' : formatResultNumber(score.comparisonConfidence)}</strong></p></div>}
-    <div className="mt-3 rounded-lg border border-slate-700 p-3 text-xs text-slate-300"><p className="font-semibold text-slate-100">โอกาสทิศทางราคาหุ้น (คิดแยกจากคะแนนกลยุทธ์)</p><p className="mt-1">โอกาสที่ราคาหุ้นจะสูงกว่าราคาตั้งต้น {formatResultNumber(score.marketDirectionProbability.probabilityAboveStartingSpot * 100)}% · โอกาสที่จะถึงหรือเกินราคาเป้าหมาย ${formatResultNumber(score.marketDirectionProbability.targetPrice)} คือ {formatResultNumber(score.marketDirectionProbability.probabilityAtOrAboveTarget * 100)}%</p><p className="mt-1 text-slate-500">ตัวเลขชุดนี้บอกทิศทางของหุ้นอย่างเดียว ไม่ได้ถูกนำไปคิดเป็นคะแนนความได้เปรียบ</p></div>
-    <MetricDisclosure summary="ส่วนประกอบของคะแนนและสมมติฐาน (รายละเอียดทางเทคนิค)" icon="chevron" className="mt-4 rounded-lg border border-slate-700 p-3 text-xs text-slate-300" panelClassName="text-xs text-slate-300">
-      <div className="mt-2 space-y-1 leading-relaxed">
-        <p>คะแนนความได้เปรียบให้น้ำหนักกับโอกาสได้กำไรมากที่สุด รองลงมาคือกำไรที่คาดหวัง ผลค่ากลาง ความรุนแรงของกรณีแย่ที่สุด รูปแบบผลตอบแทน และความทนเมื่อสถานการณ์เปลี่ยน</p>
-        <p>ตัวเลขที่ลงท้ายว่า “ต่อเงินที่เสี่ยง” ทุกตัว วัดเทียบกับขาดทุนสูงสุดของสถานะนี้</p>
-        <p>รอบจำลองที่ขอ / ที่สร้างได้ / ที่ใช้ร่วมกันได้ / ที่ตัดทิ้ง: {score.pathSet.requestedPaths.toLocaleString()} / {score.pathSet.generatedPaths.toLocaleString()} / {score.pathSet.commonValidPaths.toLocaleString()} / {score.pathSet.droppedPaths.toLocaleString()}</p>
-        <p>ค่าเริ่มสุ่ม {score.pathSet.seed} · ราคาตั้งต้น ${formatResultNumber(score.assumptions.startingSpot)} · ความผันผวน {formatResultNumber(score.assumptions.volatility * 100)}% · แนวโน้ม {formatResultNumber(score.assumptions.drift * 100)}% · อัตราดอกเบี้ย {formatResultNumber(score.assumptions.rate * 100)}% · เงินปันผล {formatResultNumber(score.assumptions.dividendYield * 100)}%</p>
-        <p>{driftModeHelp[score.pricingMode === 'risk-neutral' ? 'risk-neutral' : 'forecast']}</p>
-      </div>
-    </MetricDisclosure>
-    <p className="mt-3 text-xs text-slate-400">เป็นผลจากแบบจำลองภายใต้สมมติฐานที่แสดงไว้ ไม่ใช่คำแนะนำซื้อขายและไม่รับประกันผลลัพธ์</p>
-  </section>;
-}
-
-function MonteCarloHighlights({ workspace, result, scenarioScore, currency, fxQuote, fxState, onCurrencyChange }: { workspace: SimulationWorkspace; result: MonteCarloDisplayResult; scenarioScore: CallPutScenarioScore | null } & ResultDisplayProps) {
-  const usdThbRate = fxQuote ? Number(fxQuote.rate) : null;
-  const validPaths = typeof result.validPaths === 'number' && Number.isFinite(result.validPaths) ? result.validPaths : result.paths;
-  const discardedPaths = typeof result.discardedPaths === 'number' && Number.isFinite(result.discardedPaths) ? result.discardedPaths : Math.max(0, result.paths - validPaths);
-  const pnl = useMemo(() => result.histogram.flatMap((bucket) => {
-    const lower = convertUsdForDisplay(bucket.lower, currency, usdThbRate);
-    const upper = convertUsdForDisplay(bucket.upper, currency, usdThbRate);
-    if (lower === null || upper === null) return [];
-    return [{ x: (lower + upper) / 2, lower, upper, count: bucket.count }];
-  }), [currency, result.histogram, usdThbRate]);
-  const terminal = useMemo(() => (result.terminalPriceHistogram ?? []).map((bucket) => ({
-    x: (bucket.lower + bucket.upper) / 2,
-    lower: bucket.lower,
-    upper: bucket.upper,
-    count: bucket.count,
-  })), [result.terminalPriceHistogram]);
-  const terminalReferences = useMemo(() => buildPriceMarkers({
-    currentPrice: workspace.underlyingPrice,
-    targetPrice: result.targetPrice,
-    breakEvenPrices: result.breakEvenPrices,
-    format: formatResultNumber,
-  }), [result.breakEvenPrices, result.targetPrice, workspace.underlyingPrice]);
-  const samples = useMemo(() => {
-    const summary = buildPathSummaryData(result.samplePaths);
-    const pointCount = summary.length;
-    return summary.map((point, step) => {
-      const dayOffset = pointCount <= 1 ? 0 : Math.round(step / (pointCount - 1) * workspace.monteCarlo.horizonDays);
-      return { ...point, date: addCalendarDays(workspace.valuationDate, dayOffset) };
-    });
-  }, [result.samplePaths, workspace.monteCarlo.horizonDays, workspace.valuationDate]);
-  const formatProbability = (value: number | undefined) => value === undefined || !Number.isFinite(value) || value < 0 || value > 1 ? 'ไม่มีข้อมูล' : `${(value * 100).toFixed(2)}%`;
-  const totalFees = workspace.legs.reduce((sum, leg) => sum + leg.fees, 0);
-  const p5Pnl = result.percentiles.p5;
-  const p50Pnl = result.medianProfitLoss;
-  const p95Pnl = result.percentiles.p95;
-  const var95Pnl = -result.valueAtRisk.p95;
-  const es95Pnl = -result.expectedShortfall.p95;
-  const maximumLoss = result.maxLoss === null ? null : -result.maxLoss;
-  const closeAboveLabel = formatProbability(result.probabilityClosingAboveTarget);
-  const closeBelowLabel = result.probabilityClosingAboveTarget !== undefined
-    && result.probabilityClosingBelowTarget !== undefined
-    && Number.isFinite(result.probabilityClosingAboveTarget)
-    && Number.isFinite(result.probabilityClosingBelowTarget)
-    && Math.abs(result.probabilityClosingAboveTarget + result.probabilityClosingBelowTarget - 1) <= 1e-10
-    ? `${(100 - Number((result.probabilityClosingAboveTarget * 100).toFixed(2))).toFixed(2)}%`
-    : formatProbability(result.probabilityClosingBelowTarget);
-  const scenarioScoreValue = scenarioScore?.status === 'available'
-    ? scenarioScore.strategies.find((strategy) => strategy.status === 'available' && strategy.edgeScore !== null)?.edgeScore ?? null
-    : null;
-  return <section className={box} data-testid="monte-carlo-results" data-initial-risk={result.initialRisk ?? ''} data-max-loss={result.maxLoss ?? ''} data-return-pct={result.returnPct ?? ''} data-break-even-count={result.breakEvenPrices.length} data-score-status={scenarioScore?.status ?? 'missing'} data-score-value={scenarioScoreValue ?? ''}><div className="mb-4 flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-bold">ผลลัพธ์ Monte Carlo</h2><p className="text-xs text-slate-400">สรุปความน่าจะเป็นและการกระจายกำไร/ขาดทุน</p></div><span className="rounded-full border border-slate-700 px-3 py-1 text-xs text-slate-300">สกุลเงินที่เลือก: {currency}</span></div>
-    <ResultCurrencyControl currency={currency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={onCurrencyChange} />
-    <div className="mt-4 rounded-xl border border-slate-700 bg-slate-950/40 p-4" data-testid="result-summary">
-      <h3 className="font-semibold text-slate-100">สรุปแบบมือใหม่</h3>
-      <p className="mt-2 text-sm leading-relaxed text-slate-200">จากการจำลอง {validPaths.toLocaleString()} รอบ จากทั้งหมด {result.paths.toLocaleString()} รอบ โดยเฉลี่ยแล้ว{buildProfitLossSummary(result.expectedProfitLoss, result.initialRisk, currency, usdThbRate)} ผลตรงกลางคือ{buildProfitLossSummary(result.medianProfitLoss, result.initialRisk, currency, usdThbRate)} ถ้าตกอยู่ในกลุ่ม 5% ที่แย่ที่สุด จะขาดทุนเฉลี่ยประมาณ {formatResultMoney(es95Pnl, currency, usdThbRate, true)} และโอกาสจบด้วยกำไรอยู่ที่ {formatProbability(result.probabilityOfProfit)}</p>
-      {discardedPaths > 0 && <p className="mt-2 text-xs text-amber-300">มีการจำลอง {discardedPaths.toLocaleString()} รอบที่ให้ผลผิดปกติ ระบบจึงไม่นำมารวมในผลลัพธ์</p>}
-      <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4">
-        <Metric title="ขาดทุนสูงสุด (Max Loss)" value={maximumLoss === null ? 'ไม่จำกัด' : formatResultMoney(maximumLoss, currency, usdThbRate, true)} helper="จำนวนเงินมากที่สุดที่สถานะนี้จะขาดทุนได้ ไม่ใช่ผลจากรอบจำลองที่แย่ที่สุดเพียงรอบเดียว" />
-        <Metric title="เงินที่จ่ายเริ่มต้น (Initial Debit)" value={formatResultMoney(result.initialDebit, currency, usdThbRate)} helper="เงินสดสุทธิที่จ่ายเพื่อเปิดสถานะ" />
-        <Metric title="เงินเสี่ยงเริ่มต้น (Initial Risk)" value={result.initialRisk === null ? 'ไม่มีขอบเขตจำกัด' : formatResultMoney(result.initialRisk, currency, usdThbRate)} helper="ฐานเดียวกับ What-If และ Scenario Quality Score" />
-        <Metric title="ผลตอบแทนเฉลี่ย (%)" value={formatSignedPercent(result.returnPct)} helper="กำไร/ขาดทุนเฉลี่ยหารด้วยเงินเสี่ยงเริ่มต้นจาก contract เดียวกัน" />
-        <Metric title="ราคาคุ้มทุนต่อหุ้น (Break-even)" value={result.breakEvenPrices.map((value) => `${formatResultMoney(value, currency, usdThbRate)}/หุ้น`).join(', ')} helper="ใช้จุดคุ้มทุน canonical เดียวกับ What-If" testId="break-even-values" />
-        <Metric title="โอกาสได้กำไร (POP)" value={formatProbability(result.probabilityOfProfit)} helper={PROBABILITY_OF_PROFIT_HELP} />
-        <ExplainedProfitLossMetric title="กำไร/ขาดทุนเฉลี่ยจากการจำลอง (Expected P&L)" amount={result.expectedProfitLoss} currency={currency} usdThbRate={usdThbRate} helper="กำไรหรือขาดทุนโดยเฉลี่ยจากทุกรอบที่จำลอง" />
-        <ExplainedProfitLossMetric title="ค่ากลางกำไร/ขาดทุน (Median P&L)" amount={result.medianProfitLoss} currency={currency} usdThbRate={usdThbRate} helper="ผลที่อยู่ตรงกลางเมื่อเรียงทุกรอบจากแย่ไปดี ไม่ใช่ค่าเฉลี่ย" />
-        <ExplainedProfitLossMetric title="ผลลัพธ์ในกลุ่มกรณีแย่ (P5)" amount={p5Pnl} currency={currency} usdThbRate={usdThbRate} helper="ประมาณ 5% ของการจำลองให้ผลแย่กว่าระดับนี้" />
-        <ExplainedProfitLossMetric title={VALUE_AT_RISK_TITLE} amount={var95Pnl} currency={currency} usdThbRate={usdThbRate} helper={VALUE_AT_RISK_HELP} />
-        <ExplainedProfitLossMetric title={EXPECTED_SHORTFALL_TITLE} amount={es95Pnl} currency={currency} usdThbRate={usdThbRate} helper={EXPECTED_SHORTFALL_HELP} />
-      </div>
-    </div>
-    <CallPutScenarioScoreCard score={scenarioScore} />
-    <ResultGroup title="สรุปผล" testId="monte-carlo-group-summary" summary="ภาพรวมกำไรหรือขาดทุน และสถานะของสัญญาในวันเป้าหมาย">
-      <ProfitLossMetric title="กำไร/ขาดทุนเฉลี่ยจากการจำลอง (Expected P&L)" amount={result.expectedProfitLoss} denominator={result.initialRisk} currency={currency} usdThbRate={usdThbRate} helper="กำไรหรือขาดทุนโดยเฉลี่ยจากทุกรอบที่จำลอง หักต้นทุนและค่าธรรมเนียมแล้ว" />
-      <Metric title="โอกาสได้กำไร (POP)" value={formatProbability(result.probabilityOfProfit)} helper={PROBABILITY_OF_PROFIT_HELP} />
-      <ProfitLossMetric title="ค่ากลางกำไร/ขาดทุน (Median P&L)" amount={result.medianProfitLoss} denominator={result.initialRisk} currency={currency} usdThbRate={usdThbRate} helper="ผลที่อยู่ตรงกลางเมื่อเรียงทุกรอบจากแย่ไปดี ไม่ใช่ค่าเฉลี่ย" />
-      <Metric title="โอกาสที่สัญญาจะมีมูลค่าในตัว (ITM)" value={formatProbability(result.probabilityItm)} helper="โอกาสที่ราคาหุ้นในวันเป้าหมายจะเลยราคาใช้สิทธิ การมีมูลค่าในตัวยังไม่ได้แปลว่ากำไร เพราะยังต้องหักค่าสัญญาที่จ่ายไป" />
-    </ResultGroup>
-    <ResultGroup title="ราคาเป้าหมาย" testId="monte-carlo-group-target" summary="เทียบสองแบบ: เคยไปถึงเป้าหมายระหว่างทาง กับไปถึงในวันเป้าหมายพอดี">
-      <Metric title="โอกาสที่ราคาเคยแตะเป้าหมาย" value={formatProbability(result.probabilityReachingTarget)} helper={TOUCH_TARGET_HELP} />
-      <Metric title="โอกาสที่ราคาปลายทางถึงเป้าหมาย" value={closeAboveLabel} helper={CLOSE_AT_TARGET_HELP} />
-      <Metric title="โอกาสที่ราคาปลายทางไม่ถึงเป้าหมาย" value={closeBelowLabel} helper={CLOSE_BELOW_TARGET_HELP} />
-    </ResultGroup>
-    <ResultGroup title="ช่วงผลลัพธ์และความเสี่ยง" testId="monte-carlo-group-risk" summary="ทุกค่าเป็นกำไรหรือขาดทุนหลังหักต้นทุนและค่าธรรมเนียมแล้ว">
-      <ExplainedProfitLossMetric title="ผลลัพธ์ในกลุ่มกรณีแย่ (P5)" amount={p5Pnl} currency={currency} usdThbRate={usdThbRate} helper="ประมาณ 5% ของการจำลองให้ผลแย่กว่าระดับนี้ ใช้ดูฝั่งที่ไม่เป็นใจ" />
-      <ExplainedProfitLossMetric title="ผลลัพธ์ค่ากลาง (P50)" amount={p50Pnl} currency={currency} usdThbRate={usdThbRate} helper="ครึ่งหนึ่งของการจำลองให้ผลดีกว่านี้ อีกครึ่งหนึ่งแย่กว่านี้" />
-      <ExplainedProfitLossMetric title="ผลลัพธ์ในกลุ่มกรณีดี (P95)" amount={p95Pnl} currency={currency} usdThbRate={usdThbRate} helper="มีเพียงประมาณ 5% ของการจำลองที่ให้ผลดีกว่าระดับนี้" />
-      <ExplainedProfitLossMetric title={VALUE_AT_RISK_TITLE} amount={var95Pnl} currency={currency} usdThbRate={usdThbRate} helper={VALUE_AT_RISK_HELP} />
-      <ExplainedProfitLossMetric title={EXPECTED_SHORTFALL_TITLE} amount={es95Pnl} currency={currency} usdThbRate={usdThbRate} helper={EXPECTED_SHORTFALL_HELP} />
-    </ResultGroup>
-    <section className="mt-4 min-w-0 overflow-hidden rounded-xl border border-slate-700 bg-slate-950/30 p-3" data-testid="monte-carlo-group-charts">
-      <h3 className="font-semibold text-slate-100">กราฟและสมมติฐาน</h3>
-      <p className="mt-1 text-xs text-slate-400">กราฟแท่งใช้ผลจากทุกรอบที่จำลอง ส่วนเส้นราคาเป็นเพียงตัวอย่างให้เห็นภาพ ไม่ใช่การทำนายราคา</p>
-      <div className="mt-4 grid min-w-0 grid-cols-1 gap-4 [&>*]:min-w-0 xl:grid-cols-2">
-        <HistogramChart title={`การกระจายกำไร/ขาดทุน (${currency})`} ariaLabel={`กราฟการกระจายกำไรและขาดทุน จากการจำลอง ${validPaths.toLocaleString()} รอบ แกนนอนเป็นกำไร/ขาดทุน ${currency} แกนตั้งเป็นจำนวนรอบจำลอง`} data={pnl} xAxisLabel={`กำไร/ขาดทุน (${currency})`} referenceXs={[{ value: 0, label: 'จุดคุ้มทุน', color: '#94a3b8', description: 'ไม่กำไรไม่ขาดทุน' }]} />
-        {terminal.length > 0 ? <HistogramChart title="การกระจายราคาหุ้นในวันเป้าหมาย (USD)" ariaLabel={`กราฟการกระจายราคาหุ้นในวันเป้าหมาย จากการจำลอง ${validPaths.toLocaleString()} รอบ แกนนอนเป็นราคาหุ้น USD แกนตั้งเป็นจำนวนรอบจำลอง`} data={terminal} xAxisLabel="ราคาหุ้นในวันเป้าหมาย (USD)" referenceXs={terminalReferences} /> : <div className="min-w-0 rounded-xl border border-slate-700 p-3 text-sm text-amber-300">ผลที่บันทึกไว้ยังไม่มีกราฟนี้ กรุณากดจำลองใหม่อีกครั้ง</div>}
-        <div className="min-w-0 overflow-hidden rounded-xl border border-slate-700 p-3 xl:col-span-2" role="group" aria-label={`ช่วงเปอร์เซ็นไทล์ของเส้นทางราคาจากตัวอย่าง ${result.samplePaths.length} เส้น ในการจำลอง ${validPaths} รอบ ตั้งแต่ ${workspace.valuationDate} ถึง ${workspace.scenarios[0].valuationDate}`}>
-          <h4 className="break-words text-sm font-semibold">ช่วงเปอร์เซ็นไทล์ของเส้นทางราคา (USD)</h4>
-          <p className="mt-1 break-words text-xs text-slate-400">สรุปตัวอย่างเส้นทางทั้งหมด {result.samplePaths.length.toLocaleString()} เส้นเป็นช่วง P10, P50 และ P90 คงที่ จึงไม่สร้าง series หรือ legend ใหม่ตามจำนวนเส้นทาง</p>
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-400" aria-label="ชุดข้อมูลคงที่บนกราฟ">{MONTE_CARLO_PATH_SERIES.map((series) => <span key={series.dataKey}><i className="mr-1 inline-block h-0.5 w-3" style={{ backgroundColor: series.color }} />{series.label}</span>)}</div>
-          <div className="mt-2 h-64 min-w-0 sm:h-72"><ResponsiveContainer width="100%" height="100%"><LineChart data={samples} margin={{ bottom: 16, left: 0, right: 8 }}><CartesianGrid stroke="#334155" /><XAxis dataKey="date" minTickGap={28} tickFormatter={(value) => new Date(`${value}T00:00:00Z`).toLocaleDateString('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', timeZone: 'UTC' })} label={{ value: 'วันที่', position: 'insideBottom', offset: -10 }} /><YAxis width={48} /><Tooltip />{MONTE_CARLO_PATH_SERIES.map((series) => <Line key={series.dataKey} dataKey={series.dataKey} name={series.label} dot={false} stroke={series.color} strokeWidth={series.dataKey === 'median' ? 2 : 1.25} strokeOpacity={series.dataKey === 'median' ? 1 : 0.7} isAnimationActive={false} />)}{terminalReferences.map((reference) => <ReferenceLine key={`path-${reference.id}`} y={reference.value} stroke={reference.color} strokeDasharray="4 4" />)}</LineChart></ResponsiveContainer></div>
-        </div>
-      </div>
-      <div data-testid="monte-carlo-assumptions"><MetricDisclosure summary="สมมติฐานที่ใช้ (รายละเอียดทางเทคนิค)" icon="chevron" className="mt-4 rounded-xl border border-slate-700 bg-slate-950/40 p-3 text-xs text-slate-300" panelClassName="text-xs text-slate-300">
-        <dl className="mt-3 grid min-w-0 gap-x-6 gap-y-2 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-3">
-          <div><dt className="text-slate-500">แบบจำลองที่ใช้</dt><dd>Geometric Brownian Motion (GBM) · options-simulator-v1</dd></div>
-          <div><dt className="text-slate-500">จำนวนรอบจำลอง / ค่าเริ่มสุ่ม</dt><dd>{result.paths.toLocaleString()} / {result.seed}</dd></div>
-          <div><dt className="text-slate-500">ราคาหุ้นปัจจุบัน</dt><dd>{workspace.underlyingPrice === null ? 'ไม่มีข้อมูล' : `$${formatResultNumber(workspace.underlyingPrice)} USD`}</dd></div>
-          <div><dt className="text-slate-500">วันเป้าหมาย / จำนวนวัน</dt><dd>{workspace.scenarios[0].valuationDate} / {workspace.monteCarlo.horizonDays} วัน</dd></div>
-          <div><dt className="text-slate-500">ความผันผวน / แนวโน้ม</dt><dd>{formatResultNumber(workspace.monteCarlo.volatility * 100)}% / {formatResultNumber(workspace.monteCarlo.drift * 100)}%</dd></div>
-          <div><dt className="text-slate-500">อัตราดอกเบี้ย / เงินปันผล</dt><dd>{formatResultNumber(workspace.monteCarlo.rate * 100)}% / {formatResultNumber(workspace.monteCarlo.dividendYield * 100)}%</dd></div>
-          <div><dt className="text-slate-500">จำนวนสัญญา</dt><dd>{workspace.legs.map((leg, index) => `สัญญาที่ ${index + 1}: ${leg.quantity}`).join(' · ')}</dd></div>
-          <div><dt className="text-slate-500">จำนวนหุ้นต่อ 1 สัญญา</dt><dd>{workspace.legs.map((leg, index) => `สัญญาที่ ${index + 1}: ${leg.multiplier}`).join(' · ')}</dd></div>
-          <div><dt className="text-slate-500">ค่าธรรมเนียม</dt><dd>รวมใน P&amp;L แล้ว · ${formatResultMoney(totalFees, 'USD', null)}</dd></div>
-        </dl>
-        <p className="mt-3 text-slate-500">การจำลองเส้นทางราคาใช้แนวโน้ม ความผันผวน และเงินปันผลตามที่แสดงไว้ ส่วนอัตราดอกเบี้ยแสดงไว้เพื่อการตรวจสอบเท่านั้น</p>
-      </MetricDisclosure></div>
-    </section>
-    <p className="mt-4 rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200">ผลลัพธ์เป็นความน่าจะเป็นจากสมมติฐาน ไม่ใช่การทำนายราคาที่แน่นอน</p></section>;
-}
-interface HistogramMarker { value: number; label: string; color: string; description: string }
-function HistogramChart({ title, ariaLabel, data, xAxisLabel, referenceXs = [] }: { title: string; ariaLabel: string; data: Array<{ x: number; lower: number; upper: number; count: number }>; xAxisLabel: string; referenceXs?: HistogramMarker[] }) {
-  return <div className="min-w-0 overflow-hidden rounded-xl border border-slate-700 p-3" role="group" aria-label={ariaLabel}>
-    <h4 className="break-words text-sm font-semibold">{title}</h4>
-    {referenceXs.length > 0 && <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-slate-400" aria-label="เส้นอ้างอิงบนกราฟ">{referenceXs.map((reference, index) => <span key={`${reference.label}-${reference.value}-${index}`} title={reference.description} tabIndex={0}><i className="mr-1 inline-block h-2 w-2 rounded-full" style={{ backgroundColor: reference.color }} />{reference.label}</span>)}</div>}
-    <div className="mt-2 h-64 min-w-0 sm:h-72"><ResponsiveContainer width="100%" height="100%"><BarChart data={data} margin={{ bottom: 20, left: 0, right: 8, top: 8 }}><CartesianGrid stroke="#334155" /><XAxis dataKey="x" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(value) => formatResultNumber(Number(value), 0)} label={{ value: xAxisLabel, position: 'insideBottom', offset: -12 }} /><YAxis width={44} allowDecimals={false} /><Tooltip labelFormatter={(_, payload) => payload?.[0]?.payload ? `${formatResultNumber(payload[0].payload.lower)} – ${formatResultNumber(payload[0].payload.upper)}` : ''} formatter={(value) => [Number(value).toLocaleString(), 'จำนวนรอบจำลอง']} />{referenceXs.map((reference, index) => <ReferenceLine key={`${reference.label}-${reference.value}-${index}`} x={reference.value} stroke={reference.color} strokeDasharray="4 4" />)}<Bar dataKey="count" name="จำนวนรอบจำลอง" fill="#D4FF00" isAnimationActive={false} /></BarChart></ResponsiveContainer></div>
-  </div>;
-}
-function Payoff({ heading, valuation, spot, currency, usdThbRate }: { heading: string; valuation: PortfolioValuation; spot: number | null; currency: ResultCurrency; usdThbRate: number | null }) {
-  const payoff = valuation.payoff.map((point) => ({ ...point, profitLoss: convertUsdForDisplay(point.profitLoss, currency, usdThbRate) ?? point.profitLoss }));
-  return <section className={`${box} min-w-0 overflow-hidden`}><h1 className="mb-3 break-words text-xl font-bold">{heading}</h1><div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500"><span><i className="mr-1 inline-block h-0.5 w-3 bg-amber-500" />ราคาหุ้นปัจจุบัน (USD)</span><span><i className="mr-1 inline-block h-0.5 w-3 bg-slate-400" />เส้นคุ้มทุน ไม่กำไรไม่ขาดทุน</span><span><i className="mr-1 inline-block h-0.5 w-3 bg-[#D4FF00]" />กำไร/ขาดทุน ณ วันหมดอายุ ({currency})</span></div><div className="h-64 min-w-0 sm:h-72"><ResponsiveContainer width="100%" height="100%"><LineChart data={payoff} margin={{ left: 0, right: 8 }}><CartesianGrid stroke="#334155" /><XAxis dataKey="price" /><YAxis width={48} /><Tooltip /><ReferenceLine y={0} stroke="#94a3b8" />{spot && <ReferenceLine x={spot} stroke="#f59e0b" />}{valuation.breakEvenPrices.map((value) => <ReferenceLine key={value} x={value} stroke="#a78bfa" strokeDasharray="4 4" />)}<Line dataKey="profitLoss" name="กำไร/ขาดทุน" dot={false} stroke="#D4FF00" isAnimationActive={false} /></LineChart></ResponsiveContainer></div></section>;
 }

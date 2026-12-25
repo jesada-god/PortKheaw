@@ -51,6 +51,8 @@ export const TOOL_ASSET_SCOPE_LABEL: Readonly<Record<ToolAssetScope, string>> = 
 export interface ToolCatalogEntry {
   id: string;
   title: string;
+  /** The question the tool answers, in the reader's words. It leads the card. */
+  question: string;
   /** The instrument the tool works on, shown on the card before it is opened. */
   assetScope: ToolAssetScope;
   description: string;
@@ -64,6 +66,7 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
   {
     id: 'what-if',
     title: 'ทดลองสถานการณ์ (What-If)',
+    question: 'ถ้าหุ้นไปถึงราคานี้ ออปชันจะได้หรือเสียเท่าไร',
     assetScope: 'options',
     description: 'เปลี่ยนราคาหุ้น วันที่ และความผันผวน แล้วดูว่ามูลค่าสัญญาออปชันเปลี่ยนไปเท่าไร',
     capability: 'simulator.what_if',
@@ -73,6 +76,7 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
   {
     id: 'monte-carlo',
     title: 'จำลองความเป็นไปได้ (Monte Carlo)',
+    question: 'ออปชันนี้มีโอกาสกำไรแค่ไหน',
     assetScope: 'options',
     description: 'จำลองราคาหุ้นหลายพันเส้นทาง แล้วดูช่วงผลลัพธ์ของสัญญาออปชัน',
     capability: 'simulator.monte_carlo',
@@ -82,6 +86,7 @@ export const TOOL_CATALOG: readonly ToolCatalogEntry[] = [
   {
     id: 'stock-planner',
     title: 'วางแผนหุ้นรายตัว (Stock Planner)',
+    question: 'ซื้อหุ้นที่ราคานี้ คุ้มกับความเสี่ยงไหม',
     assetScope: 'stock',
     description: 'กรอกจุดเข้า จุดตัดขาดทุน และราคาเป้าหมาย แล้วดูกำไรที่คาดหวัง ขาดทุนสูงสุด และ R:R',
     capability: 'planner.stock',

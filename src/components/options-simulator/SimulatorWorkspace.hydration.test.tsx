@@ -33,7 +33,13 @@ vi.mock('@/src/lib/market-data/fx/client', () => ({
   fetchFxRate: () => Promise.resolve({ quote: null }),
 }));
 
+import { EntitlementProvider } from '@/src/components/subscription/EntitlementProvider';
 import SimulatorWorkspace, { seedWorkspace, withCalendarDates } from './SimulatorWorkspace';
+
+/** The page for a reader whose plan includes it; Basic only ever sees the locked notice. */
+function Page({ type = 'what-if' }: { type?: 'what-if' | 'monte-carlo' }) {
+  return <EntitlementProvider tier="elite" authenticated trialOffer="used"><SimulatorWorkspace initialType={type} /></EntitlementProvider>;
+}
 
 const BUILD_INSTANT = new Date('2026-08-02T09:00:00Z');
 const VISIT_INSTANT = new Date('2026-08-04T17:30:00Z');
@@ -57,7 +63,7 @@ function setTimezone(timeZone: string): void {
 function prerender(timeZone: string, instant: Date, type: 'what-if' | 'monte-carlo' = 'what-if'): string {
   setTimezone(timeZone);
   vi.setSystemTime(instant);
-  return renderToString(<SimulatorWorkspace initialType={type} />);
+  return renderToString(<Page type={type} />);
 }
 
 beforeEach(() => {
@@ -119,7 +125,7 @@ describe('Options Portfolio Simulator hydration', () => {
     document.body.append(container);
 
     let root: ReturnType<typeof hydrateRoot> | null = null;
-    await act(async () => { root = hydrateRoot(container, <SimulatorWorkspace initialType={type} />); });
+    await act(async () => { root = hydrateRoot(container, <Page type={type} />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
 
     expect(hydrationComplaints()).toEqual([]);
@@ -128,8 +134,8 @@ describe('Options Portfolio Simulator hydration', () => {
 
   it('applies the reader\'s own calendar day only after hydration', async () => {
     const html = prerender('UTC', BUILD_INSTANT);
-    // The prerender must show the placeholder, never the build machine's day.
-    expect(html).toContain('—');
+    // The prerender must show the skeleton, never the build machine's day.
+    expect(html).toContain('data-testid="simulator-loading"');
     expect(html).not.toContain('2026-09-01');
 
     setTimezone('Asia/Bangkok');
@@ -139,13 +145,12 @@ describe('Options Portfolio Simulator hydration', () => {
     document.body.append(container);
 
     let root: ReturnType<typeof hydrateRoot> | null = null;
-    await act(async () => { root = hydrateRoot(container, <SimulatorWorkspace initialType="what-if" />); });
+    await act(async () => { root = hydrateRoot(container, <Page />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
 
     // 2026-08-04T17:30Z is already 2026-08-05 in Bangkok, so the target date is the 6th.
-    const target = container.querySelector<HTMLInputElement>('input[type="date"]');
-    expect(target?.value).toBe('2026-08-06');
-    expect(container.textContent).toContain('2026-09-04');
+    expect(container.querySelector('[data-testid="contract-picker"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="simulator-loading"]')).toBeNull();
     expect(hydrationComplaints()).toEqual([]);
     await act(async () => { root?.unmount(); });
   });
@@ -163,7 +168,7 @@ describe('Options Portfolio Simulator hydration', () => {
     document.body.append(container);
 
     let root: ReturnType<typeof hydrateRoot> | null = null;
-    await act(async () => { root = hydrateRoot(container, <SimulatorWorkspace initialType="what-if" />); });
+    await act(async () => { root = hydrateRoot(container, <Page />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
 
     expect(hydrationComplaints()).toEqual([]);
@@ -193,7 +198,7 @@ describe('Options Portfolio Simulator hydration', () => {
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
-    await act(async () => { root.render(<SimulatorWorkspace initialType="what-if" />); });
+    await act(async () => { root.render(<Page />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
 
     const search = container.querySelector<HTMLInputElement>('input[data-validation-path="symbol"]');
@@ -215,6 +220,12 @@ describe('Options Portfolio Simulator hydration', () => {
     expect(text).toContain('ข้อมูลเรียลไทม์');
     // 13:45Z is 20:45 in Bangkok; the pinned Thai format is what the reader sees.
     expect(text).toContain('4 ส.ค. 2026 20:45');
+
+    // 2026-08-04T17:30Z is already 2026-08-05 in Bangkok, and the form starts from that day.
+    await act(async () => { container.querySelector<HTMLButtonElement>('[data-testid="manual-entry"]')?.click(); });
+    const dates = [...container.querySelectorAll<HTMLInputElement>('[data-testid="option-legs-form"] input[type="date"], input[aria-label^="วันที่ใช้คำนวณ"]')].map((field) => field.value);
+    expect(dates).toContain('2026-08-05');
+    expect(dates).toContain('2026-09-04');
     expect(hydrationComplaints()).toEqual([]);
     await act(async () => { root.unmount(); });
   });
@@ -229,11 +240,8 @@ describe('Options Portfolio Simulator hydration', () => {
     await act(async () => { root.render(<SimulatorWorkspace initialType="what-if" />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
 
-    const calculate = container.querySelector<HTMLButtonElement>(
-      '[data-testid="desktop-calculate-action"] [data-capability="simulator.what_if"]',
-    );
-    expect(calculate?.dataset.locked).toBe('true');
-    await act(async () => calculate?.click());
+    expect(container.querySelector('[data-testid="simulator-locked"] [data-testid="locked-simulator.what_if"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="contract-picker"]')).toBeNull();
 
     const requestedUrls = fetchMock.mock.calls.map(([input]) => String(input));
     expect(requestedUrls.some((url) => url.includes('/api/option-simulations'))).toBe(false);

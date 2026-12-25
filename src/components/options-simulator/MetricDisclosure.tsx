@@ -29,6 +29,7 @@ export function MetricDisclosure({
   openSummary,
   label,
   icon = 'help',
+  iconAtEnd = false,
   className,
   triggerClassName,
   panelClassName,
@@ -40,6 +41,8 @@ export function MetricDisclosure({
   /** Appended to the accessible name so screen readers hear which metric this explains. */
   label?: string;
   icon?: 'help' | 'chevron';
+  /** Puts the icon after the words, for a row whose own title is the trigger. */
+  iconAtEnd?: boolean;
   className?: string;
   triggerClassName?: string;
   panelClassName?: string;
@@ -49,6 +52,7 @@ export function MetricDisclosure({
   const panelId = `${controlId}-panel`;
   const [open, setOpen] = useState(false);
   const Icon = icon === 'chevron' ? ChevronDown : HelpCircle;
+  const glyph = <Icon size={12} aria-hidden="true" className={`shrink-0 ${icon === 'chevron' && open ? 'rotate-180' : ''}`} />;
   return (
     <div className={className}>
       <button
@@ -58,10 +62,11 @@ export function MetricDisclosure({
         aria-controls={panelId}
         data-testid="metric-disclosure-toggle"
         onClick={() => setOpen((current) => !current)}
-        className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-[#D4FF00] ${triggerClassName ?? 'text-xs font-semibold text-[#D4FF00]'}`}
+        className={`inline-flex min-h-9 cursor-pointer items-center gap-1 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${triggerClassName ?? 'text-xs font-semibold text-[var(--accent)]'}`}
       >
-        <Icon size={12} aria-hidden="true" className={icon === 'chevron' && open ? 'rotate-180' : undefined} />
+        {!iconAtEnd && glyph}
         {open ? openSummary ?? summary : summary}
+        {iconAtEnd && glyph}
         {label && <span className="sr-only"> · {label}</span>}
       </button>
       <div
@@ -70,7 +75,7 @@ export function MetricDisclosure({
         aria-labelledby={controlId}
         hidden={!open}
         data-testid="metric-disclosure-panel"
-        className={panelClassName ?? 'mt-1 text-xs leading-relaxed text-slate-400'}
+        className={panelClassName ?? 'mt-1 text-xs leading-relaxed text-[var(--text-secondary)]'}
       >
         {children}
       </div>

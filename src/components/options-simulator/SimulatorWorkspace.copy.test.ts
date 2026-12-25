@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const source = readFileSync(new URL('./SimulatorWorkspace.tsx', import.meta.url), 'utf8');
+/** The page is split over these files; the contract is about the page, not which file holds a line. */
+const source = ['./SimulatorWorkspace.tsx', './SimulatorFields.tsx', './SimulatorParts.tsx', './ContractPicker.tsx', './SimulatorResults.tsx']
+  .map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
 const validationSource = readFileSync(new URL('../../lib/options-simulator/validation.ts', import.meta.url), 'utf8');
-const shellStylesSource = readFileSync(new URL('../../../app/globals.css', import.meta.url), 'utf8');
 const serverComputeSource = readFileSync(new URL('../../lib/options-simulator/server-compute.ts', import.meta.url), 'utf8');
 const tabsSource = readFileSync(new URL('../ui/Tabs.tsx', import.meta.url), 'utf8');
 const disclosureSource = readFileSync(new URL('./MetricDisclosure.tsx', import.meta.url), 'utf8');
@@ -34,53 +35,28 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('title="ฝั่งซื้อ/ขาย (Buy/Sell)"');
   });
 
-  it('numbers the five steps and explains the open tab under the tab row', () => {
-    expect(source).toContain("Inputs: '1. ข้อมูลสัญญา'");
-    expect(source).toContain("'What-If': '2. ทดลองสถานการณ์ (What-If Analysis)'");
-    expect(source).toContain("'Monte Carlo': '3. จำลองความเป็นไปได้ (Monte Carlo Simulation)'");
-    expect(source).toContain("Payoff: '4. กราฟกำไร/ขาดทุน (Payoff)'");
-    expect(source).toContain("Greeks: '5. ค่าความไวของสัญญา (Greeks)'");
-    expect(source).toContain('เลือกหุ้นและกรอกรายละเอียดสัญญาที่ต้องการวิเคราะห์');
-    expect(source).toContain('ลองเปลี่ยนราคาหุ้น วันที่ และความผันผวน เพื่อดูว่ากำไรหรือขาดทุนจะเปลี่ยนไปเท่าไร');
-    expect(source).toContain('จำลองราคาหุ้นหลายพันสถานการณ์ เพื่อดูโอกาสได้กำไรและระดับความเสี่ยง');
-    expect(source).toContain('ดูกำไร/ขาดทุนของกลยุทธ์เมื่อราคาหุ้นเปลี่ยน');
-    expect(source).toContain('ดูว่ามูลค่าสัญญาไวต่อราคาหุ้น เวลา และความผันผวนแค่ไหน');
-    expect(source).toContain('data-testid="tab-step-description"');
-    expect(source).toContain('{stepDescriptions[tabKey]}');
-    // Every step heading is rendered from the one ordered map, never re-typed per section.
-    expect(source).toContain("{stepHeadings['What-If']}");
-    expect(source).toContain("{stepHeadings['Monte Carlo']}");
-    expect(source).toContain('{stepHeadings.Inputs}');
-    expect(source).toContain('{stepHeadings.Payoff}');
-    expect(source).toContain('{stepHeadings.Greeks}');
-    // Steps 4 and 5 need a What-If result; they must still announce their step when it is missing.
-    expect(source).toContain('data-testid="step-placeholder"');
-    expect(source).toContain('heading={stepHeadings.Payoff} onGoToWhatIf=');
-    expect(source).toContain('heading={stepHeadings.Greeks} onGoToWhatIf=');
-    expect(source).toContain('ขั้นตอนนี้ใช้ผลจากขั้นที่ 2');
+  it('answers in three views, with the answer first', () => {
+    expect(source).toContain("'What-If Analysis': 'ลองราคา'");
+    expect(source).toContain("'Monte Carlo Simulation': 'โอกาส'");
+    expect(source).toContain("Details: 'รายละเอียด'");
+    // The answer names the price and day it belongs to, before any number.
+    expect(source.indexOf('<WhatIfAnswer')).toBeLessThan(source.indexOf('<PayoffChart'));
+    expect(source).toContain('ออปชันนี้มีโอกาสกำไรแค่ไหน');
   });
 
   it('keeps the tab row scrollable rather than wrapping or overflowing on mobile', () => {
     expect(tabsSource).toContain('overflow-x-auto');
     expect(tabsSource).toContain('whitespace-nowrap');
     expect(tabsSource).not.toContain('flex-wrap');
-    // The description is a normal paragraph, so long Thai copy wraps instead of widening the page.
-    expect(source).toContain('<p className="text-sm text-slate-400" data-testid="tab-step-description">');
   });
 
-  it('puts both save actions at the end of the form with no duplicate row on top', () => {
-    expect(source).toContain('data-testid="save-simulation-actions"');
-    // The save block sits after the leg form and immediately before the saved list.
-    const saveIndex = source.indexOf('data-testid="save-simulation-actions"');
-    expect(saveIndex).toBeGreaterThan(source.indexOf('เพิ่มสัญญาอีก 1 รายการ'));
-    expect(saveIndex).toBeLessThan(source.indexOf('แบบจำลองของฉัน'));
-    // Exactly one of each control, and the unsaved status now travels with them.
+  it('keeps one save action on the contract card and the copy action with the saved list', () => {
+    expect(source.match(/data-testid="save-simulation-actions"/g)).toHaveLength(1);
     expect(source.match(/บันทึกเป็นสำเนา<\/LockedFeatureButton>/g)).toHaveLength(1);
-    expect(source.match(/'ลองบันทึกอีกครั้ง' : 'บันทึก'/g)).toHaveLength(1);
+    expect(source.match(/'ลองบันทึกอีกครั้ง' : /g)).toHaveLength(1);
     expect(source.match(/displayedSaveStatus\[saveStatus\]/g)).toHaveLength(1);
-    expect(source.indexOf('displayedSaveStatus[saveStatus]')).toBeGreaterThan(saveIndex);
-    // The top bar is now the back link only.
-    expect(source).toContain('data-testid="workspace-top-bar"><Button variant="ghost" onClick={() => goBack(router)}><ArrowLeft size={16} className="mr-2" />กลับไปหน้าเครื่องมือ</Button></div>');
+    // The header carries the way back, so the page draws no second back row.
+    expect(source).toMatch(/<Header title="จำลองออปชัน"[^>]* back \/>/);
   });
 
   it('uses Thai-first contract field labels and keeps the English term in parentheses', () => {
@@ -96,12 +72,11 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('title="ราคาสัญญาต่อหุ้น (Premium)"');
     expect(source).toContain('title="จำนวนหุ้นต่อ 1 สัญญา (Contract Multiplier)"');
     // The What-If and Monte Carlo IV controls carry the same renamed label as the leg field.
-    expect(source.match(/title="ความผันผวนที่ตลาดคาด \(IV %\)"/g)).toHaveLength(3);
+    expect(source.match(/title="ความผันผวนที่ตลาดคาด \(IV %\)"/g)).toHaveLength(4);
     expect(source).not.toContain('title="IV (%)"');
     expect(source).not.toContain('title="Premium"');
     expect(source).toContain('title="ราคาสัญญาเปลี่ยนโดยประมาณเมื่อหุ้นเปลี่ยน $1 (Delta)"');
     expect(source).toContain('title="มูลค่าที่ลดลงโดยประมาณต่อวัน (Theta/day)"');
-    expect(source).toContain('จำนวนวันที่เหลือก่อนหมดอายุ (DTE)');
     // Renaming Delta/Theta must not silently change which error each field raises.
     expect(source).toContain('invalidMessage="Delta ต้องอยู่ระหว่าง -1 ถึง 1"');
     expect(source).toContain('invalidMessage="Theta ต้องเป็นตัวเลขที่ถูกต้อง"');
@@ -138,8 +113,6 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('data-testid="contract-summary"');
     expect(source).toContain('data-testid="what-if-controls"');
     expect(source).toContain('data-testid="monte-carlo-controls"');
-    expect(source).toContain("key === 'What-If' ? 'What-If Analysis'");
-    expect(source).toContain("key === 'Monte Carlo' ? 'Monte Carlo Simulation'");
     expect(source).toContain('แก้ไขข้อมูลสัญญา');
     expect(source).toContain("tab === 'Inputs' &&");
     expect(source).not.toContain("tab === 'What-If' && <section");
@@ -156,20 +129,14 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('onChange={(event) => changeTargetDate(event.target.value)}');
     expect(source).toContain('acceptTargetDate(next,');
     expect(source).toContain('targetDateBounds(workspace.valuationDate, earliestExpiration, today)');
-    expect(source).toContain('ข้อมูลสัญญามีการเปลี่ยนแปลง กรุณาคำนวณใหม่');
   });
 
   it('derives Monte Carlo contract inputs and rejects stale server responses', () => {
-    expect(source).toContain('เงินที่จ่ายเป็นค่าสัญญา');
-    expect(source).toContain('จำนวนวันที่เหลือก่อนหมดอายุ (DTE)');
     expect(source).toContain('const targetDte =');
     expect(source).toContain('horizonDays: targetDte');
     expect(source).toContain('runId !== calculationRunId.current');
-    expect(source).toContain("'เริ่มจำลอง' : 'คำนวณผลลัพธ์'");
     expect(source).toContain('BASIC_PATH_OPTIONS.map');
-    expect(source).toContain('helper={DELTA_MONTE_CARLO_HELP}');
     expect(source).not.toContain('>Advanced Settings<');
-    expect(source).toContain('progress.toLocaleString()} / {workspace.monteCarlo.paths.toLocaleString()');
     expect(source).toContain('calculationController.current?.abort()');
   });
 
@@ -181,7 +148,6 @@ describe('Options Portfolio Simulator copy', () => {
   });
 
   it('keeps Manual Greeks separate from pricing and server settings', () => {
-    expect(source).toContain('ค่าประมาณจาก Delta (ทั้งสถานะ)');
     expect(source).toContain('Delta เป็นตัวเลขไว้เทียบเท่านั้น ไม่ถูกนำไปบวกซ้ำในผลรวม');
     expect(source).toContain("source === 'manual' ? 'คุณกรอกเอง' : 'ระบบประเมินให้'");
     expect(source).toContain('prepareMonteCarloCalculationInput(scoped, workspace, settings)');
@@ -230,7 +196,6 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('มูลค่าหลังทดลอง (Simulated Value)');
     expect(source).toContain('เพิ่ม/ลดจากปัจจุบัน (Change from Current)');
     expect(source).toContain('กำไร/ขาดทุนที่คาดจากสถานการณ์ (Projected P&L)');
-    expect(source).toContain('กำไร/ขาดทุน (%)');
     expect(source).toContain('ราคาคุ้มทุนต่อหุ้น (Break-even)');
     expect(source).toContain('กำไรสูงสุด (Max Profit)');
     expect(source).toContain('ขาดทุนสูงสุด (Max Loss)');
@@ -242,13 +207,12 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('กำไร/ขาดทุนเฉลี่ยจากการจำลอง (Expected P&L)');
     expect(source).toContain('ค่ากลางกำไร/ขาดทุน (Median P&L)');
     expect(source).toContain('ผลลัพธ์ในกลุ่มกรณีแย่ (P5)');
-    expect(source).toContain('ผลลัพธ์ค่ากลาง (P50)');
     expect(source).toContain('ผลลัพธ์ในกลุ่มกรณีดี (P95)');
     expect(source).toContain("const VALUE_AT_RISK_TITLE = 'ระดับขาดทุนในกรณีแย่ประมาณ 5% (VaR 95%)'");
     expect(source).toContain("const EXPECTED_SHORTFALL_TITLE = 'ขาดทุนเฉลี่ยของกรณีแย่สุดประมาณ 5% (Expected Shortfall 95%)'");
     expect(source).not.toContain('มูลค่าคาดหวัง (Expected Value)');
     expect(source).not.toContain('Expected Value ติดลบ');
-    expect(source.match(/amount=\{result\.expectedProfitLoss\}/g)).toHaveLength(2);
+    expect(source.match(/money\(result\.expectedProfitLoss\)/g)).toHaveLength(1);
   });
 
   it('renames the scenario score in Thai and states it is not a win rate', () => {
@@ -263,23 +227,19 @@ describe('Options Portfolio Simulator copy', () => {
   });
 
   it('groups Monte Carlo metrics and explains the beginner distinctions', () => {
-    expect(source).toContain('testId="monte-carlo-group-summary"');
+    expect(source).toContain('data-testid="monte-carlo-group-summary"');
     expect(source).toContain('testId="monte-carlo-group-target"');
     expect(source).toContain('testId="monte-carlo-group-risk"');
-    expect(source).toContain('data-testid="monte-carlo-group-charts"');
-    expect(source).toContain('helper={PROBABILITY_OF_PROFIT_HELP}');
+    expect(source).toContain('testId="monte-carlo-group-charts"');
+    expect(source).toContain('{PROBABILITY_OF_PROFIT_HELP}');
     expect(source).toContain('การมีมูลค่าในตัวยังไม่ได้แปลว่ากำไร');
     expect(source).toContain('title="ผลลัพธ์ในกลุ่มกรณีแย่ (P5)"');
-    expect(source).toContain('title="ผลลัพธ์ค่ากลาง (P50)"');
     expect(source).toContain('title="ผลลัพธ์ในกลุ่มกรณีดี (P95)"');
-    expect(source).not.toContain('กำไร · กำไร/ขาดทุน (%)');
   });
 
   it('shows the complete beginner summary from all valid paths', () => {
-    expect(source).toContain('สรุปแบบมือใหม่');
     expect(source).toContain('จากการจำลอง {validPaths.toLocaleString()} รอบ จากทั้งหมด {result.paths.toLocaleString()} รอบ');
     expect(source).toContain('title="ขาดทุนสูงสุด (Max Loss)"');
-    expect(source).toContain('title="โอกาสได้กำไร (POP)"');
     expect(source).toContain('title="กำไร/ขาดทุนเฉลี่ยจากการจำลอง (Expected P&L)"');
     expect(source).toContain('title="ค่ากลางกำไร/ขาดทุน (Median P&L)"');
     expect(source).toContain('title={VALUE_AT_RISK_TITLE}');
@@ -303,7 +263,7 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain('<Bar dataKey="count"');
     expect(source).toContain('การกระจายราคาหุ้นในวันเป้าหมาย (USD)');
     expect(source).toContain('ราคาหุ้นในวันเป้าหมาย (USD)');
-    expect(source).toContain('<YAxis width={44} allowDecimals={false} />');
+    expect(source).toContain('allowDecimals={false}');
     expect(chartSource).toContain("label: 'ราคาปัจจุบัน'");
     expect(chartSource).toContain("? 'จุดคุ้มทุน' : `จุดคุ้มทุน ${index + 1}`");
     expect(chartSource).toContain("label: 'ราคาเป้าหมาย'");
@@ -344,7 +304,7 @@ describe('Options Portfolio Simulator copy', () => {
   });
 
   it('discloses every Monte Carlo assumption and fee treatment', () => {
-    expect(source).toContain('data-testid="monte-carlo-assumptions"');
+    expect(source).toContain('testId="monte-carlo-assumptions"');
     expect(source).toContain('สมมติฐานที่ใช้ (รายละเอียดทางเทคนิค)');
     expect(source).toContain('Geometric Brownian Motion (GBM)');
     expect(source).toContain('จำนวนรอบจำลอง / ค่าเริ่มสุ่ม');
@@ -364,14 +324,12 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain("disabled={item === 'THB' && !thbAvailable}");
     expect(source).toContain('onClick={() => onCurrencyChange(item)}');
     expect(source).toContain('ระบบคำนวณเป็นดอลลาร์เสมอ');
-    expect(source).toContain('ตัวเลขผลลัพธ์ไม่เปลี่ยน');
     expect(source).toContain('const analysisWorkspaceValue = useMemo');
     expect(source).toContain('const sensitivity = useMemo');
-    expect(source).toContain('const summaryLegs = useMemo');
     expect(source).not.toContain('const whatIfCalculation = useMemo');
     expect(source).not.toContain('valuePortfolio(');
     expect(source).toContain('breakEvenPrices: result.breakEvenPrices');
-    expect(source).toContain("fxQuote?.stale ? 'stale'");
+    expect(source).toContain("fxQuote.stale ? ' · อัตราเก่า'");
     expect(source).toContain('1 USD = {Number(fxQuote.rate).toFixed(2)} THB');
     expect(source).toContain('อัตรา ณ {formatTimestamp(fxQuote.asOf)}');
     expect(source).toContain('function CallPutScenarioScoreCard({ score }');
@@ -381,23 +339,15 @@ describe('Options Portfolio Simulator copy', () => {
   it('renders accessible signed P&L cards and a mobile-safe result summary', () => {
     expect(source).toContain('data-testid="result-summary"');
     expect(source).toContain('role="status" aria-label=');
-    expect(source).toContain('profitLossToneClass(state)');
-    expect(source).toContain('formatSignedPercent(percentage)');
     expect(source).toContain('grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2');
-    expect(source).toContain('min-w-0 rounded-xl');
-    expect(source).toContain('formatSignedPercent(percentage)');
   });
 
   it('groups What-If results and gives every value a beginner explanation', () => {
-    expect(source).toContain('testId="result-group-key-summary"');
     expect(source).toContain('testId="result-group-position-value"');
     expect(source).toContain('testId="result-group-maximum-risk"');
     expect(source).toContain('testId="result-group-estimate-details"');
-    expect(source).toContain('สรุปผลสำคัญ');
     expect(source).toContain('มูลค่าสถานะ');
-    expect(source).toContain('ความเสี่ยงสูงสุด');
     expect(source).toContain('ที่มาของกำไร/ขาดทุน');
-    expect(source).toContain('ดูคำอธิบาย');
     expect(source).toContain('buildProfitLossSummary(');
   });
 
@@ -408,7 +358,6 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).not.toContain('cursor-help');
     expect(source).not.toContain('<details');
     expect(source).not.toContain('<summary');
-    expect(source.match(/<MetricDisclosure summary="ดูคำอธิบาย" openSummary="ซ่อนคำอธิบาย"/g)?.length).toBeGreaterThanOrEqual(4);
     // One disclosure per card instance: no shared boolean anywhere in the page.
     expect(disclosureSource).toContain('const [open, setOpen] = useState(false)');
     expect(disclosureSource).toContain('const controlId = useId()');
@@ -425,7 +374,7 @@ describe('Options Portfolio Simulator copy', () => {
   it('keeps every technical block collapsed by default', () => {
     expect(source).toContain('summary="รายละเอียดข้อมูลทางเทคนิค"');
     expect(source).toContain('summary="รายละเอียดทางเทคนิคของคะแนนนี้"');
-    expect(source).toContain('summary="สมมติฐานที่ใช้ (รายละเอียดทางเทคนิค)"');
+    expect(source).toContain('title="สมมติฐานที่ใช้ (รายละเอียดทางเทคนิค)"');
     expect(source).toContain('summary="ส่วนประกอบของคะแนนและสมมติฐาน (รายละเอียดทางเทคนิค)"');
     expect(source).toContain('summary="ระบบดูอย่างไร"');
     // No disclosure is allowed to render open on first paint.
@@ -447,9 +396,7 @@ describe('Options Portfolio Simulator copy', () => {
   });
 
   it('shows Delta as a position sensitivity with an explicit unit and never adds it to impacts', () => {
-    expect(source).toContain('ค่าประมาณจาก Delta (ทั้งสถานะ)');
     expect(source).toContain('Delta ของทั้งสถานะ');
-    expect(source).toContain('label="Delta ต่อหุ้น"');
     expect(source).toContain('ต่อราคาหุ้นเปลี่ยน $1');
     expect(source).toContain('deltaEstimate: sensitivity.delta');
     expect(source).not.toContain('sensitivity.delta.toFixed(4)');
@@ -471,29 +418,10 @@ describe('Options Portfolio Simulator copy', () => {
     expect(source).toContain("saveStatus !== 'Unsaved'");
   });
 
-  it('keeps Calculate visible at 320px and moves the desktop action to the form end', () => {
-    expect(source).toContain('data-testid="mobile-calculate-action"');
-    expect(source).toContain('md:hidden');
-    expect(source).toContain('min-h-11 w-full');
-    expect(source).toContain('data-testid="desktop-calculate-action"');
-    expect(source).toContain('hidden justify-end md:flex');
-    expect(source).not.toContain('md:left-auto md:right-6');
-  });
-
-  it('positions the sticky mobile action above the dock and reserves content space', () => {
-    // Both offsets read the shell's own clearance token rather than restating
-    // the navigation's height, so the bar cannot drift out from under the dock.
-    expect(shellStylesSource).toContain('--dock-clearance:');
-    expect(shellStylesSource).toContain('z-index: 50;');
-    expect(source).toContain('bottom-[var(--dock-clearance)]');
-    expect(source).toContain('z-40');
-    // The shell already pads the dock footprint; this page adds only the bar's
-    // own height, and only on the tabs that actually show one.
-    expect(shellStylesSource).toContain('--simulator-cta-clearance:');
-    expect(source).toContain('pb-[var(--simulator-cta-clearance)]');
-    expect(source).not.toContain('pb-[calc(var(--dock-clearance)');
-    expect(source).toContain('stickyCalculateVisible');
-    expect(source).toContain('mobile-calculate-disabled-reason');
-    expect(source).toContain('aria-describedby={calculateDisabledReason');
+  it('recalculates a price on its own but only runs a simulation when asked', () => {
+    // Dragging a slider must not fire a request per frame or queue simulations.
+    expect(source).toContain('analyzeLatest.current(true), AUTO_CALCULATE_DELAY_MS');
+    expect(source.match(/data-testid="run-simulation"/g)).toHaveLength(1);
+    expect(source).toContain('ผลนี้มาจากตัวเลขเดิม กดจำลองใหม่เพื่อดูผลล่าสุด');
   });
 });

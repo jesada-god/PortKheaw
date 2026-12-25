@@ -378,7 +378,7 @@ const WALKS = [
     const row = page.getByTestId('options-strike-row').first();
     if (!await row.waitFor().then(() => true, () => false)) throw new Error('no strikes on screen');
     await row.locator('button').first().click();
-    await page.getByRole('button', { name: /ลองจำลองกำไร/ }).click(); await at('/tools/monte-carlo');
+    await page.getByRole('button', { name: /ลองจำลองกำไร/ }).click(); await at('/tools/what-if');
     await back(); await at('/stock/AAPL'); await chain.waitFor();
   }],
 ];

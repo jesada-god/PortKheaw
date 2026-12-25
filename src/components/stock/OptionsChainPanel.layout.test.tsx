@@ -231,7 +231,7 @@ describe('OptionsChainPanel page', () => {
     click(button('ลองจำลองกำไร–ขาดทุน'));
     expect(push).toHaveBeenCalledTimes(1);
     const url = new URL(push.mock.calls[0][0], 'https://example.test');
-    expect(url.pathname).toBe('/tools/monte-carlo');
+    expect(url.pathname).toBe('/tools/what-if');
     expect(url.searchParams.get('contract')).toBe(LONG_SYMBOL);
     expect(url.searchParams.get('symbol')).toBe('AAPL');
     expect(url.searchParams.get('underlyingPrice')).toBe(String(SPOT));

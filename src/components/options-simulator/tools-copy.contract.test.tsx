@@ -32,7 +32,7 @@ import SimulatorWorkspace, { seedWorkspace } from './SimulatorWorkspace';
 import { monteCarloSettingsSchema, optionLegSchema } from '@/src/lib/options-simulator/validation';
 
 const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), 'utf8');
-const workspaceSource = read('./SimulatorWorkspace.tsx');
+const workspaceSource = ['./SimulatorWorkspace.tsx', './SimulatorFields.tsx', './SimulatorParts.tsx', './ContractPicker.tsx', './SimulatorResults.tsx'].map(read).join('\n');
 const validationSource = read('../../lib/options-simulator/validation.ts');
 const scenarioScoreSource = read('../../lib/options-simulator/scenario-score.ts');
 const serverComputeSource = read('../../lib/options-simulator/server-compute.ts');
@@ -74,7 +74,6 @@ describe('Tools copy', () => {
     expect(workspaceSource).toContain("const PRICE_IMPACT_HELP = 'กำไรหรือขาดทุนโดยประมาณที่เกิดจากการเปลี่ยนแปลงของราคาหุ้น'");
     expect(workspaceSource).toContain("const TIME_IMPACT_HELP = 'มูลค่าที่คาดว่าจะลดลงเมื่อเวลาผ่านไป ยิ่งถือสัญญานาน มูลค่าอาจยิ่งลดลงแม้ราคาหุ้นไม่เปลี่ยน'");
     expect(workspaceSource).toContain("const DELTA_WHAT_IF_HELP = 'หากราคาหุ้นอ้างอิงขยับขึ้น 1 ดอลลาร์ มูลค่ารวมของสถานะคุณจะเปลี่ยนประมาณเท่าไร โดยรวมจำนวนสัญญาที่ถือแล้ว'");
-    expect(workspaceSource).toContain("const DELTA_MONTE_CARLO_HELP = 'แสดงว่ามูลค่ารวมของสถานะไวต่อการเปลี่ยนแปลงของราคาหุ้นมากเพียงใด ค่านี้ใช้ประกอบการดูความเสี่ยง'");
     expect(workspaceSource).toContain("const PROBABILITY_OF_PROFIT_HELP = 'โอกาสที่สถานะนี้จะจบด้วยกำไร หลังหักต้นทุนและค่าธรรมเนียมแล้ว'");
     expect(workspaceSource).toContain("const VALUE_AT_RISK_HELP = 'หากตลาดเกิดกรณีที่แย่กว่าปกติ ซึ่งพบได้ประมาณ 5% ของการจำลอง คุณอาจขาดทุนอย่างน้อยประมาณเท่าไร'");
     expect(workspaceSource).toContain("const EXPECTED_SHORTFALL_HELP = 'หากผลลัพธ์อยู่ในกลุ่ม 5% ที่แย่ที่สุด คุณอาจขาดทุนเฉลี่ยประมาณเท่าไร'");
@@ -87,14 +86,13 @@ describe('Tools copy', () => {
   });
 
   it('reuses one wording per idea instead of explaining a metric twice', () => {
-    // Delta and time decay each appear on both tabs; each reads from one constant.
+    // Each explanation is one constant, shown in one place.
     expect(workspaceSource.match(/helper=\{DELTA_WHAT_IF_HELP\}/g)).toHaveLength(1);
-    expect(workspaceSource.match(/helper=\{DELTA_MONTE_CARLO_HELP\}/g)).toHaveLength(1);
-    expect(workspaceSource.match(/helper=\{TIME_IMPACT_HELP\}/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(workspaceSource.match(/helper=\{PRICE_IMPACT_HELP\}/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(workspaceSource.match(/helper=\{PROBABILITY_OF_PROFIT_HELP\}/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(workspaceSource.match(/title=\{VALUE_AT_RISK_TITLE\}/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(workspaceSource.match(/title=\{EXPECTED_SHORTFALL_TITLE\}/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(workspaceSource.match(/TIME_IMPACT_HELP = /g)).toHaveLength(1);
+    expect(workspaceSource.match(/PRICE_IMPACT_HELP = /g)).toHaveLength(1);
+    expect(workspaceSource.match(/PROBABILITY_OF_PROFIT_HELP = /g)).toHaveLength(1);
+    expect(workspaceSource.match(/title=\{VALUE_AT_RISK_TITLE\}/g)).toHaveLength(1);
+    expect(workspaceSource.match(/title=\{EXPECTED_SHORTFALL_TITLE\}/g)).toHaveLength(1);
   });
 
   it('keeps engineering wording out of every label, helper and placeholder', () => {
@@ -129,11 +127,6 @@ describe('Tools copy', () => {
     const labels = [...workspaceSource.matchAll(/>([^<>{}]{2,})<\/(?:Button|option)>/g)].map((match) => match[1].trim());
     expect(labels.length).toBeGreaterThan(5);
     for (const label of labels) expect(label.length).toBeLessThanOrEqual(40);
-    // The mobile calculate action is the tightest of all.
-    expect(workspaceSource).toContain("const calculateLabel = tab === 'Monte Carlo Simulation' ? 'เริ่มจำลอง' : 'คำนวณผลลัพธ์';");
-    // Values still wrap rather than widen their card.
-    expect(workspaceSource).toContain('min-w-0 rounded-xl');
-    expect(workspaceSource).toContain('break-words font-mono font-bold');
   });
 
   it('keeps the page title short enough that the header never ellipses it', () => {

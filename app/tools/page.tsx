@@ -1,11 +1,14 @@
 'use client';
 import Header from '@/src/components/layout/Header';
 import { MarketInsightsPanel } from '@/src/components/dashboard/MarketInsights';
-import { ChevronRight, Lock } from 'lucide-react';
+import { ChevronRight, Dices, FlaskConical, Lock, Target, type LucideIcon } from 'lucide-react';
+import { ResumeSimulation } from '@/src/components/tools/ResumeSimulation';
 import { useRouter } from 'next/navigation';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { PLAN_DISPLAY_NAME } from '@/src/lib/subscription/upgrade-copy';
 import { TOOL_ASSET_SCOPE_LABEL, TOOL_CATALOG, TOOL_CATEGORIES, toolRequiredTier, type ToolCatalogEntry } from '@/src/lib/tools/catalog';
+
+const TOOL_ICONS: Readonly<Record<string, LucideIcon>> = { 'what-if': FlaskConical, 'monte-carlo': Dices, 'stock-planner': Target };
 
 export default function ToolsPage() {
   const router = useRouter();
@@ -30,21 +33,11 @@ export default function ToolsPage() {
       <Header title="เครื่องมือ" subtitle="ทดลองสถานการณ์และดูความเสี่ยงก่อนตัดสินใจ" />
 
       <div className="w-full max-w-full min-w-0 space-y-8 p-4 md:p-8">
+        <ResumeSimulation />
         {/*
-          ONE SHAPE PER TOOL: name, one line, button.
-
-          What each card used to carry, in order: a glyph plate, the name, a
-          plan badge, the instrument scope, the description, a line about who
-          the tool is for, and — while locked — a tinted "ปลดล็อกแล้วได้อะไร"
-          box holding three bulleted outcomes and a labelled ตัวอย่าง sentence,
-          then the lock line, then a footer repeating the category beside the
-          action. Nine blocks to say what one tool does.
-
-          All of it was written to sell a reader on opening the tool. A catalogue
-          of three items does not need to be sold; it needs to be read. What is
-          left is the name, the sentence that says what the tool does, the
-          instrument it works on, and the button — and the plan badge, which is
-          not copy but the answer to "can I open this".
+          Each card leads with the question the tool answers, because a reader
+          arrives with a question and not with the name of a technique. The name,
+          the plan and the instrument follow it as facts.
         */}
         {TOOL_CATEGORIES.map((category) => {
           const tools = TOOL_CATALOG.filter((tool) => tool.category === category);
@@ -56,6 +49,7 @@ export default function ToolsPage() {
                 {tools.map((tool) => {
                   const tier = toolRequiredTier(tool);
                   const unlocked = can(tool.capability);
+                  const Icon = TOOL_ICONS[tool.id] ?? FlaskConical;
                   const planName = tier ? PLAN_DISPLAY_NAME[tier] : null;
                   return (
                     <button
@@ -66,48 +60,26 @@ export default function ToolsPage() {
                       data-capability={tool.capability}
                       data-required-tier={tier ?? ''}
                       data-locked={unlocked ? 'false' : 'true'}
-                      aria-label={unlocked ? tool.title : `${tool.title} — ต้องใช้แพ็กเกจ ${planName ?? ''}`}
-                      /*
-                        Border and surface only, no shadow: these are peers in a
-                        catalogue, and elevation would claim one of them outranks
-                        the others. The 36px tinted icon plate went with the rest
-                        of the furniture — three tools do not need to be told
-                        apart by picture.
-                      */
-                      className="group flex min-w-0 flex-col justify-between gap-4 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] sm:p-5"
+                      aria-label={unlocked ? tool.question : `${tool.question} — ต้องใช้แพ็กเกจ ${planName ?? ''}`}
+                      className="press group flex min-w-0 items-start gap-3 rounded-[var(--radius-panel)] border border-[var(--border)] bg-[var(--surface)] p-4 text-left hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] sm:p-5"
                     >
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 items-start justify-between gap-3">
-                          <h3 className="min-w-0 break-words text-base font-bold leading-snug text-[var(--text)] transition-colors group-hover:text-[var(--accent)]">
-                            {tool.title}
-                          </h3>
+                      <span aria-hidden="true" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-[var(--accent-soft)] text-[var(--accent)]"><Icon size={20} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-base font-bold leading-snug text-[var(--text)]">{tool.question}</span>
+                        <span className="mt-1.5 block break-words text-sm leading-relaxed text-[var(--text-secondary)]">{tool.description}</span>
+                        <span className="mt-2.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">
                           {planName && (
-                            <span className={`inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-mark)] px-2 py-1 text-[11px] font-bold ${
-                              unlocked
-                                ? 'bg-[var(--surface-elevated)] text-[var(--text-muted)]'
-                                : 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                            }`}>
+                            <span className={`inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-mark)] px-2 py-0.5 font-bold ${unlocked ? 'bg-[var(--surface-elevated)] text-[var(--text-muted)]' : 'bg-[var(--accent-soft)] text-[var(--accent)]'}`}>
                               {!unlocked && <Lock aria-hidden="true" size={10} />}
                               {planName}
                             </span>
                           )}
-                        </div>
-                        <p className="mt-2 break-words text-sm leading-6 text-[var(--text-secondary)]">{tool.description}</p>
-                        {/*
-                          Which instrument the tool is for. It stays because it
-                          is the one thing a reader cannot infer from the name —
-                          somebody holding shares opening "ทดลองสถานการณ์" met a
-                          form asking for a strike.
-                        */}
-                        <p data-testid={`tool-scope-${tool.id}`} className="mt-1.5 break-words text-xs text-[var(--text-muted)]">
-                          {TOOL_ASSET_SCOPE_LABEL[tool.assetScope]}
-                        </p>
-                      </div>
-
-                      <span className="flex shrink-0 items-center gap-1 text-sm font-bold text-[var(--accent)]">
-                        {unlocked ? 'เปิดเครื่องมือ' : `อัปเกรดเป็น ${planName ?? ''}`}
-                        <ChevronRight aria-hidden="true" size={16} />
+                          <span>{tool.title}</span>
+                          {/* The one thing a reader cannot infer from the name: which instrument it takes. */}
+                          <span data-testid={`tool-scope-${tool.id}`}>{TOOL_ASSET_SCOPE_LABEL[tool.assetScope]}</span>
+                        </span>
                       </span>
+                      <ChevronRight aria-hidden="true" size={18} className="mt-3 shrink-0 text-[var(--text-muted)]" />
                     </button>
                   );
                 })}
