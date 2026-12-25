@@ -293,6 +293,7 @@ function PortfolioSummaryLine({ data, usdThbRate }: {
       source: summary.todayChangeSource,
       sessionDate: summary.todayChangeAsOf,
       todayExchangeDate: data.todayExchangeDate,
+      session: data.session,
     })
     : dayChangeUnavailableCopy();
   const todayLabel = readable(summary.todayChange)

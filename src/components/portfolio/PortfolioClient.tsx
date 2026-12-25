@@ -287,9 +287,10 @@ export function PortfolioClient({
         source: aggregateSummary.todayChangeSource,
         sessionDate: aggregateSummary.todayChangeAsOf,
         todayExchangeDate: marketDate,
+        session,
       })
       : dayChangeUnavailableCopy(),
-    [aggregateSummary.todayChange, aggregateSummary.todayChangeAsOf, aggregateSummary.todayChangeSource, marketDate],
+    [aggregateSummary.todayChange, aggregateSummary.todayChangeAsOf, aggregateSummary.todayChangeSource, marketDate, session],
   );
   const activePortfolios = useMemo(() => portfolios.filter((item) => item.archivedAt === null), [portfolios]);
 
@@ -833,6 +834,7 @@ export function PortfolioClient({
     */
     sharesBySymbol={Object.fromEntries(summaries[optionsHost.id].holdings.map((holding) => [holding.symbol, holding.quantity]))}
     marketDate={marketDate}
+    session={session}
     currency={currency}
     usdThbRate={rate}
     showBalances={showBalances}
@@ -1004,6 +1006,7 @@ export function PortfolioClient({
                       showBalances={showBalances}
                       timezone={timezone}
                       marketDate={marketDate}
+                      session={session}
                       money={money}
                       signed={signed}
                       onToggle={() => setExpandedKey((current) => current === `${entry.portfolioId}-${entry.position.key}` ? null : `${entry.portfolioId}-${entry.position.key}`)}

@@ -140,6 +140,7 @@ function dashboardData(toggles: Toggles): OverviewDashboardData {
       targetDate: null,
       valuedAt: null,
       todayExchangeDate: null,
+      session: null,
       coverage: null,
       portfolios: [],
     },

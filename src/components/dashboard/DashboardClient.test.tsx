@@ -122,6 +122,7 @@ function dashboardData(
       targetDate: null,
       valuedAt: null,
       todayExchangeDate: null,
+      session: null,
       coverage: null,
       portfolios: [],
     },

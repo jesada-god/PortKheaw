@@ -1,6 +1,7 @@
 import type { MarketEventsCardView } from '@/src/lib/market-events/card-view';
 import type { PortfolioSummary } from '@/src/lib/portfolio/types';
 import type { DataFreshness } from '@/src/lib/market-data/types';
+import type { MarketSession } from '@/src/lib/market-data/market-session';
 
 export type OverviewSection =
   | 'portfolio'
@@ -155,6 +156,8 @@ export interface PortfolioOverview {
    * over. Null only when there is no summary to caption.
    */
   todayExchangeDate: string | null;
+  /** The exchange session at that same instant; null when it was not resolved. */
+  session: MarketSession | null;
   coverage: {
     pricedAssets: number;
     totalAssets: number;

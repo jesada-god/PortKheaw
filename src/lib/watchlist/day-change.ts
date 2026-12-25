@@ -129,6 +129,7 @@ export function watchlistDayChange(input: {
       source: basis.source,
       sessionDate: basis.sessionDate,
       todayExchangeDate: input.todayExchangeDate ?? null,
+      session: input.session,
     }),
   };
 }
