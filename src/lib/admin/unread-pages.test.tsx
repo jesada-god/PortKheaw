@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 /**
  * No console page may turn a failed read into an answer.
@@ -37,7 +37,13 @@ type Page = (props: { searchParams: Promise<Record<string, string>> }) => Promis
 const html = async (page: Promise<{ default: unknown }>, params: Record<string, string> = {}) =>
   renderToStaticMarkup(await ((await page).default as Page)({ searchParams: Promise.resolve(params) }));
 
-beforeEach(() => vi.clearAllMocks());
+// Compiling seven pages is slow on a busy machine and is not what a case times.
+beforeAll(async () => {
+  await Promise.all([
+    import('@/app/admin/page'), import('@/app/admin/support/page'), import('@/app/admin/refunds/page'), import('@/app/admin/billing/page'),
+    import('@/app/admin/system/page'), import('@/app/admin/security/page'), import('@/app/admin/beta/page'),
+  ]);
+}, 60_000);
 
 describe('a console page whose reads all fail', () => {
   it('does not say there is no support ticket or refund request', async () => {
