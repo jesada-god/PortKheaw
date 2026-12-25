@@ -28,5 +28,5 @@ export async function GET(request: NextRequest) {
       q,
       { assetType, includeDelisted, limit },
     );
-  }, { sharedCache: true });
+  }, { sharedCache: true, route: '/api/market/search' });
 }

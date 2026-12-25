@@ -119,7 +119,8 @@ const STAGES: Readonly<Record<string, string>> = {
   'release-figures': 'ดึงตัวเลขเศรษฐกิจ', alerts: 'รอบแจ้งเตือน', news: 'รอบข่าว', valuation: 'รอบมูลค่าหุ้น', 'daily-snapshot': 'รอบภาพรายวัน',
 };
 export function stageText(event: Pick<OpsEventRow, 'service' | 'stage'>): string {
-  return STAGES[event.stage] ?? (event.service === 'chart' ? `ดึงกราฟ (${event.stage})` : event.stage);
+  return STAGES[event.stage] ?? (event.service === 'chart' ? `ดึงกราฟ (${event.stage})`
+    : event.service === 'web' ? `ส่งข้อมูลให้หน้าเว็บ (${event.stage.replace(/^market-/, '')})` : event.stage);
 }
 
 export const msText = (ms: number | null) => ms === null ? '—' : ms < 1_000 ? `${Math.round(ms)} ms` : `${(ms / 1_000).toFixed(1)} วิ`;

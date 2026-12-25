@@ -46,6 +46,8 @@ async function finish(job: OpsJobId, startedAt: number, outcome: OpsJobOutcome):
     await flushOpsEvents();
     // The two quarter-hour jobs keep the incident list, so it is written with nobody watching.
     if (job === 'alerts' || job === 'news') await keepIncidents();
+    // How the first write went is known only now, and a job may be this server's last request.
+    await flushOpsEvents();
   } catch {
     // A job that did its work has succeeded, whatever happened to the note about it.
   }
