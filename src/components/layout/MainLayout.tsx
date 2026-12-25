@@ -9,6 +9,18 @@ import { isAuthShellPath } from '@/src/lib/auth/paths';
 import { MAINTENANCE_PATH } from '@/src/lib/maintenance/maintenance-gate';
 
 /**
+ * Holds something the server rendered. Never put it straight inside an HTML element.
+ *
+ * It reaches the browser as a stream and can still be loading when React starts
+ * hydrating. An element that has to wait for its own child is started again, but
+ * React does not go back to that element in the server's HTML, so it reports a
+ * mismatch (error #418) and redraws the whole page. A component can wait safely.
+ */
+function ServerSlot({ children }: { children: ReactNode }) {
+  return children;
+}
+
+/**
  * `banner` is a server-rendered global notice — today, the admin access-preview
  * strip. It is a prop rather than an import because only the root layout can
  * resolve it, and it must not turn this client component into a server one.
@@ -57,7 +69,7 @@ export default function MainLayout({ children, banner, announcement, authenticat
   if (isAuthShellPath(pathname) || pathname === MAINTENANCE_PATH) {
     return (
       <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[var(--bg)] font-sans text-[var(--text)]">
-        {children}
+        <ServerSlot>{children}</ServerSlot>
       </div>
     );
   }
@@ -80,11 +92,11 @@ export default function MainLayout({ children, banner, announcement, authenticat
   return <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[var(--bg)] font-sans text-[var(--text)]">
     <AppRuntime />
     <main className="flex min-h-dvh min-w-0 flex-col bg-[var(--bg)] pb-[var(--dock-clearance)] transition-colors duration-200">
-      {banner}
+      <ServerSlot>{banner}</ServerSlot>
       <OfflineNotice />
-      <div data-page-content className="mx-auto w-full max-w-[1600px] flex-1">{children}</div>
+      <div data-page-content className="mx-auto w-full max-w-[1600px] flex-1"><ServerSlot>{children}</ServerSlot></div>
     </main>
     <FloatingDock authenticated={authenticated} isAdmin={isAdmin} />
-    {announcement}
+    <ServerSlot>{announcement}</ServerSlot>
   </div>;
 }
