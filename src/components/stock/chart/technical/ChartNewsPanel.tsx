@@ -17,7 +17,7 @@ function Story({ article }: { article: NewsArticle }) {
   return (
     <li className="py-2">
       <p className="text-sm font-semibold leading-relaxed">
-        {article.titleTh ? <Link href={`/news/${article.id}`} prefetch={false} className={link}>{title}</Link>
+        {article.titleTh ? <Link href={`/news/${article.id}`} prefetch={false} data-en={article.title} className={link}>{title}</Link>
           : article.url ? <a href={article.url} target="_blank" rel="noopener noreferrer" className={link}>{title}</a>
             : title}
       </p>

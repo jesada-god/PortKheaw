@@ -6,6 +6,8 @@ import { AuthMessage } from '@/src/components/auth/AuthMessage';
 import { ConfigurationRequired } from '@/src/components/auth/ConfigurationRequired';
 import { Button } from '@/src/components/ui/Button';
 import { Select } from '@/src/components/ui/Select';
+import { FollowSavedLanguage } from '@/src/i18n/FollowSavedLanguage';
+import { resolveRequestLanguage } from '@/src/i18n/server';
 import { createClient } from '@/src/lib/supabase/server';
 import { saveSettingsAction } from './actions';
 import { DevicePreferences } from '@/src/components/settings/DevicePreferences';
@@ -48,6 +50,8 @@ export default async function SettingsPage({ searchParams }: {
     quiet_hours_end: '07:00:00',
     timezone: 'Asia/Bangkok',
   };
+  // The language on screen, which on this device may not be the one last saved elsewhere.
+  const { language } = await resolveRequestLanguage(true);
   const error = typeof params.error === 'string' ? params.error : undefined;
   const message = typeof params.message === 'string' ? params.message : undefined;
 
@@ -79,6 +83,7 @@ export default async function SettingsPage({ searchParams }: {
 
       <form action={saveSettingsAction} className="space-y-5">
         <AuthMessage error={error} message={message} />
+        <FollowSavedLanguage />
         <section className="space-y-4">
           <h2 className="text-lg font-semibold text-[var(--text)]">การแสดงผล</h2>
           <div className="space-y-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 shadow-[var(--shadow)] sm:p-6">
@@ -99,7 +104,7 @@ export default async function SettingsPage({ searchParams }: {
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <label htmlFor="language" className="font-medium text-[var(--text)]">ภาษา</label>
                 <div className="w-full sm:w-40">
-                  <Select id="language" name="language" defaultValue={settings.language}>
+                  <Select id="language" name="language" defaultValue={language}>
                     <option value="th">ไทย</option>
                     <option value="en">English</option>
                   </Select>

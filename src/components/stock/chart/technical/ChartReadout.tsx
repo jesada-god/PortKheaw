@@ -60,8 +60,8 @@ export function ChartReadout({ bars, time, interval, precision, scale = 1, studi
         {when(bar.time, interval)}{bar.partial && ' · แท่งยังไม่ปิด'}{' '}
         <span className={tone} data-testid="chart-readout-change">{changePct == null ? '—' : `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`}</span>
       </span>
-      {([['เปิด', bar.open], ['สูง', bar.high], ['ต่ำ', bar.low], ['ปิด', bar.close]] as const).map(([label, value]) => (
-        <span key={label} className={item}>{label} <span className={number}>{price(value)}</span></span>
+      {([['เปิด', bar.open, 'Open'], ['สูง', bar.high, 'High'], ['ต่ำ', bar.low, 'Low'], ['ปิด', bar.close, 'Close']] as const).map(([label, value, english]) => (
+        <span key={label} data-en={english} className={item}>{label} <span className={number}>{price(value)}</span></span>
       ))}
       <span className={item} data-testid="chart-readout-volume" title={`เทียบกับเฉลี่ย ${volumeAverageLabel(interval)}`}>
         วอลุ่ม <span className={number}>{bar.volume == null ? 'ไม่มีข้อมูล' : compact.format(bar.volume)}{volumeRatio != null && ` (${volumeRatio.toFixed(2)} เท่า)`}</span>
