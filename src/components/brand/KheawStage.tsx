@@ -53,7 +53,7 @@ export type KheawPose = keyof typeof ARTWORK;
 /** The 3D motion a mood plays continuously, on every device (globals.css). */
 export type KheawMood = 'up' | 'calm' | 'down';
 
-function motionReduced(): boolean {
+export function motionReduced(): boolean {
   if (typeof window === 'undefined') return true;
   return document.documentElement.hasAttribute('data-reduce-motion')
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches;

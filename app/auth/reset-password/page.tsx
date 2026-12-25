@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { AlertTriangle } from 'lucide-react';
+import { KheawBuddy } from '@/src/components/auth/KheawBuddy';
 import { AuthCard, AuthHeader, AuthShell, AuthTitle } from '@/src/components/auth/AuthShell';
 import { AuthLink } from '@/src/components/auth/AuthControls';
 import { ConfigurationRequired } from '@/src/components/auth/ConfigurationRequired';
@@ -21,7 +22,8 @@ export default async function ResetPasswordPage() {
     return (
       <AuthShell>
         <AuthHeader compact />
-        <AuthCard><ConfigurationRequired /></AuthCard>
+        <KheawBuddy greeting="มาตั้งรหัสใหม่กัน" />
+      <AuthCard><ConfigurationRequired /></AuthCard>
       </AuthShell>
     );
   }
@@ -32,6 +34,7 @@ export default async function ResetPasswordPage() {
   return (
     <AuthShell>
       <AuthHeader compact />
+      <KheawBuddy greeting="มาตั้งรหัสใหม่กัน" />
       <AuthCard>
         {context === 'ready' ? (
           <>

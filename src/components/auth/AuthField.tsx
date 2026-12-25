@@ -25,7 +25,7 @@ interface AuthFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'cl
   trailing?: ReactNode;
 }
 
-const INPUT_BASE = 'w-full rounded-xl border bg-[var(--auth-input-bg)] text-base leading-6 text-[var(--auth-input-text)] outline-none transition-colors placeholder:text-[var(--auth-text-muted)] focus:border-[var(--auth-focus)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)] disabled:opacity-60';
+const INPUT_BASE = 'w-full rounded-2xl border bg-[var(--auth-input-bg)] text-base leading-6 text-[var(--auth-input-text)] outline-none transition-colors placeholder:text-[var(--auth-text-muted)] focus:border-[var(--auth-focus)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)] disabled:opacity-60';
 
 export function AuthField({ label, value, onValueChange, error, hint, icon, trailing, ...input }: AuthFieldProps) {
   const generatedId = useId();
@@ -52,7 +52,7 @@ export function AuthField({ label, value, onValueChange, error, hint, icon, trai
           aria-describedby={describedBy}
           className={INPUT_BASE}
           style={{
-            minHeight: '3rem',
+            minHeight: '3.25rem',
             paddingLeft: icon ? '2.85rem' : '0.95rem',
             paddingRight: trailing ? '3.25rem' : '0.95rem',
             borderColor: error ? 'var(--auth-danger)' : 'var(--auth-input-border)',

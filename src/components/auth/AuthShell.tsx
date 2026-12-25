@@ -8,8 +8,7 @@ export const AUTH_TAGLINE = 'พอร์ตเขียว เริ่มจ�
 
 /**
  * The PortKheaw wordmark. `Kheaw` carries the brand green in both placements;
- * on the green field the first half turns white so the lockup keeps its
- * two-tone reading instead of disappearing into the background.
+ * on the scene both halves take the tones that are readable against the sky.
  */
 export function AuthWordmark({ tone = 'on-field', className }: { tone?: 'on-field' | 'on-card'; className?: string }) {
   return (
@@ -34,7 +33,7 @@ export function AuthWordmark({ tone = 'on-field', className }: { tone?: 'on-fiel
 }
 
 /**
- * Full-bleed green field shared by every authentication page.
+ * Full-bleed meadow scene shared by every authentication page.
  *
  * The page owns the viewport here — no sidebar, no bottom navigation — and the
  * layout is a scrolling column rather than a fixed centred box, so that when a
@@ -59,7 +58,7 @@ export function AuthShell({ children, width = 'form' }: { children: React.ReactN
           paddingRight: 'max(1rem, env(safe-area-inset-right))',
         }}
       >
-        <div className={cn('w-full', width === 'wide' ? 'max-w-lg' : 'max-w-[26rem]')}>
+        <div className={width === 'wide' ? 'w-full max-w-lg' : 'auth-layout'}>
           {children}
           <AuthLegalLinks />
         </div>
@@ -69,7 +68,7 @@ export function AuthShell({ children, width = 'form' }: { children: React.ReactN
 }
 
 /**
- * The policy links, on the green field.
+ * The policy links, on the scene.
  *
  * A separate rendering from `LegalFooterLinks` for one reason: this shell has its
  * own colour system (`--auth-*`), and the shared component's `--text-muted` is
@@ -82,7 +81,7 @@ export function AuthShell({ children, width = 'form' }: { children: React.ReactN
  */
 function AuthLegalLinks() {
   return (
-    <nav aria-label="เอกสารและนโยบาย" className="mt-6">
+    <nav aria-label="เอกสารและนโยบาย" className="auth-legal mt-6">
       <ul className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5">
         {[...legalLinks(), { href: '/support', label: 'ช่วยเหลือ' }].map((link) => (
           <li key={link.href}>
@@ -103,25 +102,25 @@ function AuthLegalLinks() {
 /** Logo lockup shown above the card on every auth page. */
 export function AuthHeader({ compact = false }: { compact?: boolean }) {
   return (
-    <div className="mb-5 text-center">
+    <div className="auth-head mb-3 text-center lg:mb-2 lg:text-left">
       <Link
         href="/"
-        className="inline-flex min-h-11 items-center justify-center rounded-xl px-2"
+        className="inline-flex min-h-11 items-center justify-center rounded-xl px-2 lg:px-0"
         aria-label={`${appConfig.name} หน้าแรก`}
       >
-        <AuthWordmark className={compact ? 'text-[1.75rem]' : 'text-[2.1rem] sm:text-[2.4rem]'} />
+        <AuthWordmark className={compact ? 'text-[1.9rem] lg:text-[3.25rem]' : 'text-[2.2rem] sm:text-[2.4rem] lg:text-[3.75rem]'} />
       </Link>
-      <p className="mt-1 text-sm" style={{ color: 'var(--auth-on-field-muted)' }}>{AUTH_TAGLINE}</p>
+      <p className="mt-1 text-sm lg:text-xl lg:font-medium" style={{ color: 'var(--auth-on-field-muted)' }}>{AUTH_TAGLINE}</p>
     </div>
   );
 }
 
-/** The ivory (light) / deep (dark) card the forms live in. */
+/** The white (light) / deep (dark) card the forms live in. */
 export function AuthCard({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <section
       data-auth-rise
-      className={cn('w-full p-5 sm:p-7', className)}
+      className={cn('auth-card w-full p-5 sm:p-7', className)}
       style={{
         background: 'var(--auth-card)',
         border: '1px solid var(--auth-card-border)',
