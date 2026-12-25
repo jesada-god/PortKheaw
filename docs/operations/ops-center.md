@@ -23,6 +23,15 @@ message and a few numbers. It never holds an account, a mailbox, a URL or a key.
 A server that is stopped before it writes loses what it held, so the counts are
 for watching, not for accounts. Quota, news and money are read from their own tables.
 
+## What readers' browsers send
+
+- A crash, counted under the web and never deciding its colour.
+- From about one page load in four, how long the main part took to appear. Only
+  that number is sent: not the page, and nothing about the reader.
+
+How many people are online is not measured. It needs a signal every minute from
+every open tab, which could use up the free plan's request allowance.
+
 ## Turning it on
 
 Run `supabase/migrations/202612250003_ops_center.sql` in the Supabase SQL editor.
@@ -38,24 +47,28 @@ A number above 0 a few minutes later means events are arriving. A server that
 looked before the tables existed waits up to 10 minutes before it tries again.
 
 Then run `supabase/migrations/202612250004_ops_alerts.sql` the same way. It adds
-the alerts, the start time of an incident and the seven-day view. Without it the
+the alerts, the start time of an incident, the seven-day view and the audit row for
+revealed addresses. Without it the
 rest works as before, nobody is alerted and the week says there is no data yet.
 
 ## Alerts
 
 When a service goes down through a fault of its own, every operator gets one
 Inbox item and one push, and one more when it recovers. A slow service is not
-announced. The two jobs that keep the incident list check about every 5 to 10
-minutes, so an alert can be that late, and a fault that comes and goes between two
-checks is not announced.
+announced. Every scheduled job checks, which is about every 5 minutes, so an alert
+can be that late and a fault that comes and goes between two checks is not
+announced. The daily snapshot is started by another scheduler, so once a trading
+day it also notices that the usual one has stopped.
 
 - A service that keeps breaking and recovering is announced at most once in 30
   minutes. If it is still down after that, it is announced then.
 - An operator's own push switch and quiet hours apply. During quiet hours the
   item waits for the digest.
+- The reliability page says, under "ดูแลระบบ", whether an alert would reach the
+  phone of the operator looking at it.
 - To receive a push, turn notifications on in the product on that phone first.
-- When the database or the scheduler itself is down, no alert can be sent from
-  here. Only the outside check below reports that.
+- When the database itself is down no alert can be sent from here, and a stopped
+  scheduler may take a day to be noticed. The outside check below reports both.
 
 ## Limits
 

@@ -2,6 +2,7 @@
 -- The app keeps working: alerts stop and the week says there is no data yet.
 begin;
 
+drop function if exists public.admin_record_email_reveal(text);
 drop function if exists public.admin_ops_history();
 drop function if exists public.ops_mark_alerted(bigint, boolean);
 drop function if exists public.ops_due_alerts();

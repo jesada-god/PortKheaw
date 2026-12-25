@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import type { OpsLiveView } from '@/src/lib/ops/live';
-import type { OpsEventRow, OpsLevel, OpsServiceId, OpsServiceState } from '@/src/lib/ops/types';
+import { BROWSER_STAGES, type OpsEventRow, type OpsIncidentRow, type OpsLevel, type OpsServiceId, type OpsServiceState } from '@/src/lib/ops/types';
 import {
   clockText, eventText, failuresByService, lastMinutes, lastPassedAt, lengthText, minuteSeries, msText, opsTotals, sinceText, stateWord, timeText,
 } from '@/src/lib/ops/view';
@@ -219,7 +219,8 @@ function Services({ view, selected, onSelect }: { view: OpsLiveView; selected: O
 }
 
 function Problems({ view, problems, onLook }: { view: OpsLiveView; problems: OpsServiceState[]; onLook: (id: OpsServiceId) => void }) {
-  const closed = view.incidents.filter((row) => row.closedAt !== null).slice(0, 5);
+  const closed = view.incidents.filter((row) => row.closedAt !== null);
+  const ended = (row: OpsIncidentRow) => <div key={row.id} className="ops-line"><span>{view.names[row.service].name}: {row.headline}<small>{sinceText(row.closedAt!, view.at)}</small></span><span className="ops-dim">นาน {lengthText(row.closedAt! - row.openedAt)}</span></div>;
   return (
     <section className="ops-card" data-testid="ops-problems">
       <div className="ops-row"><h2 className="ops-h2">กล่องปัญหา</h2><span className="ops-dim">{problems.length ? `${problems.length} เรื่อง` : ''}</span></div>
@@ -243,7 +244,8 @@ function Problems({ view, problems, onLook }: { view: OpsLiveView; problems: Ops
         );
       })}
       {closed.length > 0 && <h3 className="ops-h3">หายแล้ว</h3>}
-      {closed.map((row) => <div key={row.id} className="ops-line"><span>{view.names[row.service].name}: {row.headline}<small>{sinceText(row.closedAt!, view.at)}</small></span><span className="ops-dim">นาน {lengthText(row.closedAt! - row.openedAt)}</span></div>)}
+      {closed.slice(0, 5).map(ended)}
+      {closed.length > 5 && <details className="ops-more"><summary>ก่อนหน้านี้อีก {closed.length - 5} เรื่อง</summary>{closed.slice(5).map(ended)}</details>}
     </section>
   );
 }
@@ -330,7 +332,8 @@ function DataTab({ view, selected, onSelect }: { view: OpsLiveView; selected: Op
     ['ข่าวสรุปเสร็จ', facts?.lastSummaryAt ?? null], ['รอบแจ้งเตือน', jobAt('alerts')], ['มูลค่าหุ้น', jobAt('valuation')], ['ภาพรายวัน', jobAt('daily-snapshot')], ['webhook ชำระเงิน', view.webhookAt],
   ];
   const crashes = opsTotals(view.minutes.filter((row) => row.service === 'web' && row.stage === 'browser')).failed;
-  const web = opsTotals(view.minutes.filter((row) => row.service === 'web' && row.stage !== 'browser'));
+  const web = opsTotals(view.minutes.filter((row) => row.service === 'web' && !BROWSER_STAGES.has(row.stage)));
+  const loads = opsTotals(view.minutes.filter((row) => row.service === 'web' && row.stage === 'page-load'));
   return (
     <>
       <div className="ops-chips ops-gap" role="group" aria-label="เลือกบริการ">
@@ -352,6 +355,7 @@ function DataTab({ view, selected, onSelect }: { view: OpsLiveView; selected: Op
           <h2 className="ops-h2">ฝั่งผู้ใช้ ใน 60 นาที</h2>
           <Line label="คำขอที่วัด" value={view.store === 'ready' ? String(web.total) : 'ยังไม่มีข้อมูล'} />
           <Line label="คำขอที่พัง" value={view.store === 'ready' ? String(web.failed) : 'ยังไม่มีข้อมูล'} tone={web.failed ? 'ops-bad' : undefined} />
+          <Line label="เปิดหน้าเฉลี่ย (สุ่มวัด 1 ใน 4)" value={loads.total ? `${msText(loads.averageMs)} จาก ${loads.total} ครั้ง` : 'ยังไม่มีข้อมูล'} tone={loads.averageMs !== null && loads.averageMs > 4_000 ? 'ops-warn' : undefined} />
           <Line label="error ในเครื่องผู้ใช้" value={view.store === 'ready' ? String(crashes) : 'ยังไม่มีข้อมูล'} tone={crashes ? 'ops-warn' : undefined} />
           <Line label="โค้ดที่ใช้อยู่" value={view.deploy.build ?? 'ไม่ทราบ'} />
           <Line label="ขึ้นเมื่อ" value={view.deploy.at ? sinceText(view.deploy.at, view.at) : 'ไม่ทราบ'} />

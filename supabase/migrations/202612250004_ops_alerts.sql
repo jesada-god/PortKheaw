@@ -62,8 +62,8 @@ returns void language sql security definer set search_path = '' as $$
 $$;
 
 -- Seven days in 28 quarters of a day, by the clock in Bangkok (UTC+7, no summer
--- time). A slot is the number of quarters since 1970 on that clock. Browser
--- crashes are left out, as they are when the web's colour is decided.
+-- time). A slot is the number of quarters since 1970 on that clock. What browsers
+-- report is left out, as it is when the web's colour is decided.
 create or replace function public.admin_ops_history()
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -81,10 +81,23 @@ begin
         sum(m.ok + m.slow) as passed, sum(m.failed) as failed, sum(m.empty) as empty,
         sum(m.ms_total) as ms_total, sum(m.ms_count) as ms_count
       from public.ops_minute as m
-      where m.minute >= to_timestamp((this_slot - 27) * 21600 - 25200) and m.stage <> 'browser'
+      where m.minute >= to_timestamp((this_slot - 27) * 21600 - 25200) and m.stage not in ('browser', 'page-load')
       group by 1, 2
       having sum(m.ok + m.slow + m.failed + m.empty) > 0
     ) as q));
+end;
+$$;
+
+-- An operator looked at whole addresses in the account list. Which page of the
+-- list, or whose address, is not kept.
+create or replace function public.admin_record_email_reveal(p_request_id text)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.is_platform_admin((select auth.uid())) then
+    raise exception 'ADMIN_REQUIRED' using errcode = '42501';
+  end if;
+  perform public.record_admin_audit_event(
+    (select auth.uid()), 'accounts.email.revealed', 'accounts', 'activity_list', '{}'::jsonb, '{}'::jsonb, p_request_id);
 end;
 $$;
 
@@ -96,5 +109,8 @@ grant execute on function public.ops_due_alerts() to service_role;
 grant execute on function public.ops_mark_alerted(bigint, boolean) to service_role;
 revoke all on function public.admin_ops_history() from public, anon;
 grant execute on function public.admin_ops_history() to authenticated;
+
+revoke all on function public.admin_record_email_reveal(text) from public, anon;
+grant execute on function public.admin_record_email_reveal(text) to authenticated;
 
 commit;

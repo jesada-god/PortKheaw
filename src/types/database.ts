@@ -2177,6 +2177,7 @@ export interface Database {
       ops_ai_paused_until: { Args: Record<PropertyKey, never>; Returns: string | null };
       ops_due_alerts: { Args: Record<PropertyKey, never>; Returns: Json };
       ops_mark_alerted: { Args: { p_id: number; p_recovered: boolean }; Returns: undefined };
+      admin_record_email_reveal: { Args: { p_request_id: string }; Returns: undefined };
       admin_ops_history: { Args: Record<PropertyKey, never>; Returns: Json };
       admin_ops_snapshot: { Args: { p_after: number | null }; Returns: Json };
       admin_ops_retry_news: { Args: { p_action_id: string; p_request_id: string }; Returns: Json };

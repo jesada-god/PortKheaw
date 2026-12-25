@@ -15,7 +15,7 @@ import { billingPlans, isBillingPlanKey } from '@/src/lib/billing/billing-plans'
 import { getBillingConfig } from '@/src/lib/billing/billing-server';
 import { clientEnv } from '@/src/config/env/client';
 import {
-  loadAuditFeed, loadDashboardOverview, loadMaintenanceState, loadRecentActivity, totalFrom,
+  loadAuditFeed, loadDashboardOverview, recordEmailReveal, loadMaintenanceState, loadRecentActivity, totalFrom,
   withinAdminSearchLimit,
 } from '@/src/lib/admin/admin-repository';
 import {
@@ -92,10 +92,11 @@ export default async function AdminDashboardPage({
   const kind = normalizeActivityKind(single('kind'));
   const query = single('q')?.trim() ?? '';
   const { page, offset } = resolvePagination({ page: single('page'), pageSize: PAGE_SIZE });
-  const reveal = single('reveal') === '1';
 
   const supabase = await createClient();
   if (!supabase) return <Unavailable />;
+  // Written down before a single address is read. When it cannot be, they stay masked.
+  const reveal = single('reveal') === '1' && await recordEmailReveal(supabase);
 
   /*
    * Searches are bounded; a plain dashboard render is not. An operator
@@ -287,6 +288,7 @@ export default async function AdminDashboardPage({
             <span>อีเมลถูกปิดบังไว้เป็นค่าเริ่มต้น</span>
             <Link
               href={link({ reveal: reveal ? undefined : '1' })}
+              prefetch={false}
               className="underline underline-offset-4 hover:text-[var(--text)]"
             >
               {reveal ? 'ปิดบังอีเมลอีกครั้ง' : 'แสดงอีเมลเต็มชั่วคราว'}
