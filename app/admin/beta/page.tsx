@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { AlertTriangle, Search } from 'lucide-react';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { StatCard } from '@/src/components/admin/StatCard';
 import { StatusChip } from '@/src/components/support/StatusChip';
 import { AddBetaInvite, RevokeBetaInvite } from '@/src/components/admin/BetaInviteControls';
@@ -111,7 +111,7 @@ export default async function AdminBetaPage({
       {state.unavailable && <ReadFailed what="สถานะการเปิดใช้งาน" />}
 
       <section className="min-w-0 space-y-3">
-        <h2 className="text-base font-semibold text-[var(--text)]">สถานะปัจจุบัน</h2>
+        <h2 className="ops-h2">สถานะปัจจุบัน</h2>
         <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
           <StatCard label="สถานะ" value={BETA_STAGE_LABEL[stage]} />
           <StatCard label="โควตา" value={capLabel} />
@@ -134,7 +134,7 @@ export default async function AdminBetaPage({
       </section>
 
       <section className="min-w-0 space-y-3">
-        <h2 className="text-base font-semibold text-[var(--text)]">
+        <h2 className="ops-h2">
           รายชื่อผู้ได้รับเชิญ{inviteTotal > 0 ? ` (${formatCount(inviteTotal)})` : ''}
         </h2>
 
@@ -205,7 +205,7 @@ export default async function AdminBetaPage({
       </section>
 
       <section className="min-w-0 space-y-3">
-        <h2 className="text-base font-semibold text-[var(--text)]">Funnel ของรอบที่กำลังใช้งาน</h2>
+        <h2 className="ops-h2">Funnel ของรอบที่กำลังใช้งาน</h2>
         {report.unavailable && <ReadFailed what="รายงาน Funnel" />}
         {running && (
           <>
@@ -228,8 +228,8 @@ export default async function AdminBetaPage({
               />
             </div>
 
-            <div className="-mx-1 overflow-x-auto px-1">
-              <table className="w-full min-w-[34rem] border-collapse text-sm">
+            <div className="ops-card">
+              <table className="ops-table">
                 <caption className="sr-only">จำนวนบัญชีที่ไม่ซ้ำกันในแต่ละขั้นของ Funnel</caption>
                 <thead>
                   <tr className="border-b border-[var(--border)] text-left text-[var(--text)]">
@@ -244,11 +244,11 @@ export default async function AdminBetaPage({
                     const previous = index > 0 ? running[FUNNEL_STEPS[index - 1].key] : null;
                     return (
                       <tr key={step.key} className="border-b border-[var(--border)] last:border-0">
-                        <td className="px-3 py-2 text-[var(--text)]">{step.label}</td>
-                        <td className="px-3 py-2 text-right tabular-nums text-[var(--text)]">
+                        <td data-l="ขั้นตอน" className="px-3 py-2 text-[var(--text)]">{step.label}</td>
+                        <td data-l="บัญชี (ไม่ซ้ำ)" className="px-3 py-2 text-right tabular-nums text-[var(--text)]">
                           {formatCount(value)}
                         </td>
-                        <td className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">
+                        <td data-l="เทียบกับขั้นก่อนหน้า" className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">
                           {previous === null ? '—' : rate(value, previous)}
                         </td>
                       </tr>
@@ -268,7 +268,7 @@ export default async function AdminBetaPage({
       </section>
 
       <section className="min-w-0 space-y-3">
-        <h2 className="text-base font-semibold text-[var(--text)]">
+        <h2 className="ops-h2">
           ฟีเจอร์ที่ถูกกั้น และฟีเจอร์ที่ใช้ก่อนซื้อ
         </h2>
         {features.unavailable && <ReadFailed what="รายงานฟีเจอร์" />}
@@ -278,8 +278,8 @@ export default async function AdminBetaPage({
           </p>
         )}
         {features.data.length > 0 && (
-          <div className="-mx-1 overflow-x-auto px-1">
-            <table className="w-full min-w-[32rem] border-collapse text-sm">
+          <div className="ops-card">
+            <table className="ops-table">
               <thead>
                 <tr className="border-b border-[var(--border)] text-left text-[var(--text)]">
                   <th scope="col" className="px-3 py-2 font-medium">ประเภท</th>
@@ -291,17 +291,17 @@ export default async function AdminBetaPage({
               <tbody>
                 {features.data.map((row) => (
                   <tr key={`${row.event_key}-${row.feature_key}`} className="border-b border-[var(--border)] last:border-0">
-                    <td className="px-3 py-2">
+                    <td data-l="ประเภท" className="px-3 py-2">
                       <StatusChip
                         label={row.event_key === 'paywall_blocked' ? 'ถูกกั้น' : 'ใช้ก่อนซื้อ'}
                         tone={row.event_key === 'paywall_blocked' ? 'waiting' : 'neutral'}
                       />
                     </td>
-                    <td className="px-3 py-2 font-mono text-xs text-[var(--text)]">{row.feature_key}</td>
-                    <td className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">
+                    <td data-l="ฟีเจอร์" className="px-3 py-2 font-mono text-xs text-[var(--text)]">{row.feature_key}</td>
+                    <td data-l="บัญชี" className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">
                       {formatCount(row.accounts)}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">
+                    <td data-l="ล่าสุด" className="whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">
                       {when(row.last_seen_at)}
                     </td>
                   </tr>
@@ -313,9 +313,9 @@ export default async function AdminBetaPage({
       </section>
 
       <section className="min-w-0 space-y-3">
-        <h2 className="text-base font-semibold text-[var(--text)]">เปรียบเทียบระหว่างรอบ</h2>
-        <div className="-mx-1 overflow-x-auto px-1">
-          <table className="w-full min-w-[36rem] border-collapse text-sm">
+        <h2 className="ops-h2">เปรียบเทียบระหว่างรอบ</h2>
+        <div className="ops-card">
+          <table className="ops-table">
             <thead>
               <tr className="border-b border-[var(--border)] text-left text-[var(--text)]">
                 <th scope="col" className="px-3 py-2 font-medium">รอบ</th>
@@ -328,16 +328,16 @@ export default async function AdminBetaPage({
             <tbody>
               {report.data.map((row) => (
                 <tr key={row.stage} className="border-b border-[var(--border)] last:border-0">
-                  <td className="px-3 py-2 text-[var(--text)]">
+                  <td data-l="รอบ" className="px-3 py-2 text-[var(--text)]">
                     {row.stage === 'unknown' ? 'ไม่ระบุ' : BETA_STAGE_LABEL[row.stage]}
                     {row.stage === stage && (
                       <span className="ml-2 text-xs text-[var(--accent)]">กำลังใช้งาน</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.subscription_viewed)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.checkout_started)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.payment_succeeded)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.paywall_blocked)}</td>
+                  <td data-l="เปิดหน้าแพ็กเกจ" className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.subscription_viewed)}</td>
+                  <td data-l="เริ่มชำระ" className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.checkout_started)}</td>
+                  <td data-l="ชำระสำเร็จ" className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.payment_succeeded)}</td>
+                  <td data-l="ถูกกั้น" className="px-3 py-2 text-right tabular-nums text-[var(--text-muted)]">{formatCount(row.paywall_blocked)}</td>
                 </tr>
               ))}
             </tbody>
@@ -350,16 +350,11 @@ export default async function AdminBetaPage({
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-w-0">
-      <Header
-        title="การเปิดใช้งานแบบควบคุม"
-        subtitle="สถานะรอบทดลอง โควตา และรายงานการใช้งาน"
-        back
-      />
-      <main className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 p-4 md:p-8">
+    <OpsPage title="เปิดใช้แบบควบคุม" subtitle="รอบทดลอง โควตา และรายงานการใช้งาน">
+      <div className="ops-stack gap-9">
         {children}
-      </main>
-    </div>
+      </div>
+    </OpsPage>
   );
 }
 

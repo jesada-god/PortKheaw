@@ -1,9 +1,10 @@
-import Header from '@/src/components/layout/Header';
+import type { CSSProperties } from 'react';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { OpsMonitor } from '@/src/components/admin/ops/OpsMonitor';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
 import {
   buildReliabilityReport,
   gatewayHealthUrl,
-  RELIABILITY_DOT,
   RELIABILITY_LABEL,
   type CheckState,
   type GatewayHealth,
@@ -30,6 +31,8 @@ import type { SchedulerStatus } from '@/src/types/database';
  * address that already ships in the browser bundle.
  */
 export const dynamic = 'force-dynamic';
+
+const LEVEL_COLOR = { ok: 'var(--ok)', degraded: 'var(--warn)', down: 'var(--bad)', unknown: 'var(--quiet)' } as const;
 
 const HEALTH_TIMEOUT_MS = 2_500;
 
@@ -130,59 +133,41 @@ export default async function AdminReliabilityPage() {
     observed,
   });
 
-  return (
-    <div className="min-w-0">
-      <Header title="ความพร้อมของระบบ" subtitle="สถานะของแอป ข้อมูลตลาด งานเบื้องหลัง และการชำระเงิน" back />
-      <main className="mx-auto w-full max-w-3xl space-y-4 p-3 sm:p-4 md:p-6">
-        <section
-          className="min-w-0 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4"
-          data-testid="reliability-overall"
-          data-level={report.overall}
-        >
-          <p className="text-xs text-[var(--text-muted)]">ภาพรวม</p>
-          <p className="mt-1 text-lg font-black text-[var(--text)]">
-            <span aria-hidden="true">{RELIABILITY_DOT[report.overall]}</span>{' '}
-            {RELIABILITY_LABEL[report.overall]}
-          </p>
-          <p className="mt-2 text-xs leading-6 text-[var(--text-muted)]">
-            หน้านี้อ่านสถานะจากระบบที่รายงานตัวเองอยู่แล้ว ไม่มีการเปลี่ยนค่า ไม่มีการเชื่อมต่อใหม่
-            และไม่แสดงคีย์หรือค่าตั้งค่าใด ๆ
-          </p>
-        </section>
+  /*
+   * What each part reports about itself, beside what was seen to happen. The
+   * live picture answers "is it working for readers"; these rows answer "is it
+   * set up", with the technical detail one disclosure down.
+   */
+  const diagnostics = (
+    <section className="ops-card ops-gap" data-testid="reliability-overall" data-level={report.overall}>
+      <div className="ops-row">
+        <h2 className="ops-h2">การตั้งค่าและเวอร์ชัน</h2>
+        <span className="ops-tag" style={{ '--k': LEVEL_COLOR[report.overall] } as CSSProperties}>{RELIABILITY_LABEL[report.overall]}</span>
+      </div>
+      <ul className="ops-gap" data-testid="reliability-rows">
+        {report.rows.map((row) => <StatusRow key={row.id} row={row} />)}
+      </ul>
+    </section>
+  );
 
-        <ul className="grid min-w-0 gap-3" data-testid="reliability-rows">
-          {report.rows.map((row) => <StatusRow key={row.id} row={row} />)}
-        </ul>
-      </main>
-    </div>
+  return (
+    <OpsPage title="ความพร้อมระบบ" subtitle="แสง 1 ดวง = 1 เหตุการณ์จริง">
+      <OpsMonitor first={view} diagnostics={diagnostics} />
+    </OpsPage>
   );
 }
 
 function StatusRow({ row }: { row: ReliabilityRow }) {
   return (
     <li className="min-w-0">
-      <details
-        className="min-w-0 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
-        data-testid={`reliability-row-${row.id}`}
-        data-level={row.level}
-      >
-        <summary className="grid min-h-16 cursor-pointer list-none gap-1 p-4 sm:flex sm:items-center sm:justify-between sm:gap-3">
-          <span className="min-w-0">
-            <strong className="block text-sm font-bold text-[var(--text)]">
-              <span aria-hidden="true">{RELIABILITY_DOT[row.level]}</span> {row.label}
-            </strong>
-            <span className="mt-0.5 block break-words text-xs leading-5 text-[var(--text-muted)]">{row.detail}</span>
-          </span>
-          <span className="shrink-0 text-xs font-semibold text-[var(--text-secondary)]">
-            {RELIABILITY_LABEL[row.level]}
-          </span>
+      <details className="ops-more" data-testid={`reliability-row-${row.id}`} data-level={row.level}>
+        <summary className="ops-item">
+          <span className="min-w-0"><b className="font-medium">{row.label}</b><small>{row.detail}</small></span>
+          <span className="ops-tag" style={{ '--k': LEVEL_COLOR[row.level] } as CSSProperties}>{RELIABILITY_LABEL[row.level]}</span>
         </summary>
-        <dl className="grid min-w-0 gap-2 border-t border-[var(--border)] p-4 text-xs">
+        <dl className="pb-3">
           {row.technical.map((item) => (
-            <div key={item.label} className="flex min-w-0 flex-wrap items-baseline justify-between gap-2">
-              <dt className="text-[var(--text-muted)]">{item.label}</dt>
-              <dd className="min-w-0 break-all font-mono text-[var(--text-secondary)]">{item.value}</dd>
-            </div>
+            <div key={item.label} className="ops-line"><dt className="ops-dim">{item.label}</dt><dd className="min-w-0 break-all">{item.value}</dd></div>
           ))}
         </dl>
       </details>

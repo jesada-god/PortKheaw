@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import FloatingDock from './FloatingDock';
 import { OfflineNotice } from '@/src/components/ui/OfflineNotice';
 import { AppRuntime } from './AppRuntime';
-import { isAuthShellPath } from '@/src/lib/auth/paths';
+import { isAdminConsolePath, isAuthShellPath, withoutConsoleCode } from '@/src/lib/auth/paths';
 import { MAINTENANCE_PATH } from '@/src/lib/maintenance/maintenance-gate';
 
 /**
@@ -58,6 +58,24 @@ export default function MainLayout({ children, banner, announcement, authenticat
     return (
       <div className="min-h-dvh w-full max-w-full overflow-x-hidden bg-[var(--bg)] font-sans text-[var(--text)]">
         {children}
+      </div>
+    );
+  }
+
+  /*
+   * The operations centre brings its own frame: a sidebar, or its own bar at the
+   * bottom. `overflow-x-clip` and not `hidden`, because a hidden axis makes this
+   * box a scroll container and the sidebar would then have nothing to stick to.
+   * Somebody who is not an operator keeps the dock on the page that refuses them.
+   */
+  if (isAdmin && isAdminConsolePath(withoutConsoleCode(pathname))) {
+    return (
+      <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[var(--bg)] font-sans text-[var(--text)]">
+        <AppRuntime />
+        {banner}
+        <OfflineNotice />
+        {children}
+        {announcement}
       </div>
     );
   }

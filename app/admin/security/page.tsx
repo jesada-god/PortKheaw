@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { AdminSecurityControl } from '@/src/components/admin/AdminSecurityControl';
 import { AdminPinSettings } from '@/src/components/admin/AdminPinControl';
 import { SecurityLockdownControl } from '@/src/components/admin/SecurityLockdownControl';
@@ -58,9 +58,8 @@ export default async function AdminSecurityPage({
     && await deviceHasPin((await cookies()).get(ADMIN_PIN_COOKIE)?.value, access.userId);
 
   return (
-    <>
-      <Header title="ความปลอดภัยผู้ดูแลระบบ" subtitle="ยืนยันตัวตนสองชั้น" back />
-      <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-6 pb-24">
+    <OpsPage title="ความปลอดภัย" subtitle="ยืนยันตัวตนสองชั้น รหัสเข้าเร็ว และโหมดล็อกดาวน์">
+      <div className="ops-stack max-w-3xl">
         <AdminSecurityControl
           /*
            * "Satisfied" only while the factor is fresh enough for the
@@ -88,8 +87,8 @@ export default async function AdminSecurityPage({
           startedAt={lockdown.startedAt}
           assured={fresh}
         />
-      </main>
-    </>
+      </div>
+    </OpsPage>
   );
 }
 

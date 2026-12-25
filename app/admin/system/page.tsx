@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { MaintenanceControl } from '@/src/components/admin/MaintenanceControl';
 import { ReleaseNoteEditor, type EditableRelease } from '@/src/components/admin/ReleaseNoteEditor';
 import { createClient } from '@/src/lib/supabase/server';
@@ -110,7 +110,7 @@ export default async function AdminSystemPage({
       </section>
 
       <section id="release-notes" className="min-w-0 space-y-3">
-        <h2 className="text-base font-semibold text-[var(--text)]">ประกาศหลังอัปเดต</h2>
+        <h2 className="ops-h2">ประกาศหลังอัปเดต</h2>
         <p className="text-xs text-[var(--text-muted)]">
           ประกาศที่เผยแพร่จะแสดงเป็น popup “มีอะไรใหม่” ให้ผู้ใช้ที่ยังไม่เคยเห็น หนึ่งครั้งต่อหนึ่งประกาศ
           ระบบนี้แยกจากสถานะปรับปรุงระบบ จึงเผยแพร่ได้แม้ไม่ได้ปิดแอป
@@ -203,10 +203,9 @@ export default async function AdminSystemPage({
 
 function Shell({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-w-0">
-      <Header title="สถานะระบบและประกาศ" subtitle="เฉพาะผู้ดูแลระบบ" back />
-      <main className="mx-auto w-full min-w-0 max-w-3xl space-y-6 p-4 md:p-8">{children}</main>
-    </div>
+    <OpsPage title="สถานะและประกาศ" subtitle="ปิดแอปชั่วคราว และเขียนประกาศให้ผู้ใช้">
+      <div className="ops-stack gap-9">{children}</div>
+    </OpsPage>
   );
 }
 

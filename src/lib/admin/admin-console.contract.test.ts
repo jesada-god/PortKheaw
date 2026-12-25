@@ -45,6 +45,7 @@ const OFFSITE_ADMIN_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 describe('every operator route is gated on the server', () => {
   it('finds every operator page, so none can be added unguarded', () => {
     expect(ADMIN_PAGES).toEqual([
+      'app/admin/audit/page.tsx',
       'app/admin/beta/page.tsx',
       'app/admin/billing/page.tsx',
       'app/admin/page.tsx',

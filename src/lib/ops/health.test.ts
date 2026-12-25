@@ -183,3 +183,12 @@ it('describes the five news steps from evidence', () => {
   expect(steps[0]).toMatchObject({ level: 'ok', value: '9 ข่าว' });
   expect(steps[1]).toMatchObject({ level: 'none', value: 'ยังไม่มีข้อมูล' });
 });
+
+describe('nothing passing at all', () => {
+  it('is red after three failures in a row, even with too few calls to call it a rate', () => {
+    const rows = [1, 2, 3].map((minute) => eventRow('chart', 'failed', OPEN_AT - minute * MIN));
+    const store = emptyStore({ recent: rows, minutes: rows.map((row) => minuteRow('chart', row.at, { failed: 1 })) });
+    const chart = evaluateOps({ evidence: healthyEvidence(OPEN_AT), store, now: OPEN_AT }).services.find((state) => state.id === 'chart');
+    expect(chart).toMatchObject({ level: 'down', cause: 'root', headline: 'รอคำตอบนานเกินไป' });
+  });
+});

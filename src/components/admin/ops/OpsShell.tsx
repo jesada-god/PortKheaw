@@ -1,0 +1,147 @@
+'use client';
+
+import Image from 'next/image';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { Suspense, use, useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  Activity, FlaskConical, Home, LifeBuoy, LogOut, Megaphone, MoreHorizontal, ReceiptText, ScrollText, Search, ShieldCheck, Wallet, type LucideIcon,
+} from 'lucide-react';
+import { isNavItemActive } from '@/src/config/navigation';
+import { marketSession } from '@/src/lib/market-data/market-session';
+
+/**
+ * The console's own frame: a sidebar where there is room, a bar at the bottom
+ * where there is not, and one search box that reaches every page.
+ *
+ * It decides nothing about who may see it. Every page beneath checks for itself.
+ */
+
+export interface OpsCounts { support: number; refunds: number; billing: number }
+
+interface Place { href: string; label: string; short?: string; icon: LucideIcon; group?: string; count?: keyof OpsCounts }
+const PLACES: readonly Place[] = [
+  { href: '/admin', label: 'ภาพรวม', icon: Home, group: 'ดูภาพรวม' },
+  { href: '/admin/reliability', label: 'ความพร้อมระบบ', short: 'ระบบ', icon: Activity },
+  { href: '/admin/billing', label: 'บิลลิ่ง', icon: Wallet, group: 'ลูกค้า', count: 'billing' },
+  { href: '/admin/refunds', label: 'คำขอคืนเงิน', icon: ReceiptText, count: 'refunds' },
+  { href: '/admin/support', label: 'เรื่องที่ผู้ใช้แจ้ง', short: 'เรื่องแจ้ง', icon: LifeBuoy, count: 'support' },
+  { href: '/admin/beta', label: 'เปิดใช้แบบควบคุม', icon: FlaskConical, group: 'ปล่อยของใหม่' },
+  { href: '/admin/system', label: 'สถานะและประกาศ', icon: Megaphone },
+  { href: '/admin/audit', label: 'ประวัติผู้ดูแล', icon: ScrollText, group: 'ความปลอดภัย' },
+  { href: '/admin/security', label: 'ความปลอดภัย', icon: ShieldCheck },
+];
+const IN_DOCK = ['/admin', '/admin/reliability', '/admin/support', '/admin/billing'];
+
+const isHere = (pathname: string, href: string) => href === '/admin'
+  ? PLACES.every((place) => place.href === '/admin' || !isNavItemActive(pathname, place.href)) : isNavItemActive(pathname, href);
+
+export function OpsShell({ counts, children }: { counts: Promise<OpsCounts | null>; children: ReactNode }) {
+  const pathname = usePathname();
+  const palette = useRef<HTMLDialogElement>(null);
+  const [query, setQuery] = useState('');
+  const open = () => { setQuery(''); if (!palette.current?.open) palette.current?.showModal(); };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setQuery(''); if (!palette.current?.open) palette.current?.showModal(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const brand = (
+    <Link href="/admin" prefetch={false} className="ops-brand">
+      <Image src="/ops/kheaw.webp" alt="" width={42} height={42} unoptimized />
+      <div>Port<i>Kheaw</i><small>ศูนย์ปฏิบัติการ</small></div>
+    </Link>
+  );
+  return (
+    <div className="ops" data-testid="ops-shell">
+      <div className="ops-frame">
+        <aside className="ops-side">
+          {brand}
+          <nav aria-label="เมนูผู้ดูแล">
+            {PLACES.map((place) => [
+              place.group && <p key={place.group}>{place.group}</p>,
+              <Link key={place.href} href={place.href} prefetch={false} aria-current={isHere(pathname, place.href) ? 'page' : undefined}>
+                <place.icon aria-hidden="true" size={20} />{place.label}<Count of={place.count} counts={counts} />
+              </Link>,
+            ])}
+          </nav>
+          <div className="ops-foot"><Link href="/"><LogOut aria-hidden="true" size={20} />กลับไปที่แอป</Link></div>
+        </aside>
+        <div className="min-w-0">
+          <div className="ops-bar">
+            {brand}
+            <button type="button" className="ops-find" onClick={open} aria-label="ค้นหา">
+              <Search aria-hidden="true" size={18} /><span>ค้นหาบัญชี เรื่องแจ้ง หรือหน้า</span><kbd>Ctrl K</kbd>
+            </button>
+            <Clock />
+          </div>
+          <main className="ops-main">{children}</main>
+        </div>
+      </div>
+      <nav className="ops-dock" aria-label="เมนูผู้ดูแล (มือถือ)">
+        {PLACES.filter((place) => IN_DOCK.includes(place.href)).map((place) => (
+          <Link key={place.href} href={place.href} prefetch={false} aria-current={isHere(pathname, place.href) ? 'page' : undefined}>
+            <place.icon aria-hidden="true" size={20} />{place.short ?? place.label}<Count of={place.count} counts={counts} />
+          </Link>
+        ))}
+        <button type="button" onClick={open}><MoreHorizontal aria-hidden="true" size={20} />เพิ่มเติม</button>
+      </nav>
+      <dialog ref={palette} className="ops-dialog ops-palette" aria-label="ค้นหา" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        <Results query={query} onQuery={setQuery} close={() => palette.current?.close()} />
+      </dialog>
+    </div>
+  );
+}
+
+function Results({ query, onQuery, close }: { query: string; onQuery: (value: string) => void; close: () => void }) {
+  const router = useRouter();
+  const text = query.trim();
+  const found: Array<{ href: string; label: string; icon: LucideIcon }> = [
+    ...PLACES.filter((place) => place.label.includes(text)),
+    ...(text ? [
+      { href: `/admin/billing?q=${encodeURIComponent(text)}`, label: `ค้นหาบัญชี “${text}”`, icon: Wallet },
+      { href: `/admin/support?q=${encodeURIComponent(text)}`, label: `ค้นหาเรื่องแจ้ง “${text}”`, icon: LifeBuoy },
+      { href: `/admin/refunds?q=${encodeURIComponent(text)}`, label: `ค้นหาคำขอคืนเงิน “${text}”`, icon: ReceiptText },
+    ] : [{ href: '/', label: 'กลับไปที่แอป', icon: LogOut }]),
+  ];
+  return (
+    <>
+      <input
+        type="search" value={query} autoFocus placeholder="พิมพ์ชื่อหน้า อีเมล หรือเลขที่เรื่อง" aria-label="ค้นหาทั้งหมด"
+        onChange={(event) => onQuery(event.target.value)}
+        onKeyDown={(event) => { if (event.key === 'Enter' && found[0]) { event.preventDefault(); close(); router.push(found[0].href); } }}
+      />
+      <ul>{found.map((item) => <li key={item.href}><Link href={item.href} prefetch={false} onClick={close}><item.icon aria-hidden="true" size={20} />{item.label}</Link></li>)}</ul>
+    </>
+  );
+}
+
+function Count({ of, counts }: { of?: keyof OpsCounts; counts: Promise<OpsCounts | null> }) {
+  return of ? <Suspense fallback={null}><Number of={of} counts={counts} /></Suspense> : null;
+}
+function Number({ of, counts }: { of: keyof OpsCounts; counts: Promise<OpsCounts | null> }) {
+  const value = use(counts)?.[of] ?? 0;
+  return value > 0 ? <span className="ops-count">{value}</span> : null;
+}
+
+function Clock() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, 1_000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, []);
+  if (!now) return <div className="ops-clock" />;
+  const session = marketSession(now);
+  return (
+    <div className="ops-clock ops-num">
+      {new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now)}
+      <small>{session === 'CLOSED' ? 'ตลาดปิด' : session === 'OPEN' ? 'ตลาดเปิด' : 'นอกเวลาตลาด'}</small>
+    </div>
+  );
+}

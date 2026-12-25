@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { TicketList } from '@/src/components/support/TicketList';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
@@ -53,14 +53,13 @@ export default async function AdminSupportPage({
   }
 
   return (
-    <div className="min-w-0">
-      <Header title="เรื่องที่ผู้ใช้แจ้ง" subtitle="ค้นหา ตอบกลับ และเปลี่ยนสถานะ" back />
-      <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-5 p-4 md:p-8">
+    <OpsPage title="เรื่องที่ผู้ใช้แจ้ง" subtitle="ค้นหา ตอบกลับ และเปลี่ยนสถานะ">
+      <div className="ops-stack">
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">
           <Input
             name="q"
             defaultValue={query}
-            placeholder="ค้นหาด้วยหมายเลขเรื่องหรือหัวข้อ"
+            placeholder="หมายเลขเรื่องหรือหัวข้อ"
             aria-label="ค้นหาเรื่อง"
             className="min-w-0 flex-1"
           />
@@ -89,7 +88,7 @@ export default async function AdminSupportPage({
           params={{ q: query, status }}
           paged={Boolean(before)}
         />
-      </main>
-    </div>
+      </div>
+    </OpsPage>
   );
 }

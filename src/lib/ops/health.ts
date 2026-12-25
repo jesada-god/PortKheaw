@@ -1,9 +1,12 @@
 import { isTradingDate, marketSession } from '@/src/lib/market-data/market-session';
+import { failureText } from './failure-text';
 import {
   OPS_SERVICES,
   type OpsEvidence, type OpsEventRow, type OpsJobId, type OpsJobRow, type OpsLevel,
   type OpsNewsStep, type OpsReport, type OpsServiceId, type OpsServiceState, type OpsStoreData, type OpsTally,
 } from './types';
+
+export { FAILURE_TEXT, failureText } from './failure-text';
 
 /*
  * What colour a service is, decided from what actually happened.
@@ -98,30 +101,6 @@ function sum(rows: readonly OpsTally[]): Sum {
 
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} วินาที`;
 
-export const FAILURE_TEXT: Readonly<Record<string, string>> = {
-  timeout: 'รอคำตอบนานเกินไป',
-  'rate-limited': 'ถูกจำกัดจำนวนครั้งที่เรียก',
-  'provider-unauthorized': 'กุญแจใช้ไม่ได้',
-  forbidden: 'บัญชีไม่มีสิทธิ์ใช้ข้อมูลนี้',
-  'provider-unavailable': 'ผู้ให้บริการไม่ตอบ',
-  'upstream-unavailable': 'ผู้ให้บริการไม่ตอบ',
-  'invalid-provider-response': 'ผู้ให้บริการส่งข้อมูลผิดรูปแบบ',
-  'provider-not-configured': 'ยังไม่ได้ตั้งค่ากุญแจ',
-  circuit_open: 'พักการเรียกชั่วคราว เพราะพังติดกัน',
-  no_usable_data: 'ตอบมาแต่ใช้ไม่ได้ทั้งรอบ',
-  NEWS_PROVIDER_INVALID_KEY: 'กุญแจแหล่งข่าวใช้ไม่ได้',
-  NEWS_PROVIDER_RATE_LIMITED: 'แหล่งข่าวจำกัดจำนวนครั้ง',
-  NEWS_PROVIDER_TIMEOUT: 'แหล่งข่าวตอบช้าเกินไป',
-  NEWS_PROVIDER_UPSTREAM_FAILURE: 'แหล่งข่าวไม่ตอบ',
-  http_429: 'เรียกถี่เกินที่ให้ใช้',
-  http_401: 'กุญแจใช้ไม่ได้',
-  http_403: 'กุญแจไม่มีสิทธิ์',
-  store_timeout: 'ฐานข้อมูลตอบช้าเกินไป',
-  store_error: 'เขียนฐานข้อมูลไม่ได้',
-};
-export const failureText = (code: string | null | undefined) =>
-  (code && FAILURE_TEXT[code]) || 'เรียกใช้งานไม่สำเร็จ';
-
 export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData; now: number }): OpsReport {
   const { evidence, store, now } = input;
   const storeReady = store.state === 'ready';
@@ -167,6 +146,10 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
 
   function general(id: OpsServiceId, rows: readonly OpsEventRow[], near: Sum, target: number, slowMs: number): Draft {
     if (recovering(rows)) return draft(id, 'slow', 'กำลังฟื้นตัว', 'ผ่านแล้วแต่ยังไม่ครบ 3 ครั้งติดกัน', { code: 'recovering', own: true });
+    // Not one pass and several failures running is not "now and then".
+    if (near.failed >= 3 && !near.passed && leading(rows, (row) => row.status === 'failed') >= 3) {
+      return failing(id, rows, `ไม่ผ่านเลย ${near.failed} ครั้งใน 5 นาที`);
+    }
     if (near.total && near.passed / near.total < target) {
       const code = rows.find((row) => row.status === 'failed')?.code ?? null;
       return draft(id, 'slow', 'พังเป็นบางครั้ง', `ผ่าน ${near.passed} จาก ${near.total} ครั้ง · ${failureText(code)}`, { code, own: true });
@@ -313,7 +296,7 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
     const lastAt = Math.max(...seen.map((run) => run.finishedAt));
     const worst = problems.find((problem) => problem.level === 'down') ?? problems[0];
     if (worst) {
-      return draft('cron', worst.level, worst.text, problems.map((problem) => problem.text).join(' · '), {
+      return draft('cron', worst.level, worst.text, problems.length > 1 ? problems.map((problem) => problem.text).join(' · ') : `รอบล่าสุด ${agoText(now - lastAt)}`, {
         code: worst.code, own: worst.code !== 'missed', lastAt,
       });
     }

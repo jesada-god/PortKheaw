@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { AlertTriangle, Search } from 'lucide-react';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { StatusChip } from '@/src/components/support/StatusChip';
 import { Input } from '@/src/components/ui/Input';
 import { Button } from '@/src/components/ui/Button';
@@ -154,18 +154,13 @@ export default async function AdminBillingPage({
   const detail = selected && supabase ? await loadAccountDetail(supabase, selected.user_id) : null;
 
   return (
-    <div className="min-w-0">
-      <Header
-        title="ปฏิบัติการบิลลิ่ง"
-        subtitle="ดูอย่างเดียว · ไม่มีตัวระบุของผู้ให้บริการชำระเงินและไม่มีข้อมูลบัตร"
-        back
-      />
-      <main className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-6 p-4 md:p-8">
+    <OpsPage title="บิลลิ่ง" subtitle="ดูอย่างเดียว ไม่มีข้อมูลบัตร">
+      <div className="ops-stack">
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">
           <Input
             name="q"
             defaultValue={query}
-            placeholder="ค้นหาด้วยอีเมล ชื่อ หรือ user id"
+            placeholder="อีเมล ชื่อ หรือ user id"
             aria-label="ค้นหาบัญชี"
             className="min-w-0 flex-1"
           />
@@ -184,7 +179,7 @@ export default async function AdminBillingPage({
 
         {Array.isArray(accounts) && accounts.length > 0 && (
           <section className="min-w-0 space-y-3">
-            <h2 className="text-base font-semibold text-[var(--text)]">ผลการค้นหา</h2>
+            <h2 className="ops-h2">ผลการค้นหา</h2>
             <ul className="min-w-0 space-y-2">
               {accounts.map((account) => (
                 <li
@@ -241,12 +236,12 @@ export default async function AdminBillingPage({
         {detail && (
           <>
             <section className="min-w-0 space-y-3">
-              <h2 className="text-base font-semibold text-[var(--text)]">ใบแจ้งหนี้ของบัญชีนี้</h2>
+              <h2 className="ops-h2">ใบแจ้งหนี้ของบัญชีนี้</h2>
               {detail.invoices.length === 0 ? (
                 <p className="text-sm text-[var(--text-muted)]">ยังไม่มีใบแจ้งหนี้ที่บันทึกไว้</p>
               ) : (
-                <div className="-mx-1 overflow-x-auto px-1">
-                  <table className="w-full min-w-[38rem] border-collapse text-sm">
+                <div className="ops-card">
+                  <table className="ops-table">
                     <thead>
                       <tr className="border-b border-[var(--border)] text-left text-[var(--text)]">
                         <th scope="col" className="px-3 py-2 font-medium">แพ็กเกจ</th>
@@ -259,19 +254,19 @@ export default async function AdminBillingPage({
                     <tbody>
                       {detail.invoices.map((invoice) => (
                         <tr key={invoice.invoice_ref} className="border-b border-[var(--border)] last:border-0">
-                          <td className="px-3 py-2 text-[var(--text)]">
+                          <td data-l="แพ็กเกจ" className="px-3 py-2 text-[var(--text)]">
                             {invoice.plan_key ? billingPlans[invoice.plan_key]?.name ?? invoice.plan_key : '—'}
                           </td>
-                          <td className="px-3 py-2 text-[var(--text-muted)]">
+                          <td data-l="สถานะ" className="px-3 py-2 text-[var(--text-muted)]">
                             {INVOICE_STATUS_LABEL[invoice.status] ?? invoice.status}
                           </td>
-                          <td className="px-3 py-2 tabular-nums text-[var(--text-muted)]">
+                          <td data-l="ชำระแล้ว" className="px-3 py-2 tabular-nums text-[var(--text-muted)]">
                             {displayBaht(invoice.amount_paid_minor, invoice.currency) ?? '—'}
                           </td>
-                          <td className="px-3 py-2 tabular-nums text-[var(--text-muted)]">
+                          <td data-l="คืนเงิน" className="px-3 py-2 tabular-nums text-[var(--text-muted)]">
                             {displayBaht(invoice.amount_refunded_minor, invoice.currency) ?? '—'}
                           </td>
-                          <td className="whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">
+                          <td data-l="รอบ" className="whitespace-nowrap px-3 py-2 text-[var(--text-muted)]">
                             {when(invoice.period_end)}
                           </td>
                         </tr>
@@ -283,7 +278,7 @@ export default async function AdminBillingPage({
             </section>
 
             <section className="min-w-0 space-y-3">
-              <h2 className="text-base font-semibold text-[var(--text)]">ประวัติ webhook</h2>
+              <h2 className="ops-h2">ประวัติ webhook</h2>
               {detail.webhooks.length === 0 ? (
                 <p className="text-sm text-[var(--text-muted)]">ยังไม่มีเหตุการณ์ที่บันทึกไว้</p>
               ) : (
@@ -304,7 +299,7 @@ export default async function AdminBillingPage({
         )}
 
         <section className="min-w-0 space-y-3">
-          <h2 className="text-base font-semibold text-[var(--text)]">
+          <h2 className="ops-h2">
             รายการที่ต้องตรวจสอบ ({issues.length})
           </h2>
           {issues.length === 0 ? (
@@ -351,8 +346,8 @@ export default async function AdminBillingPage({
             </ul>
           )}
         </section>
-      </main>
-    </div>
+      </div>
+    </OpsPage>
   );
 }
 

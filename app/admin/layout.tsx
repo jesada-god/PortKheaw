@@ -1,4 +1,7 @@
+import { OpsShell } from '@/src/components/admin/ops/OpsShell';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
+import { loadOpsCounts } from '@/src/lib/ops/counts';
+import '@/src/components/admin/ops/ops.css';
 
 /**
  * The operator console's outermost gate.
@@ -40,5 +43,6 @@ export default async function AdminLayout({ children }: { children: React.ReactN
    * mutations refuse independently of all three.
    */
   await requireAdminPage({ assurance: 'exempt' });
-  return <>{children}</>;
+  // Not awaited: a badge must never hold a page back.
+  return <OpsShell counts={loadOpsCounts()}>{children}</OpsShell>;
 }
