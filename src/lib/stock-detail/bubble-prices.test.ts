@@ -22,9 +22,10 @@ describe('loadBubblePrices', () => {
     mocks.loadPortfolioPrices.mockResolvedValue(new Map([['NVDA', share(110, 10)], ['AAPL', share(null, null, 'CLOSED')]]));
     await expect(loadBubblePrices(['NVDA', 'AAPL'])).resolves.toEqual({
       open: true,
+      stream: ['NVDA'],
       quotes: [
-        { symbol: 'NVDA', price: 110, prevClose: 100 },
-        { symbol: 'AAPL', price: null, prevClose: null },
+        { symbol: 'NVDA', price: 110, prevClose: 100, trading: true },
+        { symbol: 'AAPL', price: null, prevClose: null, trading: false },
       ],
     });
   });
@@ -32,9 +33,14 @@ describe('loadBubblePrices', () => {
   it('never sends crypto to the US share loader, and calls it open around the clock', async () => {
     mocks.loadContinuousAcceptedMarket.mockResolvedValue({ data: { price: 90, previousClose: 100 } });
     await expect(loadBubblePrices(['BTC-USD'])).resolves.toEqual({
-      open: true, quotes: [{ symbol: 'BTC-USD', price: 90, prevClose: 100 }],
+      open: true, stream: [], quotes: [{ symbol: 'BTC-USD', price: 90, prevClose: 100, trading: true }],
     });
     expect(mocks.loadPortfolioPrices).not.toHaveBeenCalled();
+  });
+
+  it('streams nothing outside the regular session', async () => {
+    mocks.loadPortfolioPrices.mockResolvedValue(new Map([['NVDA', share(110, 10, 'POST')]]));
+    await expect(loadBubblePrices(['NVDA'])).resolves.toMatchObject({ open: true, stream: [], quotes: [{ trading: false }] });
   });
 
   it('says closed when no bubble can move', async () => {

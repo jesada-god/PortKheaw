@@ -23,6 +23,7 @@ import {
   isDevelopment,
   isOriginAllowed,
   isUpstreamReady,
+  LIST_PRICE_INTERVAL_MS,
   MAX_CONNECTIONS_PER_IP,
   MAX_MALFORMED_FRAMES,
   MAX_MESSAGE_BYTES,
@@ -30,11 +31,13 @@ import {
   MAX_TOTAL_CONNECTIONS,
   READY_PATH,
   resolveAllowedOrigins,
+  resolveClientAddress,
   resolveGatewayPort,
   sanitizeError,
   SlidingWindowRateLimiter,
   SUBSCRIBE_RATE_LIMIT,
   SUBSCRIBE_RATE_WINDOW_MS,
+  SYMBOLS_RESERVED_FOR_STOCK_PAGES,
   WATCHDOG_INTERVAL_MS,
   WS_PATH,
 } from './runtime';
@@ -149,6 +152,7 @@ function main(): void {
     bootstrapSnapshot,
     tracer,
     maxSubscriptionsPerClient: MAX_SUBSCRIPTIONS_PER_CLIENT,
+    listClients: { reservedSymbols: SYMBOLS_RESERVED_FOR_STOCK_PAGES },
     maxMalformedFrames: MAX_MALFORMED_FRAMES,
     onClientClosed: (reason) => log('info', `peerClosed reason=${reason} open=${capacityGuard.openConnections}`),
     verifyIdentity: identityVerifier
@@ -239,7 +243,7 @@ function main(): void {
       return rejectUpgrade(socket, 403, 'Forbidden');
     }
 
-    const ip = req.socket.remoteAddress ?? 'unknown';
+    const ip = resolveClientAddress(req.headers['x-real-ip'], req.socket.remoteAddress);
     if (!connectionGuard.allow(ip)) {
       log('error', 'rejected upgrade: connection rate exceeded');
       return rejectUpgrade(socket, 429, 'Too Many Requests');
@@ -292,6 +296,7 @@ function main(): void {
     });
   }, WATCHDOG_INTERVAL_MS);
   watchdog.unref();
+  setInterval(() => hub.flushListPrices(), LIST_PRICE_INTERVAL_MS).unref();
 
   // --- Ordered teardown for signals + fatal errors ---
   const lifecycle = new GatewayLifecycle({

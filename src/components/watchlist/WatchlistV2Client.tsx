@@ -14,10 +14,12 @@ import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { useToast } from '@/src/components/ui/Toast';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
+import { useLivePrices } from '@/src/hooks/useLivePrices';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { STATUS_PRESENTATION } from '@/src/lib/presentation/status';
 import { StatusMark } from '@/src/components/ui/StatusLabel';
 import { checkWatchlistName } from '@/src/lib/watchlist/naming';
+import { withLivePrice } from '@/src/lib/watchlist/live';
 import { sortRowsByTrend, type WatchlistRow } from '@/src/lib/watchlist/rows';
 import type { WatchlistSummary } from '@/src/lib/watchlist/types';
 
@@ -126,7 +128,7 @@ function DetailRow({ row }: { row: WatchlistRow }) {
 export function WatchlistV2Client({
   watchlist,
   lists,
-  rows,
+  rows: renderedRows,
 }: {
   watchlist: { id: string; name: string };
   lists: WatchlistSummary[];
@@ -143,6 +145,12 @@ export function WatchlistV2Client({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [, startTransition] = useTransition();
 
+  const symbols = useMemo(() => renderedRows.map((row) => row.symbol), [renderedRows]);
+  const livePrices = useLivePrices(symbols);
+  const rows = useMemo(
+    () => renderedRows.map((row) => withLivePrice(row, livePrices.get(row.symbol))),
+    [renderedRows, livePrices],
+  );
   const cardRows = useMemo(() => sortRowsByTrend(rows), [rows]);
   /*
     The last list cannot be deleted. The rule is enforced in
