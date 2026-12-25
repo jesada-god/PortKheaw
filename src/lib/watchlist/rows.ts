@@ -29,8 +29,7 @@
  */
 
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
-import type { StatusLevel } from '@/src/lib/presentation/status';
-import { trendProminence, watchlistTrend, type WatchlistTrend } from './trend';
+import { watchlistTrend, type WatchlistTrend } from './trend';
 import type { WatchlistDayChange } from './day-change';
 
 /** The four numbers the expanded row adds, each absent rather than guessed. */
@@ -126,32 +125,4 @@ export function buildWatchlistRow(input: WatchlistRowInput): WatchlistRow {
     trend: watchlistTrend(input.signal),
     expanded: detailFromSignal(input.signal, input.volume, input.earningsDays),
   };
-}
-
-/**
- * Mobile order: the most pronounced trends first.
- *
- * A phone shows three or four rows at a time, so the order IS the interface —
- * whatever is at the top is what most readers will ever see. "เด่นสุด" is how
- * strongly the reading commits, not how good it is, so a 🔴 sorts alongside a
- * 🟢: a holding that is falling hard is the row a reader most needs to reach,
- * and an order that buried it under every flat symbol would be optimistic in
- * the one place optimism costs something.
- *
- * Rows with no reading sort LAST, never among the calm ones. That is
- * `trendProminence`'s floor, and it is the same rule as `status.ts`'s "missing
- * data never reads as good news" applied to position rather than to colour.
- *
- * Ties break by symbol so the order is TOTAL: two rows can never swap between
- * renders, which on a list that re-sorts as quotes arrive would look like the
- * page rearranging itself under the reader's thumb.
- *
- * Sorts a copy. The caller's array is never mutated.
- */
-export function sortRowsByTrend<T extends { symbol: string; trend: { level: StatusLevel } }>(
-  rows: readonly T[],
-): T[] {
-  return [...rows].sort((left, right) =>
-    trendProminence(right.trend.level) - trendProminence(left.trend.level)
-    || left.symbol.localeCompare(right.symbol));
 }

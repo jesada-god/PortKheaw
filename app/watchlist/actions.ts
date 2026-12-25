@@ -133,10 +133,10 @@ export async function createWatchlistAction(rawName: string): Promise<WatchlistA
   const repo = await repository();
   if (!repo) return unauthorized;
   try {
-    await repo.create(checked.normalized);
+    const watchlistId = await repo.create(checked.normalized);
     revalidatePath('/watchlist');
     revalidatePath('/');
-    return { ok: true };
+    return { ok: true, watchlistId };
   } catch (error) {
     return failure(error, 'มีรายการชื่อนี้อยู่แล้ว ใช้ชื่ออื่น');
   }

@@ -14,6 +14,7 @@ vi.mock('next/navigation', () => ({
 }));
 vi.mock('@/app/watchlist/actions', () => ({
   addWatchlistItemAction: vi.fn(),
+  createWatchlistAction: vi.fn(),
   removeWatchlistItemAction: vi.fn(),
 }));
 
@@ -111,7 +112,7 @@ const props: React.ComponentProps<typeof StockDetailClient> = {
   extendedQuote: null,
   providerConfigured: true,
   liveGatewayAvailable: true,
-  initialWatched: true,
+  watchlists: { lists: [{ id: 'l', name: 'หลัก', symbols: ['RKLB'] }], multiple: false },
   technicalIndicatorsEnabled: false,
   advancedChartTypesEnabled: false,
   extendedIndicatorsEnabled: false,

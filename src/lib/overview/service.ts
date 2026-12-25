@@ -480,6 +480,28 @@ async function sparkline(symbol: string): Promise<number[]> {
   }
 }
 
+/** How many stocks on the watchlist page get a line. Each one costs a provider call. */
+export const WATCHLIST_LINE_LIMIT = 20;
+const lineCache = new SharedRequestCache();
+
+/**
+ * The day's line per symbol, shared by every reader and reused for longer than the
+ * candles themselves: a thumbnail does not need the last minute. An empty answer is
+ * asked again soon.
+ */
+export async function loadDayLines(symbols: readonly string[]): Promise<Record<string, number[]>> {
+  const wanted = [...new Set(symbols)].slice(0, WATCHLIST_LINE_LIMIT);
+  return Object.fromEntries(await mapWithConcurrency(wanted, 4, async (symbol) => {
+    const { value } = await lineCache.resolve(
+      `day-line:${symbol}`,
+      () => sparkline(symbol),
+      { freshMs: 5 * 60_000, staleMs: 0, errorMs: 60_000 },
+      (points) => (points.length > 1 ? 5 * 60_000 : 60_000),
+    );
+    return [symbol, value] as const;
+  }));
+}
+
 export async function loadWatchlistPrices(
   symbols: readonly string[],
   now = new Date(),

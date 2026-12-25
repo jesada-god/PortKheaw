@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { symbolSchema } from '@/src/lib/market-data/validation';
 import { getFxRate } from '@/src/lib/market-data/fx/service';
 import { createClient } from '@/src/lib/supabase/server';
-import { WatchlistRepository } from '@/src/lib/watchlist/repository';
+import { loadWatchlistChoices } from '@/src/lib/watchlist/choices';
 import { StockDetailClient } from '@/src/components/stock/StockDetailClient';
 import { loadEntitledMarketSignal } from '@/src/lib/analytics/market-signal/entitled-service';
 import { isEarningsDateConfirmed, loadEarningsDateNotice } from '@/src/lib/analytics/earnings/confirmation';
@@ -27,17 +27,6 @@ import {
   supportResistanceEnabled,
   technicalIndicatorsEnabled,
 } from '@/src/config/features';
-
-async function isWatched(symbol: string): Promise<boolean> {
-  const client = await createClient();
-  if (!client) return false;
-  try {
-    return (await new WatchlistRepository(client).getDefault())
-      .items.some((item) => item.symbol === symbol);
-  } catch {
-    return false;
-  }
-}
 
 export default async function StockDetailPage({
   params,
@@ -84,7 +73,7 @@ export default async function StockDetailPage({
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
-    isWatched(symbol),
+    createClient().then(loadWatchlistChoices),
     loadEntitledMarketSignal(symbol, entitlement.effectiveAccessTier, signalCapability),
     getInstrumentPresentationMetadata([symbol]),
     /*
@@ -141,7 +130,7 @@ export default async function StockDetailPage({
       extendedQuote={snapshot.extendedQuote}
       providerConfigured={snapshot.instrument.assetType === 'crypto' || marketDataGatewayConfigured()}
       liveGatewayAvailable={liveGatewayResult.status !== 'fulfilled' || liveGatewayResult.value}
-      initialWatched={watchResult.status === 'fulfilled' ? watchResult.value : false}
+      watchlists={watchResult.status === 'fulfilled' ? watchResult.value : { lists: [], multiple: false }}
       technicalIndicatorsEnabled={technicalIndicatorsEnabled()}
       advancedChartTypesEnabled={advancedChartTypesEnabled()}
       extendedIndicatorsEnabled={extendedIndicatorsEnabled()}

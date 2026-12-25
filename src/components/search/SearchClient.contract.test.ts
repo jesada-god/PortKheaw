@@ -32,9 +32,9 @@ describe('search result contract', () => {
   });
 
   it('marks a symbol that is already followed, from server state rather than a guess', () => {
-    expect(page).toContain('WatchlistRepository');
-    expect(page).toContain('watchedSymbols={watchedSymbols}');
-    expect(client).toContain('watched.has(result.symbol)');
+    expect(page).toContain('loadWatchlistChoices(');
+    expect(page).toContain('watchlists={watchlists}');
+    expect(client).toContain('picker.isWatched(result.symbol)');
   });
 
   it('reuses the existing search endpoint rather than a new backend', () => {

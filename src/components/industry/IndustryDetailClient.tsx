@@ -15,11 +15,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, useTransition } from 'react';
-import {
-  addWatchlistItemAction,
-  removeWatchlistItemAction,
-} from '@/app/watchlist/actions';
+import { useEffect, useMemo, useState } from 'react';
 import { BackButton } from '@/src/components/layout/BackButton';
 import { useEntryState } from '@/src/hooks/useEntryState';
 import Header from '@/src/components/layout/Header';
@@ -31,11 +27,8 @@ import type {
 } from '@/src/lib/overview/types';
 import { OVERVIEW_STATUS_COPY } from '@/src/lib/overview/presentation';
 import { formatBangkokDateTime } from '@/src/lib/presentation/datetime';
-import { useToast } from '@/src/components/ui/Toast';
-import {
-  beginWatchlistChange,
-  rollbackWatchlistChange,
-} from '@/src/lib/watchlist/optimistic';
+import { useWatchlistPicker } from '@/src/components/watchlist/useWatchlistPicker';
+import type { WatchlistChoices } from '@/src/lib/watchlist/types';
 
 type Tab = 'gainers' | 'losers' | 'volume' | 'all';
 type Sort = 'percent' | 'price' | 'volume' | 'name' | 'market-cap';
@@ -118,21 +111,18 @@ function ChartView({ result }: { result: IndustryChartResult }) {
 
 export function IndustryDetailClient({
   industry,
-  watchedSymbols,
+  watchlists,
   slug,
 }: {
   industry: IndustryGroup | null;
-  watchedSymbols: string[];
+  watchlists: WatchlistChoices;
   slug: string;
 }) {
   const router = useRouter();
-  const { addToast } = useToast();
+  const picker = useWatchlistPicker(watchlists);
   const [tab, setTab] = useEntryState<Tab>('industry-tab', 'gainers');
   const [sort, setSort] = useEntryState<Sort>('industry-sort', 'percent');
   const [query, setQuery] = useEntryState('industry-query', '');
-  const [watched, setWatched] = useState(() => new Set(watchedSymbols));
-  const [savingSymbols, setSavingSymbols] = useState(() => new Set<string>());
-  const [, startTransition] = useTransition();
   const [page, setPage] = useEntryState('industry-page', 1);
   const [timeframe, setTimeframe] = useEntryState<IndustryTimeframe>('industry-range', '1D');
   const [charts, setCharts] = useState<Partial<Record<
@@ -213,29 +203,6 @@ export function IndustryDetailClient({
       });
     return () => controller.abort();
   }, [industry, slug, timeframe]);
-
-  const toggleWatchlist = (symbol: string) => {
-    const change = beginWatchlistChange(watched, symbol);
-    const removing = change.wasWatched;
-    setWatched(change.next);
-    setSavingSymbols((current) => new Set(current).add(symbol));
-    startTransition(async () => {
-      const result = removing
-        ? await removeWatchlistItemAction(symbol)
-        : await addWatchlistItemAction(symbol);
-      if (!result.ok) {
-        setWatched((current) => rollbackWatchlistChange(current, change));
-        addToast({ title: 'บันทึกรายการติดตามไม่สำเร็จ', message: result.message, type: 'error' });
-      } else {
-        addToast({ title: removing ? `นำ ${symbol} ออกจากรายการติดตามแล้ว` : `เพิ่ม ${symbol} เข้ารายการติดตามแล้ว`, type: 'success' });
-      }
-      setSavingSymbols((current) => {
-        const next = new Set(current);
-        next.delete(symbol);
-        return next;
-      });
-    });
-  };
 
   if (!industry) {
     return (
@@ -503,21 +470,21 @@ export function IndustryDetailClient({
                   </Link>
                   <button
                     type="button"
-                    disabled={savingSymbols.has(price.symbol)}
-                    aria-label={watched.has(price.symbol) ? `นำ ${price.symbol} ออกจากรายการติดตาม` : `เพิ่ม ${price.symbol} เข้ารายการติดตาม`}
-                    aria-pressed={watched.has(price.symbol)}
+                    disabled={picker.isPending(price.symbol)}
+                    aria-label={picker.isWatched(price.symbol) ? `นำ ${price.symbol} ออกจากรายการติดตาม` : `เพิ่ม ${price.symbol} เข้ารายการติดตาม`}
+                    aria-pressed={picker.isWatched(price.symbol)}
                     onClick={(event) => {
                       event.stopPropagation();
-                      toggleWatchlist(price.symbol);
+                      picker.press(price.symbol);
                     }}
                     onKeyDown={(event) => event.stopPropagation()}
                     className={`flex min-h-11 min-w-11 items-center justify-center rounded-xl ${
-                      watched.has(price.symbol)
+                      picker.isWatched(price.symbol)
                         ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                         : 'text-[var(--text-muted)] hover:bg-[var(--surface-hover)]'
                     }`}
                   >
-                    <Star size={18} fill={watched.has(price.symbol) ? 'currentColor' : 'none'} />
+                    <Star size={18} fill={picker.isWatched(price.symbol) ? 'currentColor' : 'none'} />
                   </button>
                 </div>
               </article>
@@ -549,6 +516,7 @@ export function IndustryDetailClient({
             </nav>
           )}
         </section>
+        {picker.sheet}
       </main>
     </div>
   );

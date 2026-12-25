@@ -1,3 +1,5 @@
+import { Suspense } from 'react';
+import { z } from 'zod';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import Header from '@/src/components/layout/Header';
 import { WatchlistClient } from '@/src/components/watchlist/WatchlistClient';
@@ -7,18 +9,33 @@ import { createClient } from '@/src/lib/supabase/server';
 import { WatchlistRepository } from '@/src/lib/watchlist/repository';
 import type { WatchlistQuote } from '@/src/lib/watchlist/types';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
-import { loadOverviewPrice, mapWithConcurrency } from '@/src/lib/overview/service';
-import { loadUpcomingEarnings, upcomingEarningsSymbols } from '@/src/lib/upcoming/service';
+import { loadDayLines, loadOverviewPrice, mapWithConcurrency } from '@/src/lib/overview/service';
+import { loadUpcomingEarnings, UPCOMING_EARNINGS_SYMBOL_LIMIT, upcomingEarningsSymbols } from '@/src/lib/upcoming/service';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { watchlistV2Enabled } from '@/src/config/features';
 import { WHAT_CHANGED_LIMIT } from '@/src/lib/watchlist/what-changed';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
-import { loadWatchlistView } from '@/src/lib/watchlist/service';
+import { loadWatchlistPage } from '@/src/lib/watchlist/service';
+import { loadWatchlistChoices } from '@/src/lib/watchlist/choices';
+import type { WhatChangedSection } from '@/src/lib/watchlist/what-changed-service';
 
 const unavailable: WatchlistQuote = {
   quote: null,
   freshness: { status: 'unavailable', asOf: null, maxAgeSeconds: null },
 };
+
+/** Renders nothing when the section is off, and nothing on a quiet day. */
+async function WhatChanged({ section }: { section: Promise<WhatChangedSection | null> }) {
+  const changed = await section;
+  return changed && (
+    <WhatChangedCard
+      items={changed.items}
+      session={changed.session}
+      sessionDate={changed.sessionDate}
+      limit={WHAT_CHANGED_LIMIT}
+    />
+  );
+}
 
 export default async function WatchlistPage({
   searchParams,
@@ -37,13 +54,16 @@ export default async function WatchlistPage({
    * further down would pay for both and show one.
    */
   if (watchlistV2Enabled()) {
-    const requested = (await searchParams).list ?? null;
-    const [lists, watchlist, entitlement] = await Promise.all([
-      repository.listAll(),
+    const requested = z.string().uuid().safeParse((await searchParams).list).data ?? null;
+    const [choices, homeListId, watchlist, entitlement] = await Promise.all([
+      loadWatchlistChoices(client),
+      repository.ensureDefault(),
       repository.getForRequest(requested),
       resolvePageEntitlement(),
     ]);
-    const view = await loadWatchlistView({
+    const symbols = watchlist.items.map((item) => item.symbol);
+    const lines = loadDayLines(symbols).catch(() => ({}));
+    const view = await loadWatchlistPage({
       client,
       watchlist,
       tier: entitlement.effectiveAccessTier,
@@ -52,25 +72,24 @@ export default async function WatchlistPage({
       <div className="min-w-0">
         <Header title="รายการติดตาม" subtitle="ติดตามหุ้นที่คุณสนใจ พร้อมราคาและแนวโน้มล่าสุด" />
         <div className="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-8">
-          {/*
-            Above the rows, and absent entirely when there is nothing to say.
-            `view.whatChanged` is null when the flag is off and carries an empty
-            list on a quiet day; the card renders nothing for either, so this
-            page has no "nothing changed" state to lay out.
-          */}
-          {view.whatChanged && (
-            <WhatChangedCard
-              items={view.whatChanged.items}
-              session={view.whatChanged.session}
-              sessionDate={view.whatChanged.sessionDate}
-              limit={WHAT_CHANGED_LIMIT}
-            />
-          )}
           <WatchlistV2Client
+            key={watchlist.id}
             watchlist={{ id: watchlist.id, name: watchlist.name }}
-            lists={lists}
+            choices={choices}
+            homeListId={homeListId}
             rows={view.rows}
+            showsTrend={view.showsTrend}
+            showsEarnings={symbols.length <= UPCOMING_EARNINGS_SYMBOL_LIMIT}
+            signals={view.signals}
+            lines={lines}
           />
+          {/*
+            Below the rows: it arrives late, and above them it would push the list down.
+            Keyed by the list, or switching lists would wait for it before showing any row.
+          */}
+          <Suspense key={`changed-${watchlist.id}`} fallback={null}>
+            <WhatChanged section={view.whatChanged} />
+          </Suspense>
         </div>
       </div>
     );

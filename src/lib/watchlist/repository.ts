@@ -2,7 +2,7 @@ import 'server-only';
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/src/types/database';
-import type { WatchlistItemRecord, WatchlistRecord, WatchlistSummary } from './types';
+import type { WatchlistItemRecord, WatchlistMembership, WatchlistRecord, WatchlistSummary } from './types';
 
 /**
  * Reading and writing a reader's watchlists.
@@ -62,6 +62,12 @@ export class WatchlistRepository {
    * is a label briefly ahead of the page rather than a wrong one.
    */
   async listAll(): Promise<WatchlistSummary[]> {
+    return (await this.memberships()).map(({ id, name, createdAt, symbols }) => (
+      { id, name, createdAt, itemCount: symbols.length }));
+  }
+
+  /** The same lists in the same order, with the symbols each one holds. */
+  async memberships(): Promise<(WatchlistMembership & { createdAt: string })[]> {
     await this.ensureDefault();
     const { data: lists, error } = await this.client
       .from('watchlists')
@@ -73,21 +79,19 @@ export class WatchlistRepository {
 
     const { data: items, error: itemsError } = await this.client
       .from('watchlist_items')
-      .select('watchlist_id')
+      .select('watchlist_id, symbol')
       .in('watchlist_id', lists.map((list) => list.id));
     if (itemsError) throw itemsError;
 
-    const counts = new Map<string, number>();
-    for (const item of items ?? []) {
-      counts.set(item.watchlist_id, (counts.get(item.watchlist_id) ?? 0) + 1);
-    }
+    const symbols = new Map<string, string[]>(lists.map((list) => [list.id, []]));
+    for (const item of items ?? []) symbols.get(item.watchlist_id)?.push(item.symbol);
 
     return lists.map((row) => ({
       id: row.id,
       name: row.name,
       createdAt: row.created_at,
-      // Absent means zero: an empty list is a normal state, not a failed count.
-      itemCount: counts.get(row.id) ?? 0,
+      // An empty list is a normal state, not a failed count.
+      symbols: symbols.get(row.id) ?? [],
     }));
   }
 

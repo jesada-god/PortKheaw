@@ -1,18 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { History, Plus, Search, Star, X } from 'lucide-react';
+import { History, Search, Star, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEntryState } from '@/src/hooks/useEntryState';
 import { Tabs } from '@/src/components/ui/Tabs';
-import { useToast } from '@/src/components/ui/Toast';
 import { DataState, reportDataError, type DataStateKind } from '@/src/components/ui/DataState';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { StatusLabel } from '@/src/components/ui/StatusLabel';
 import { statusFromChangePercent } from '@/src/lib/presentation/status';
 import { useStore } from '@/src/store/useStore';
 import type { MarketDataEnvelope, Quote, SymbolSearchResult } from '@/src/lib/market-data/types';
-import { addWatchlistItemAction } from '@/app/watchlist/actions';
+import { useWatchlistPicker } from '@/src/components/watchlist/useWatchlistPicker';
+import type { WatchlistChoices } from '@/src/lib/watchlist/types';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
 
@@ -61,15 +61,14 @@ function ResultsSkeleton() {
   );
 }
 
-export function SearchClient({ watchedSymbols }: { watchedSymbols: readonly string[] }) {
+export function SearchClient({ watchlists }: { watchlists: WatchlistChoices }) {
   const router = useRouter();
   const { recentSearches, addRecentSearch, clearRecentSearches } = useStore();
-  const { addToast } = useToast();
+  const picker = useWatchlistPicker(watchlists);
   const [query, setQuery] = useEntryState('search-query', '');
   const [activeTab, setActiveTab] = useEntryState('search-tab', 'ALL');
   const [results, setResults] = useState<SymbolSearchResult[]>([]);
   const [prices, setPrices] = useState<Record<string, Quote>>({});
-  const [watched, setWatched] = useState<Set<string>>(() => new Set(watchedSymbols));
   /*
    * ONE state field, not a `loading` boolean beside an `error` string.
    *
@@ -148,17 +147,6 @@ export function SearchClient({ watchedSymbols }: { watchedSymbols: readonly stri
     if (!value.trim()) { requestId.current += 1; setResults([]); setState('ready'); }
   }
 
-  async function addToWatchlist(event: React.MouseEvent, result: SymbolSearchResult) {
-    event.stopPropagation();
-    if (!isOnline) { addToast({ title: 'เพิ่มรายการติดตามไม่ได้ขณะออฟไลน์', type: 'error' }); return; }
-    if (result.status === 'delisted') { addToast({ title: `${result.symbol} เลิกซื้อขายแล้ว`, message: 'ไม่สามารถเพิ่ม Symbol นี้เป็นรายการใหม่ได้', type: 'error' }); return; }
-    const response = await addWatchlistItemAction(result.symbol);
-    if (response.ok) setWatched((current) => new Set(current).add(result.symbol));
-    addToast(response.ok
-      ? { title: `เพิ่ม ${result.symbol} เข้ารายการติดตามแล้ว`, type: 'success' }
-      : { title: 'เพิ่มไม่สำเร็จ', message: response.message, type: 'error' });
-  }
-
   return <div className="mx-auto max-w-3xl space-y-6 p-4 md:p-8">
     <div className="relative">
       <Search aria-hidden="true" className="absolute left-4 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" size={20} />
@@ -177,20 +165,20 @@ export function SearchClient({ watchedSymbols }: { watchedSymbols: readonly stri
       >
         {results.map((result) => {
           const quote = prices[result.symbol];
-          const inList = watched.has(result.symbol);
+          const inList = picker.isWatched(result.symbol);
           const changePercent = quote?.changePercent ?? null;
-          return <button
-            key={`${result.symbol}-${result.exchange ?? ''}`}
+          // A stock no longer traded can be taken out of a list, never put in.
+          const blocked = !isOnline || picker.isPending(result.symbol) || (result.status === 'delisted' && !inList);
+          return <div key={`${result.symbol}-${result.exchange ?? ''}`} className="flex min-w-0 items-center border-b border-[var(--hairline)] pr-2 last:border-0 hover:bg-[var(--surface-hover)]">
+          <button
+            type="button"
             onClick={() => openSymbol(result.symbol)}
             data-testid={`search-result-${result.symbol}`}
-            className="flex min-h-16 w-full items-center gap-3 border-b border-[var(--hairline)] p-4 text-left last:border-0 hover:bg-[var(--surface-hover)]"
+            className="flex min-h-16 min-w-0 flex-1 items-center gap-3 py-4 pl-4 pr-2 text-left"
           >
             <InstrumentLogo symbol={result.symbol} companyName={result.name} logoUrl={result.logoUrl ?? null} size={40} />
             <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 font-bold text-[var(--text)]">{result.symbol}</span>
-                {inList && <Star aria-label="อยู่ในรายการติดตามแล้ว" size={13} className="shrink-0 text-[var(--accent)]" fill="currentColor" />}
-              </span>
+              <span className="block truncate font-bold text-[var(--text)]">{result.symbol}</span>
               <span className="block truncate text-sm text-[var(--text-secondary)]">{result.name}</span>
               <span className="block truncate text-xs text-[var(--text-muted)]">{result.assetType}{result.exchange ? ` · ${result.exchange}` : ''}</span>
             </span>
@@ -217,8 +205,19 @@ export function SearchClient({ watchedSymbols }: { watchedSymbols: readonly stri
                 เลิกซื้อขายแล้ว
               </span>
             )}
-            <span role="button" aria-label={`เพิ่ม ${result.symbol} เข้ารายการติดตาม`} aria-disabled={!isOnline || inList || result.status === 'delisted'} onClick={(event) => void addToWatchlist(event, result)} className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full ${!isOnline || inList || result.status === 'delisted' ? 'cursor-not-allowed text-[var(--text-muted)] opacity-50' : 'text-[var(--text-muted)] hover:bg-[var(--accent-soft)] hover:text-[var(--accent)]'}`}><Plus aria-hidden="true" size={20} /></span>
-          </button>;
+          </button>
+          <button
+            type="button"
+            disabled={blocked}
+            aria-pressed={inList}
+            aria-label={inList ? `นำ ${result.symbol} ออกจากรายการติดตาม` : `เพิ่ม ${result.symbol} เข้ารายการติดตาม`}
+            onClick={() => picker.press(result.symbol)}
+            data-testid={`search-follow-${result.symbol}`}
+            className={`press flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-[var(--accent-soft)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 ${inList ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`}
+          >
+            <Star aria-hidden="true" size={20} fill={inList ? 'currentColor' : 'none'} />
+          </button>
+          </div>;
         })}
       </DataState>
     </div> : <div className="panel min-w-0 p-6">
@@ -230,5 +229,6 @@ export function SearchClient({ watchedSymbols }: { watchedSymbols: readonly stri
         ? <div className="flex flex-wrap gap-2">{recentSearches.map((term) => <button key={term} onClick={() => updateQuery(term)} className="min-h-11 rounded-[var(--radius-control)] bg-[var(--surface-elevated)] px-3 text-xs text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]">{term}</button>)}</div>
         : <p className="text-sm text-[var(--text-muted)]">ไม่มีประวัติการค้นหา</p>}
     </div>}
+    {picker.sheet}
   </div>;
 }
