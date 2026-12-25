@@ -3,8 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { Database } from '@/src/types/database';
+import type { OpsWeek, OpsWeekAnswer } from './history';
 import { isMissingOpsSchema } from './sink';
-import { OPS_JOBS, OPS_SERVICES, OPS_STATUSES, type OpsReport, type OpsStoreData, type OpsStoreState } from './types';
+import { OPS_JOBS, OPS_SERVICES, OPS_STATUSES, type OpsReport, type OpsServiceState, type OpsStoreData, type OpsStoreState } from './types';
 
 const time = z.string().transform((value, context) => {
   const parsed = Date.parse(value);
@@ -40,6 +41,27 @@ const snapshot = z.object({
   }))),
   ai_paused_until: time.nullable(),
 });
+
+const week = z.object({
+  slot: z.number(),
+  rows: z.array(z.object({
+    slot: z.number(), service: z.enum(OPS_SERVICES), passed: z.number(), failed: z.number(), empty: z.number(),
+    ms_total: z.number(), ms_count: z.number(),
+  }).transform(({ ms_total: msTotal, ms_count: msCount, ...row }) => ({ ...row, msTotal, msCount }))),
+});
+export const parseOpsWeek = (raw: unknown): OpsWeek | null => week.safeParse(raw).data ?? null;
+
+/** Read when an operator opens the week, not with the five-second look. */
+export async function readOpsWeek(client: SupabaseClient<Database>): Promise<OpsWeekAnswer> {
+  try {
+    const { data, error } = await client.rpc('admin_ops_history').abortSignal(AbortSignal.timeout(5_000));
+    if (error) return { state: isMissingOpsSchema(error.code) ? 'missing' : 'unavailable' };
+    const parsed = parseOpsWeek(data);
+    return parsed ? { state: 'ready', week: parsed } : { state: 'unavailable' };
+  } catch {
+    return { state: 'unavailable' };
+  }
+}
 
 export const unreadStore = (state: OpsStoreState): OpsStoreData => ({
   state, lastId: 0, events: [], minutes: [], recent: [], jobs: [], incidents: [], aiPausedUntil: null,
@@ -85,11 +107,18 @@ export async function readAiPausedUntil(): Promise<number | null> {
 }
 
 /** Only root causes become incidents; a follower is part of the incident that caused it. */
-export async function syncOpsIncidents(client: SupabaseClient<Database>, report: OpsReport, build: string | null): Promise<void> {
+export async function syncOpsIncidents(
+  client: SupabaseClient<Database>, report: OpsReport, build: string | null, startOf: (state: OpsServiceState) => number | null,
+): Promise<void> {
   await client.rpc('ops_sync_incidents', {
-    p_open: report.services.filter((state) => state.cause === 'root').map((state) => ({
-      service: state.id, code: state.code ?? 'unknown', level: state.level, headline: state.headline, build,
-    })),
+    p_open: report.services.filter((state) => state.cause === 'root').map((state) => {
+      const start = startOf(state);
+      return {
+        service: state.id, code: state.code ?? 'unknown', level: state.level, headline: state.headline, build,
+        // Ignored by the function until 202612250004 is run.
+        opened_at: start === null ? null : new Date(start).toISOString(),
+      };
+    }),
     p_measured: report.services.filter((state) => state.level !== 'none' && state.cause !== 'follow').map((state) => state.id),
   }).abortSignal(AbortSignal.timeout(2_000));
 }

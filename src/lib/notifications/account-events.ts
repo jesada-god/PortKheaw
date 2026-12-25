@@ -52,7 +52,9 @@ export type AccountNotificationKind =
   | 'admin_dispute_opened'
   | 'admin_webhook_dead_letter'
   | 'admin_reconciliation_issues'
-  | 'admin_reconciliation_failed';
+  | 'admin_reconciliation_failed'
+  | 'admin_service_down'
+  | 'admin_service_recovered';
 
 export interface AccountNotification {
   kind: AccountNotificationKind;
@@ -544,5 +546,45 @@ export function adminReconciliationFailedNotification(input: {
     observedAt: input.observedAt,
     idempotencyKey: `admin-reconciliation-failed:${input.providerMode}:${input.localDate}`,
     extra: { localDate: input.localDate, errorCode: input.errorCode },
+  });
+}
+
+const bangkokClock = (value: string) => new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok',
+}).format(new Date(value));
+
+interface ServiceIncident {
+  incidentId: number;
+  service: string;
+  name: string;
+  headline: string;
+  openedAt: string;
+  /** The database's clock at the moment of asking; quiet hours are judged by it. */
+  observedAt: string;
+}
+
+/** A part of the product stopped working through a fault of its own. One an incident. */
+export function adminServiceDownNotification(input: ServiceIncident): AccountNotification {
+  return notification({
+    kind: 'admin_service_down',
+    title: `${input.name}ขัดข้อง`,
+    message: `${input.headline} · เริ่ม ${bangkokClock(input.openedAt)} น.`,
+    href: '/admin/reliability',
+    observedAt: input.observedAt,
+    idempotencyKey: `admin-ops-down:${input.incidentId}:${Date.parse(input.openedAt)}`,
+    extra: { service: input.service },
+  });
+}
+
+export function adminServiceRecoveredNotification(input: ServiceIncident & { closedAt: string }): AccountNotification {
+  const minutes = Math.max(1, Math.round((Date.parse(input.closedAt) - Date.parse(input.openedAt)) / 60_000));
+  return notification({
+    kind: 'admin_service_recovered',
+    title: `${input.name}กลับมาปกติแล้ว`,
+    message: `เริ่มพัง ${bangkokClock(input.openedAt)} น. นานราว ${minutes < 60 ? `${minutes} นาที` : `${(minutes / 60).toFixed(1)} ชั่วโมง`}`,
+    href: '/admin/reliability',
+    observedAt: input.observedAt,
+    idempotencyKey: `admin-ops-up:${input.incidentId}:${Date.parse(input.openedAt)}`,
+    extra: { service: input.service },
   });
 }

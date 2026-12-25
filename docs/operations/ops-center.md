@@ -37,6 +37,26 @@ select public.ops_snapshot(null) -> 'last_id';
 A number above 0 a few minutes later means events are arriving. A server that
 looked before the tables existed waits up to 10 minutes before it tries again.
 
+Then run `supabase/migrations/202612250004_ops_alerts.sql` the same way. It adds
+the alerts, the start time of an incident and the seven-day view. Without it the
+rest works as before, nobody is alerted and the week says there is no data yet.
+
+## Alerts
+
+When a service goes down through a fault of its own, every operator gets one
+Inbox item and one push, and one more when it recovers. A slow service is not
+announced. The two jobs that keep the incident list check about every 5 to 10
+minutes, so an alert can be that late, and a fault that comes and goes between two
+checks is not announced.
+
+- A service that keeps breaking and recovering is announced at most once in 30
+  minutes. If it is still down after that, it is announced then.
+- An operator's own push switch and quiet hours apply. During quiet hours the
+  item waits for the digest.
+- To receive a push, turn notifications on in the product on that phone first.
+- When the database or the scheduler itself is down, no alert can be sent from
+  here. Only the outside check below reports that.
+
 ## Limits
 
 | Table | Kept for | At most |
@@ -72,6 +92,9 @@ log in the same transaction, and does its work once however often it is sent.
 ## Undoing it
 
 1. Set `OPS_EVENTS_ENABLED=false` in Vercel and redeploy. All writes stop.
-2. To return to the earlier console, revert the merge commit.
-3. To remove the tables as well, run [ops-center-rollback.sql](ops-center-rollback.sql).
+2. To return to an earlier version of the site, use Instant Rollback on that
+   deployment in Vercel. No single merge commit holds the whole feature.
+3. To remove only the alerts and the week, run
+   [ops-alerts-rollback.sql](ops-alerts-rollback.sql). No event is deleted.
+4. To remove the tables as well, run [ops-center-rollback.sql](ops-center-rollback.sql).
    This deletes the collected events and nothing else.

@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/src/types/database';
 import { readOpsEvidence } from './evidence';
 import { evaluateOps, latestJobs, newsSteps } from './health';
+import { SERVICE_LABELS } from './labels';
 import { readOpsStore } from './store';
 import { OPS_SERVICES } from './types';
 import type {
@@ -15,12 +16,8 @@ const PROVIDERS: Readonly<Record<OpsServiceId, string>> = {
   price: 'Polygon · สำรอง Yahoo', chart: 'Yahoo', options: 'Alpaca', news: 'Alpaca News', gemini: 'Google Gemini',
   pay: 'Stripe', db: 'Supabase', cron: 'Supabase cron · Vercel cron', web: 'Vercel',
 };
-const LABELS: Readonly<Record<OpsServiceId, readonly [name: string, short: string]>> = {
-  price: ['ราคาหุ้น', 'ราคา'], chart: ['กราฟ', 'กราฟ'], options: ['ออปชัน+ภาพตลาด', 'ออปชัน'], news: ['แหล่งข่าว', 'ข่าว'],
-  gemini: ['Gemini', 'Gemini'], pay: ['การชำระเงิน', 'ชำระเงิน'], db: ['ฐานข้อมูล', 'ฐานข้อมูล'], cron: ['งานตั้งเวลา', 'ตั้งเวลา'], web: ['หน้าเว็บ', 'เว็บ'],
-};
 const NAMES = Object.fromEntries(OPS_SERVICES.map((id) => [id, {
-  name: LABELS[id][0], short: LABELS[id][1], provider: PROVIDERS[id],
+  name: SERVICE_LABELS[id][0], short: SERVICE_LABELS[id][1], provider: PROVIDERS[id],
 }])) as Record<OpsServiceId, OpsName>;
 
 export interface OpsLiveView {

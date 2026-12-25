@@ -2,7 +2,9 @@ import 'server-only';
 import type { NextResponse } from 'next/server';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import { readOpsEvidence } from './evidence';
+import { sendOpsAlerts } from './alert';
 import { evaluateOps } from './health';
+import { incidentStart } from './incident-start';
 import { flushOpsEvents, opsEventsEnabled, recordOpsEvent, recordOpsJob, withOpsTrace } from './record';
 import { readOpsStore, syncOpsIncidents } from './store';
 import type { OpsJobId } from './types';
@@ -45,7 +47,7 @@ async function finish(job: OpsJobId, startedAt: number, outcome: OpsJobOutcome):
     });
     await flushOpsEvents();
     // The two quarter-hour jobs keep the incident list, so it is written with nobody watching.
-    if (job === 'alerts' || job === 'news') await keepIncidents();
+    if (job === 'alerts' || job === 'news') await keepIncidents().catch(() => undefined);
     // How the first write went is known only now, and a job may be this server's last request.
     await flushOpsEvents();
   } catch {
@@ -58,6 +60,8 @@ async function keepIncidents(): Promise<void> {
   if (!client || !opsEventsEnabled()) return;
   const store = await readOpsStore({ client, as: 'server' });
   if (store.state !== 'ready') return;
-  const report = evaluateOps({ evidence: await readOpsEvidence(), store, now: Date.now() });
-  await syncOpsIncidents(client, report, process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? null);
+  const seen = { evidence: await readOpsEvidence(), store, now: Date.now() };
+  const build = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 12) ?? null;
+  await syncOpsIncidents(client, evaluateOps(seen), build, (state) => incidentStart(state, seen));
+  await sendOpsAlerts(client);
 }

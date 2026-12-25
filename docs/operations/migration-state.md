@@ -100,11 +100,16 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-1. `202612250003_ops_center.sql`
+1. `202612250004_ops_alerts.sql`
 
-The operations centre's event store. The app runs without it and its console says
-there is no data yet; see [ops-center.md](ops-center.md) for how to run it and
-[ops-center-rollback.sql](ops-center-rollback.sql) for how to undo it.
+When an incident began, who was told and the last seven days, for the operations
+centre. The app runs without it; see [ops-center.md](ops-center.md) for how to run
+it and [ops-alerts-rollback.sql](ops-alerts-rollback.sql) for how to undo it.
+
+`202612250003_ops_center.sql` was run in production by the owner on 2026-12-25.
+Their query on the same day showed price and chart events arriving, and a probe
+without a session was refused on all six tables. The function bodies have not
+been read back from the catalogue.
 
 `202612250001_fair_value.sql` and `202612250002_fair_value_cron.sql` were run in
 production by the owner on 2026-12-25, as reported by them, and
