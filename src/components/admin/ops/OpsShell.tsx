@@ -3,11 +3,13 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Suspense, use, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, use, useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import {
   Activity, FlaskConical, Home, LifeBuoy, LogOut, Megaphone, MoreHorizontal, ReceiptText, ScrollText, Search, ShieldCheck, Wallet, type LucideIcon,
 } from 'lucide-react';
 import { ServerSlot } from '@/src/components/layout/ServerSlot';
+import { useDockGesture } from '@/src/components/layout/useDockGesture';
+import { useHideOnScroll } from '@/src/components/layout/useHideOnScroll';
 import { isNavItemActive } from '@/src/config/navigation';
 import { marketSession } from '@/src/lib/market-data/market-session';
 
@@ -18,7 +20,8 @@ import { marketSession } from '@/src/lib/market-data/market-session';
  * It decides nothing about who may see it. Every page beneath checks for itself.
  */
 
-export interface OpsCounts { support: number; refunds: number; billing: number }
+/** `null` where the number could not be read. */
+export interface OpsCounts { support: number | null; refunds: number | null; billing: number | null }
 
 interface Place { href: string; label: string; short?: string; icon: LucideIcon; group?: string; count?: keyof OpsCounts }
 const PLACES: readonly Place[] = [
@@ -32,7 +35,7 @@ const PLACES: readonly Place[] = [
   { href: '/admin/audit', label: 'ประวัติผู้ดูแล', icon: ScrollText, group: 'ความปลอดภัย' },
   { href: '/admin/security', label: 'ความปลอดภัย', icon: ShieldCheck },
 ];
-const IN_DOCK = ['/admin', '/admin/reliability', '/admin/support', '/admin/billing'];
+const IN_DOCK = ['/admin', '/admin/reliability', '/admin/support', '/admin/billing'].map((href) => PLACES.find((place) => place.href === href)!);
 
 const isHere = (pathname: string, href: string) => href === '/admin'
   ? PLACES.every((place) => place.href === '/admin' || !isNavItemActive(pathname, place.href)) : isNavItemActive(pathname, href);
@@ -83,18 +86,50 @@ export function OpsShell({ counts, children }: { counts: Promise<OpsCounts | nul
           <main className="ops-main"><ServerSlot>{children}</ServerSlot></main>
         </div>
       </div>
-      <nav className="ops-dock" aria-label="เมนูผู้ดูแล (มือถือ)">
-        {PLACES.filter((place) => IN_DOCK.includes(place.href)).map((place) => (
-          <Link key={place.href} href={place.href} prefetch={false} aria-current={isHere(pathname, place.href) ? 'page' : undefined}>
-            <place.icon aria-hidden="true" size={20} />{place.short ?? place.label}<Count of={place.count} counts={counts} />
-          </Link>
-        ))}
-        <button type="button" onClick={open}><MoreHorizontal aria-hidden="true" size={20} />เพิ่มเติม</button>
-      </nav>
+      <Dock counts={counts} onMore={open} />
       <dialog ref={palette} className="ops-dialog ops-palette" aria-label="ค้นหา" onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
         <Results query={query} onQuery={setQuery} close={() => palette.current?.close()} />
       </dialog>
     </div>
+  );
+}
+
+/** The readers' bar, with the console's places: tap, or hold, slide and let go. */
+function Dock({ counts, onMore }: { counts: Promise<OpsCounts | null>; onMore: () => void }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const hidden = useHideOnScroll();
+  const [navigating, startNavigation] = useTransition();
+  const activeIndex = IN_DOCK.findIndex((place) => isHere(pathname, place.href));
+  const { listRef, bar, pill, onSlotClick } = useDockGesture({
+    count: IN_DOCK.length + 1,
+    activeIndex,
+    navigating,
+    onPick: (index) => {
+      const place = IN_DOCK[index];
+      if (!place) { onMore(); return false; }
+      startNavigation(() => router.push(place.href));
+    },
+  });
+  return (
+    <nav className="dock ops-dock" aria-label="เมนูผู้ดูแล (มือถือ)" data-hidden={hidden ? '' : undefined} {...bar}>
+      <span {...pill} />
+      <ul ref={listRef} className="dock__list">
+        {IN_DOCK.map((place, index) => (
+          <li key={place.href} className="dock__slot">
+            <Link
+              href={place.href} prefetch={false} draggable={false} className="dock__item"
+              aria-current={index === activeIndex ? 'page' : undefined} onClick={(event) => onSlotClick(event, index)}
+            >
+              <place.icon aria-hidden="true" />{place.short ?? place.label}<Count of={place.count} counts={counts} />
+            </Link>
+          </li>
+        ))}
+        <li className="dock__slot">
+          <button type="button" className="dock__item" onClick={(event) => onSlotClick(event, IN_DOCK.length)}><MoreHorizontal aria-hidden="true" />เพิ่มเติม</button>
+        </li>
+      </ul>
+    </nav>
   );
 }
 
@@ -125,8 +160,11 @@ function Count({ of, counts }: { of?: keyof OpsCounts; counts: Promise<OpsCounts
   return of ? <Suspense fallback={null}><Number of={of} counts={counts} /></Suspense> : null;
 }
 function Number({ of, counts }: { of: keyof OpsCounts; counts: Promise<OpsCounts | null> }) {
-  const value = use(counts)?.[of] ?? 0;
-  return value > 0 ? <span className="ops-count">{value}</span> : null;
+  const all = use(counts);
+  if (!all) return null;
+  const value = all[of];
+  if (value === null) return <span className="ops-count" data-unread role="img" aria-label="อ่านจำนวนไม่ได้" title="อ่านจำนวนไม่ได้">?</span>;
+  return value > 0 ? <span className="ops-count">{value > 99 ? '99+' : value}</span> : null;
 }
 
 function Clock() {
