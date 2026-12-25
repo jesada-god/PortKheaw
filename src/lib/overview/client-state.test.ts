@@ -17,6 +17,7 @@ const base = {
     targetDate: null,
     valuedAt: null,
     todayExchangeDate: null,
+    session: null,
     coverage: null,
     portfolios: [],
   },

@@ -133,6 +133,7 @@ async function render({
       cashByPortfolioId={{ [PORTFOLIO_ID]: cash }}
       sharesBySymbol={sharesBySymbol}
       marketDate={marketDate}
+      session="OPEN"
       currency="USD"
       usdThbRate={null}
       showBalances

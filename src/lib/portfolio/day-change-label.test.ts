@@ -45,6 +45,16 @@ describe('dayChangeCopy', () => {
     expect(copy.caption).toContain('ตลาดกำลังซื้อขายอยู่');
   });
 
+  it('does not claim the market is trading when a live figure is read while it is shut', () => {
+    for (const session of ['PRE_MARKET', 'AFTER_HOURS', 'CLOSED'] as const) {
+      const copy = dayChangeCopy({ source: 'live', sessionDate: null, session });
+      expect(copy.caption).toBe('ตลาดหุ้นสหรัฐปิดอยู่ ตัวเลขนี้คิดจากราคาล่าสุดที่มี');
+      expect(copy.label).toBe(session === 'AFTER_HOURS' ? 'วันนี้' : 'ครั้งล่าสุด');
+    }
+    expect(dayChangeCopy({ source: 'live', sessionDate: null, session: 'OPEN' }).caption)
+      .toContain('ตลาดกำลังซื้อขายอยู่');
+  });
+
   it('keeps the label "วันนี้" when the captured close IS today’s', () => {
     /*
       The after-hours and evening case, which is most of a Thai reader's waking
@@ -101,6 +111,7 @@ describe('the copy contract', () => {
     dayChangeCopy({ source: 'live', sessionDate: null }),
     dayChangeCopy({ source: 'snapshot', sessionDate: '2025-08-29', todayExchangeDate: '2025-08-29' }),
     dayChangeCopy({ source: 'snapshot', sessionDate: '2025-08-29', todayExchangeDate: '2025-08-30' }),
+    dayChangeCopy({ source: 'live', sessionDate: null, session: 'CLOSED' }),
     dayChangeCopy({ source: 'snapshot', sessionDate: null }),
     dayChangeUnavailableCopy(),
   ];

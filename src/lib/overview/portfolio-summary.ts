@@ -57,6 +57,7 @@ export function buildOverviewPortfolio(input: {
     targetDate: input.aggregateGoal.targetDate,
     valuedAt: aggregate ? latestPortfolioValuationAt(aggregate) ?? input.evaluatedAt : null,
     todayExchangeDate: exchangeSessionDate(input.evaluatedAt, US_EQUITY_TIMEZONE),
+    session: input.session ?? null,
     coverage: aggregate ? portfolioValuationCoverage(aggregate) : null,
     portfolios: input.portfolios.map((portfolio, index) => ({
       id: portfolio.id,

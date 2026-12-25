@@ -10,6 +10,7 @@ import {
   optionPositionTitle,
 } from '@/src/lib/portfolio/options/presentation';
 import type { OptionPositionSummary } from '@/src/lib/portfolio/options/types';
+import type { MarketSession } from '@/src/lib/market-data/market-session';
 import { gainColor, signedPercent } from '@/src/lib/portfolio/presentation';
 import { dayChangeCopy, dayChangeUnavailableCopy } from '@/src/lib/portfolio/day-change-label';
 import { SENSITIVE_VALUE_MASK } from '@/src/lib/privacy';
@@ -49,6 +50,7 @@ export function OptionPositionCard({
   showBalances,
   timezone,
   marketDate,
+  session,
   portfolioLabel,
   money,
   signed,
@@ -68,6 +70,8 @@ export function OptionPositionCard({
    * the reader's own zone and disagree with the server HTML it hydrates over.
    */
   marketDate: string;
+  /** Resolved on the server too; says whether a live figure is really moving. */
+  session: MarketSession;
   /** Set when the card is read outside a single portfolio, so it can say where it lives. */
   portfolioLabel?: string | null;
   money: (value: number | null) => string;
@@ -87,6 +91,7 @@ export function OptionPositionCard({
       source: position.todayChangeSource,
       sessionDate: position.todayChangeAsOf,
       todayExchangeDate: marketDate,
+      session,
     })
     : position.todayChange !== null
       ? { label: 'วันนี้', caption: 'สัญญานี้ปิดไปแล้ว จึงไม่มีการเปลี่ยนแปลงในวันนี้' }

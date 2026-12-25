@@ -16,6 +16,7 @@ import {
 } from '@/src/lib/portfolio/options/presentation';
 import type { OptionPositionSummary, OptionTarget, OptionTargetMode } from '@/src/lib/portfolio/options/types';
 import type { PortfolioRecord, PortfolioTransaction, PortfolioTransactionType } from '@/src/lib/portfolio/types';
+import type { MarketSession } from '@/src/lib/market-data/market-session';
 import type { SupportedCurrency } from '@/src/lib/market-data/fx/types';
 import { formatPortfolioMoney, gainColor, signedMoney, signedPercent } from '@/src/lib/portfolio/presentation';
 import {
@@ -86,7 +87,7 @@ function editDateTime(value: string, timezone: string) {
 
 const displayTime = optionDisplayTime;
 
-export function OptionsSection({ portfolio, portfolios, positions, targets, cashByPortfolioId, sharesBySymbol, marketDate, currency, usdThbRate, showBalances, isOnline, timezone, readOnly = false, sectionHidden = false, actionRequest = null, onActionRequestHandled }: {
+export function OptionsSection({ portfolio, portfolios, positions, targets, cashByPortfolioId, sharesBySymbol, marketDate, session, currency, usdThbRate, showBalances, isOnline, timezone, readOnly = false, sectionHidden = false, actionRequest = null, onActionRequestHandled }: {
   portfolio: PortfolioRecord;
   portfolios: PortfolioRecord[];
   positions: OptionPositionSummary[];
@@ -107,6 +108,7 @@ export function OptionsSection({ portfolio, portfolios, positions, targets, cash
    * on both sides of hydration.
    */
   marketDate: string;
+  session: MarketSession;
   currency: SupportedCurrency;
   usdThbRate: string | null;
   showBalances: boolean;
@@ -421,6 +423,7 @@ export function OptionsSection({ portfolio, portfolios, positions, targets, cash
             showBalances={showBalances}
             timezone={timezone}
             marketDate={marketDate}
+            session={session}
             money={money}
             signed={signed}
             onToggle={() => setExpanded((current) => current === position.key ? null : position.key)}

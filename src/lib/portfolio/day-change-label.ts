@@ -1,3 +1,4 @@
+import type { MarketSession } from '@/src/lib/market-data/market-session';
 import type { DayChangeSource } from './day-change';
 
 /**
@@ -83,6 +84,15 @@ export interface DayChangeCopyInput {
    * relabelling it would look to a reader like the number had been replaced.
    */
   todayExchangeDate?: string | null;
+  /**
+   * The exchange session at the reader's "now", resolved on the server.
+   *
+   * `source: 'live'` says which prices the figure came from, not that anything
+   * is trading: with no captured close to read, a shut market falls back to the
+   * live pair too. Without this the caption told a reader on Christmas Day that
+   * the market was open and the number was moving.
+   */
+  session?: MarketSession | null;
 }
 
 /**
@@ -94,6 +104,14 @@ export interface DayChangeCopyInput {
  */
 export function dayChangeCopy(input: DayChangeCopyInput): DayChangeCopy {
   if (input.source === 'live') {
+    if (input.session && input.session !== 'OPEN') {
+      return {
+        // The evening after a trading day still belongs to that day. At any
+        // other closed hour the day is not known here, so it is not claimed.
+        label: input.session === 'AFTER_HOURS' ? 'วันนี้' : 'ครั้งล่าสุด',
+        caption: 'ตลาดหุ้นสหรัฐปิดอยู่ ตัวเลขนี้คิดจากราคาล่าสุดที่มี',
+      };
+    }
     return {
       label: 'วันนี้',
       caption: 'ตลาดกำลังซื้อขายอยู่ ตัวเลขนี้ขยับตามราคาล่าสุด',
