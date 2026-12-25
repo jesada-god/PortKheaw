@@ -61,11 +61,12 @@ export function alphaVantageNotice(body: string): string | null {
 }
 
 /**
- * Parse the Alpha Vantage `EARNINGS_CALENDAR` CSV. A non-CSV body (Alpha
+ * Parse the Alpha Vantage `EARNINGS_CALENDAR` CSV, for one symbol or, without
+ * one, for every company in it. A non-CSV body (Alpha
  * Vantage answers rate limits and premium refusals with a JSON note) yields an
  * empty list so the caller can fall through to the secondary provider.
  */
-export function parseAlphaVantageEarningsCsv(body: string, symbol: string): EarningsCandidate[] {
+export function parseAlphaVantageEarningsCsv(body: string, symbol?: string): EarningsCandidate[] {
   const lines = body.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines.length < 2) return [];
   const header = splitCsvLine(lines[0]).map((field) => field.toLowerCase());
@@ -74,13 +75,13 @@ export function parseAlphaVantageEarningsCsv(body: string, symbol: string): Earn
   if (symbolIndex < 0 || dateIndex < 0) return [];
   const estimateIndex = header.indexOf('estimate');
   const timeIndex = header.indexOf('timeoftheday');
-  const wanted = symbol.trim().toUpperCase();
+  const wanted = symbol?.trim().toUpperCase();
 
   return lines.slice(1).flatMap((line): EarningsCandidate[] => {
     const fields = splitCsvLine(line);
     const rowSymbol = (fields[symbolIndex] ?? '').toUpperCase();
     const reportDate = fields[dateIndex] ?? '';
-    if (rowSymbol !== wanted || !ISO_DATE.test(reportDate)) return [];
+    if (!rowSymbol || (wanted && rowSymbol !== wanted) || !ISO_DATE.test(reportDate)) return [];
     return [{
       symbol: rowSymbol,
       reportDate,

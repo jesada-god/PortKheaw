@@ -31,7 +31,7 @@ function look(overrides: Partial<OpsStoreData> = {}, failed = 0): OpsLiveView {
     at: OPEN_AT, store: store.state, report, lastId: store.lastId, events: store.events, minutes: store.minutes, jobs: store.jobs,
     names: Object.fromEntries(OPS_SERVICES.map((id) => [id, { name: id, short: id, provider: id }])) as OpsLiveView['names'],
     incidents: [], news: { steps: newsSteps({ evidence, store, report }), facts: evidence.news },
-    quota: { ...evidence.gemini!, fullAt: null }, aiPausedUntil: store.aiPausedUntil, webhookAt: null, deploy: { build: null, at: null },
+    quota: { ...evidence.gemini!, fullAt: null }, usage: evidence.usage, aiPausedUntil: store.aiPausedUntil, webhookAt: null, deploy: { build: null, at: null },
   };
 }
 
@@ -170,5 +170,26 @@ describe('the two buttons', () => {
     await press('เปิด AI');
     await press('ยืนยัน');
     expect((pause.mock.calls[1][0] as FormData).get('minutes')).toBe('0');
+  });
+});
+
+describe('requests to outside services', () => {
+  it('shows today against the usual day and warns near a limit', async () => {
+    await show({ ...look(), usage: [
+      { id: 'alpha-vantage', name: 'AV', today: 21, failedToday: 2, usual: 12, limit: 25 },
+      { id: 'yahoo', name: 'YH', today: 1_900, failedToday: 0, usual: null, limit: null },
+    ] });
+    expect($('ops-tight')?.textContent).toContain('AV 21/25');
+    expect($('ops-tight')?.textContent).not.toContain('YH');
+    await press('ความเร็วและข้อมูล');
+    expect($('ops-usage')?.textContent).toContain('21 / 25');
+    expect($('ops-usage')?.textContent).toContain('1,900');
+  });
+
+  it('says it has nothing yet instead of showing zero', async () => {
+    await show(look());
+    expect($('ops-tight')).toBeNull();
+    await press('ความเร็วและข้อมูล');
+    expect($('ops-usage')?.textContent).toContain('ยังไม่มีข้อมูล');
   });
 });

@@ -8,6 +8,7 @@ import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/s
 import { getMarketBreadthInstrumentUniverse } from '@/src/lib/instruments/master';
 import { previousTradingDate } from '@/src/lib/market-data/market-session';
 import type { InstrumentMetadata, MarketBreadth } from './types';
+import { RELOAD_MIN_AGE_MS } from '@/src/lib/shared-request-cache';
 import { LastGoodSnapshotCoordinator } from './industry-snapshot';
 import { MARKET_BREADTH_UNIVERSE_DESCRIPTION } from './market-breadth-universe';
 
@@ -309,7 +310,7 @@ export function warmMarketBreadth(now = new Date()): Promise<MarketBreadth | nul
 
 export async function loadMarketBreadth(now = new Date(), force = false): Promise<MarketBreadth | null> {
   const current = loadMarketBreadthSnapshot(now);
-  if (!force && current?.status === 'ready') return current;
+  if (current?.status === 'ready' && (!force || breadthSnapshots.isYounger(snapshotKey(now), RELOAD_MIN_AGE_MS))) return current;
   await warmMarketBreadth(now);
   return loadMarketBreadthSnapshot(now);
 }

@@ -92,6 +92,20 @@ export interface EarningsScheduleStore {
  */
 export const EARNINGS_SCHEDULE_TTL_MS = 24 * 60 * 60_000;
 
+/** A report this far off is not worth a request of its own every day. */
+const FAR_REPORT_DAYS = 14;
+const FAR_REPORT_TTL_MS = 7 * 24 * 60 * 60_000;
+
+/** The remembered date is good enough not to spend a per-symbol request on it. */
+export function isFarEarningsEntry(
+  entry: EarningsScheduleEntry | null,
+  today: string,
+  now: number,
+): entry is EarningsScheduleEntry {
+  return isFreshEarningsEntry(entry, today, now, FAR_REPORT_TTL_MS)
+    && (calendarDaysUntil(today, entry.reportDate) ?? 0) > FAR_REPORT_DAYS;
+}
+
 /** Process-local fallback, so a cold instance with no database still improves. */
 export function createInMemoryEarningsScheduleStore(): EarningsScheduleStore {
   const rows = new Map<string, EarningsScheduleEntry>();

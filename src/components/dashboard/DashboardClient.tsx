@@ -48,6 +48,7 @@ import {
 } from '@/src/lib/overview/section-order';
 import { comparePortfolio, currentBreadth, sectorEnds } from '@/src/lib/market-overview/extras';
 import { MarketExtras } from './MarketExtras';
+import { MarketHolidayNotice } from './MarketHolidayNotice';
 import { MarketTodaySkeleton, MarketTodayStrip } from './MarketTodaySection';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
 import { MiniLine, previousCloseOf } from './MiniLine';
@@ -781,6 +782,7 @@ export function DashboardClient({
           title="ตลาดวันนี้"
           action={<RetryButton section="market" loading={Boolean(retrying.market)} onRetry={retry} />}
         />
+        <MarketHolidayNotice now={data.generatedAt} />
         {retrying.market
           ? <MarketTodaySkeleton />
           : (

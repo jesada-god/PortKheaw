@@ -18,9 +18,15 @@ const FMP_JSON = [
 /** 2026-07-28 12:00 UTC is 08:00 in America/New_York — still the 28th locally. */
 const NOW = () => Date.UTC(2026, 6, 28, 12);
 
-function fetcherFor(handlers: Record<'alphavantage' | 'financialmodelingprep', () => Response>): typeof fetch {
+/** `calendar` answers the all-company request, which is refused unless a test provides it. */
+function fetcherFor(
+  handlers: Record<'alphavantage' | 'financialmodelingprep', () => Response> & { calendar?: () => Response },
+): typeof fetch {
   return (async (input: string | URL | Request) => {
     const url = String(input instanceof Request ? input.url : input);
+    if (url.includes('alphavantage') && !url.includes('symbol=')) {
+      return handlers.calendar?.() ?? new Response('{}', { status: 500 });
+    }
     if (url.includes('alphavantage')) return handlers.alphavantage();
     if (url.includes('financialmodelingprep')) return handlers.financialmodelingprep();
     throw new Error(`unexpected host: ${url}`);
@@ -344,5 +350,63 @@ describe('loadEarningsSchedule — typed failure reasons and stale-if-error', ()
     expect(result.status).toBe('unavailable');
     if (result.status !== 'unavailable') return;
     expect(result.reason).toBe('no-scheduled-report');
+  });
+});
+
+describe('loadEarningsSchedule: one combined calendar a day', () => {
+  const HEADER = 'symbol,name,reportDate,fiscalDateEnding,estimate,currency,timeOfTheDay';
+  const calendarOf = (...rows: string[]) => [
+    HEADER, ...rows, ...Array.from({ length: 600 }, (_, index) => `ZZ${index},FILLER,2026-08-20,2026-06-30,,USD,`),
+  ].join('\n');
+  const refuse = () => { throw new Error('must not be called'); };
+
+  it('answers many symbols from one request', async () => {
+    const calendar = vi.fn(() => new Response(calendarOf(
+      'AAPL,APPLE INC,2026-07-30,2026-06-30,1.88,USD,post-market',
+      'RKLB,ROCKET LAB,2026-08-10,2026-06-30,-0.07,USD,',
+    )));
+    const request = { ...options(), fetcher: fetcherFor({ calendar, alphavantage: refuse, financialmodelingprep: refuse }) };
+    const [aapl, rklb] = await Promise.all([loadEarningsSchedule('AAPL', request), loadEarningsSchedule('RKLB', request)]);
+    expect(aapl).toMatchObject({ status: 'available', reportDate: '2026-07-30', timeOfDay: 'post-market', epsEstimate: 1.88 });
+    expect(rklb).toMatchObject({ status: 'available', reportDate: '2026-08-10' });
+    expect(calendar).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks by name about a symbol the calendar does not list, instead of calling it unscheduled', async () => {
+    const result = await loadEarningsSchedule('NVDA', {
+      ...options(),
+      fetcher: fetcherFor({
+        calendar: () => new Response(calendarOf()),
+        alphavantage: () => new Response(`${HEADER}\n`),
+        financialmodelingprep: () => new Response(JSON.stringify([{ symbol: 'NVDA', date: '2026-08-26', epsEstimated: 1 }])),
+      }),
+    });
+    expect(result).toMatchObject({ status: 'available', reportDate: '2026-08-26', provider: 'financial-modeling-prep' });
+  });
+
+  it('does not trust a calendar that came back nearly empty', async () => {
+    const result = await loadEarningsSchedule('AAPL', {
+      ...options(),
+      fetcher: fetcherFor({
+        calendar: () => new Response(`${HEADER}\nAAPL,APPLE INC,2026-09-30,2026-06-30,1.88,USD,`),
+        alphavantage: () => new Response(AV_CSV),
+        financialmodelingprep: refuse,
+      }),
+    });
+    expect(result).toMatchObject({ reportDate: '2026-07-30' });
+  });
+
+  it.each([
+    ['2026-09-10', 0],
+    ['2026-08-05', 1],
+  ])('with no calendar, a three-day-old date of %s costs %i requests by name', async (reportDate, requests) => {
+    const store = createInMemoryEarningsScheduleStore();
+    await store.write({
+      symbol: 'AAPL', reportDate, timeOfDay: 'unknown', epsEstimate: null, provider: 'alpha-vantage',
+      fetchedAt: new Date(NOW() - 3 * 86_400_000).toISOString(),
+    });
+    const alphavantage = vi.fn(() => new Response(AV_CSV));
+    await loadEarningsSchedule('AAPL', { ...options(), store, fetcher: fetcherFor({ alphavantage, financialmodelingprep: refuse }) });
+    expect(alphavantage).toHaveBeenCalledTimes(requests);
   });
 });

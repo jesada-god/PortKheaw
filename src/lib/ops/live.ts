@@ -32,6 +32,7 @@ export interface OpsLiveView {
   incidents: OpsIncidentRow[];
   news: { steps: OpsNewsStep[]; facts: OpsEvidence['news'] };
   quota: (NonNullable<OpsEvidence['gemini']> & { fullAt: number | null }) | null;
+  usage: OpsEvidence['usage'];
   aiPausedUntil: number | null;
   webhookAt: number | null;
   deploy: { build: string | null; at: number | null };
@@ -73,6 +74,7 @@ export async function loadOpsLive(client: SupabaseClient<Database>, after: numbe
     incidents: store.incidents,
     news: { steps: newsSteps({ evidence, store, report }), facts: evidence.news },
     quota: evidence.gemini && { ...evidence.gemini, fullAt: quotaFullAt(evidence.gemini.usedToday, evidence.gemini.limit, now) },
+    usage: evidence.usage,
     aiPausedUntil: store.aiPausedUntil, webhookAt: evidence.pay?.lastAt ?? null, deploy: deployment(),
   };
 }

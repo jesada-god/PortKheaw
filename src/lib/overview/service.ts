@@ -18,7 +18,8 @@ import {
   getInstrumentMetadata,
 } from '@/src/lib/instruments/master';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
-import { SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { RELOAD_MIN_AGE_MS, SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { usQuoteFreshMs } from '@/src/lib/market-data/quiet-market';
 import { buildIndustryRanking, calculateMarketBreadth, type IndustryQuoteCandidate } from './industry-ranking';
 import {
   LastGoodSnapshotCoordinator,
@@ -249,6 +250,8 @@ export async function loadOverviewPrice(
       `overview-price:${instrument.symbol}`,
       () => loadPriceUncached(instrument, now, resolvedInstrument),
       { freshMs: 30_000, staleMs: 5 * 60_000, errorMs: 30_000 },
+      // No after-hours print usually means that request failed, so it is asked again soon.
+      (value) => (value.display.price !== null && value.display.extended ? usQuoteFreshMs(30_000) : 30_000),
     );
     if (resolution.state !== 'stale') return resolution.value;
     return {
@@ -484,7 +487,7 @@ export async function loadWatchlistPrices(
 ): Promise<OverviewPrice[]> {
   const visible = [...new Set(symbols)].slice(0, 6);
   if (force) {
-    visible.forEach((symbol) => priceCache.invalidate(`overview-price:${symbol}`));
+    visible.forEach((symbol) => priceCache.expire(`overview-price:${symbol}`, RELOAD_MIN_AGE_MS));
   }
   const metadata = await getInstrumentPresentationMetadata(visible);
   const resolved = await getMarketDataGateway().resolveInstruments(visible);
@@ -658,7 +661,9 @@ export function warmIndustryDashboard(now = new Date(), deadlineMs = INDUSTRY_RE
 /** Blocking batch path used only by the section endpoint and explicit retry. */
 export async function loadIndustryDashboard(now = new Date(), force = false) {
   const current = readIndustryDashboardSnapshot(now);
-  if (!force && current.state === 'ready') return current;
+  if (current.state === 'ready' && (!force || industrySnapshots.isYounger(industrySnapshotKey(now), RELOAD_MIN_AGE_MS))) {
+    return current;
+  }
 
   await warmIndustryDashboard(now);
   const refreshed = readIndustryDashboardSnapshot(now);

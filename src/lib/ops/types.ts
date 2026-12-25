@@ -1,3 +1,5 @@
+import type { OpsUsageRow } from './usage-view';
+
 /** The nine services the operations centre watches. The order is the drawing order. */
 export const OPS_SERVICES = [
   'price', 'chart', 'options', 'news', 'gemini', 'pay', 'db', 'cron', 'web',
@@ -106,6 +108,8 @@ export interface OpsEvidence {
     doneToday: number;
   } | null;
   gemini: { usedToday: number; limit: number; tokensIn: number; tokensOut: number } | null;
+  /** Requests sent to outside services today. */
+  usage: OpsUsageRow[] | null;
 }
 
 /** `none` is "no data yet", which is neither healthy nor broken. */

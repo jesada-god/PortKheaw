@@ -79,6 +79,12 @@ export class LastGoodSnapshotCoordinator<T> {
     return request;
   }
 
+  /** Whether the held value was stored less than `ms` ago. */
+  isYounger(key: string, ms: number): boolean {
+    const { storedAt } = this.read(key);
+    return storedAt !== null && this.now() - storedAt < ms;
+  }
+
   isRefreshing(key: string): boolean {
     return this.inflight.has(key);
   }
