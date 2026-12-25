@@ -93,6 +93,13 @@ describe('LogoFiles', () => {
     expect((await instance().resolve('XOM')).status).toBe('found');
   });
 
+  it('asks again at once when that website is replaced by another', async () => {
+    storage.objects.set('XOM/state.json', Buffer.from(JSON.stringify({
+      version: null, checkedAt: clock, nextCheckAt: clock + LOGO_MISSING_MS, reason: 'unreadable-shape', domain: 'exxonmobil.com',
+    })));
+    expect((await instance().resolve('XOM')).status).toBe('found');
+  });
+
   it('remembers an unavailable source for five minutes only, then recovers', async () => {
     source.mockResolvedValueOnce({ status: 'unavailable', reason: 'http-429' });
     expect(await instance().resolve('NVDA')).toMatchObject({ status: 'none', reason: 'http-429' });
@@ -312,7 +319,7 @@ describe('createLogoSource', () => {
   it('looks up by website a company the provider does not know by ticker', async () => {
     const { calls, source: ask } = answering(found(), new Response(new Uint8Array([1])));
     expect(await ask('XOM', null)).toMatchObject({ status: 'found' });
-    expect(calls[0]!.url).toBe('https://api.logo.dev/v2/brands/logo?domain=exxonmobil.com');
+    expect(calls[0]!.url).toBe('https://api.logo.dev/v2/brands/logo?domain=exxon.com');
   });
 
   it('does not download a picture it already holds', async () => {

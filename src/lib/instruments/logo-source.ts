@@ -13,8 +13,11 @@ import { MAX_LOGO_BYTES } from './logo-image';
 
 const LOOKUP_URL = 'https://api.logo.dev/v2/brands/logo';
 const DOWNLOAD_ORIGIN = 'https://img.logo.dev';
-/** Companies the provider does not find by ticker, looked up by their website instead. */
-const DOMAINS = new Map([['XOM', 'exxonmobil.com']]);
+/**
+ * Companies the provider does not find by ticker, looked up by a website instead.
+ * XOM uses its Exxon brand: the exxonmobil.com logo is too wide to read in a circle.
+ */
+const DOMAINS = new Map([['XOM', 'exxon.com']]);
 export const logoDomain = (symbol: string): string | null => DOMAINS.get(symbol) ?? null;
 /** Generous: a company the provider has not drawn before can take several seconds. */
 const REQUEST_TIMEOUT_MS = 11_000;
