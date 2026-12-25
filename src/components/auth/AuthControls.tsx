@@ -22,8 +22,7 @@ export function AuthSubmitButton({ children, pendingLabel }: { children: React.R
       type="submit"
       disabled={pending}
       aria-busy={pending}
-      className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)] disabled:cursor-not-allowed disabled:opacity-70"
-      style={{ background: 'var(--auth-primary)', color: 'var(--auth-primary-fg)' }}
+      className="auth-cta inline-flex min-h-[3.25rem] w-full items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-focus)] disabled:cursor-not-allowed disabled:opacity-70"
     >
       {pending ? <Loader2 aria-hidden="true" size={18} className="motion-safe:animate-spin" /> : null}
       {pending ? pendingLabel : children}

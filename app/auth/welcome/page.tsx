@@ -58,8 +58,8 @@ export default async function WelcomePage({
             key={title}
             className="rounded-2xl p-3.5 text-center"
             style={{
-              background: 'rgba(255,255,255,0.10)',
-              border: '1px solid rgba(255,255,255,0.16)',
+              background: 'var(--auth-glass)',
+              border: '1px solid var(--auth-glass)',
               color: 'var(--auth-on-field)',
             }}
           >
@@ -73,8 +73,7 @@ export default async function WelcomePage({
       <div className="mt-7 space-y-3">
         <Link
           href={`/auth/sign-up?next=${encodeURIComponent(next)}`}
-          className="inline-flex min-h-12 w-full items-center justify-center rounded-xl px-5 text-base font-semibold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-decor)]"
-          style={{ background: 'var(--auth-on-field)', color: 'var(--auth-field-top)' }}
+          className="auth-cta inline-flex min-h-[3.25rem] w-full items-center justify-center rounded-2xl px-5 text-base font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--auth-decor)]"
         >
           เริ่มต้นใช้งาน
         </Link>

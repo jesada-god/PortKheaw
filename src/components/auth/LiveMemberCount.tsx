@@ -87,7 +87,7 @@ export function LiveMemberCount({ initialCount }: { initialCount: number }) {
     <p
       data-testid="live-member-count"
       aria-live="polite"
-      className="-mt-3 mb-4 min-h-5 text-center text-xs leading-5"
+      className="-mt-2 mb-3 min-h-5 text-center text-xs leading-5 lg:mb-0 lg:mt-0 lg:text-left lg:text-sm"
       style={{ color: 'var(--auth-on-field-muted)' }}
     >
       มีสมาชิก PortKheaw แล้ว{' '}

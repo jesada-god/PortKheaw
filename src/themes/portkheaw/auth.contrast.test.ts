@@ -5,8 +5,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * Holds the authentication palette to WCAG AA in both appearances.
  *
- * The auth pages are the one place in the product with a saturated green field
- * behind white text and a filled green button under white text — the two
+ * The auth pages put text straight on a coloured scene and a lime button, the
  * combinations that look right and measure wrong. `--auth-primary` in the light
  * appearance is the sharpest case: the obvious brand green (#4CAF50) reads about
  * 2.8:1 under white, which is why the token is a darker green instead.
@@ -66,6 +65,16 @@ describe.each(['light', 'dark'] as const)('PortKheaw auth palette (%s)', (appear
     expect(contrast(palette['--auth-primary-fg'], palette['--auth-primary'])).toBeGreaterThanOrEqual(4.5);
   });
 
+  it('keeps the lime button label and the policy links on the hills readable', () => {
+    for (const fill of ['--auth-cta', '--auth-cta-hover'] as const) {
+      expect(contrast(palette['--auth-cta-fg'] ?? tokens('light')['--auth-cta-fg'], palette[fill] ?? tokens('light')[fill])).toBeGreaterThanOrEqual(4.5);
+    }
+    for (const hill of ['--auth-hill-back', '--auth-hill-front'] as const) {
+      expect(contrast(palette['--auth-on-field-muted'], palette[hill])).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(palette['--auth-text'], palette['--auth-bubble'])).toBeGreaterThanOrEqual(4.5);
+  });
+
   it('keeps link and success text readable on the card', () => {
     for (const tone of ['--auth-primary', '--auth-success'] as const) {
       expect(contrast(palette[tone], palette['--auth-card'])).toBeGreaterThanOrEqual(4.5);
@@ -98,7 +107,7 @@ describe.each(['light', 'dark'] as const)('PortKheaw auth palette (%s)', (appear
 describe('auth motion', () => {
   it('runs every animation only when reduced motion has not been requested', () => {
     const motionBlock = CSS.slice(CSS.indexOf('@media (prefers-reduced-motion: no-preference)'));
-    for (const rule of ['auth-decor-drift', 'auth-rise']) {
+    for (const rule of ['auth-decor-drift', 'auth-rise', 'auth-grow', 'auth-kheaw-joy', 'auth-kheaw-shake', 'auth-kheaw-turn']) {
       // The animation is *applied* inside the guarded block...
       expect(motionBlock).toContain(`animation: ${rule}`);
       // ...and never applied outside it.

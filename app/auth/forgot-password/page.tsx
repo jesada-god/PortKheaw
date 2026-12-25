@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { KheawBuddy } from '@/src/components/auth/KheawBuddy';
 import { AuthCard, AuthHeader, AuthShell, AuthTitle } from '@/src/components/auth/AuthShell';
 import { AuthLink } from '@/src/components/auth/AuthControls';
 import { ConfigurationRequired } from '@/src/components/auth/ConfigurationRequired';
@@ -11,6 +12,7 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell>
       <AuthHeader compact />
+      <KheawBuddy greeting="ลืมได้ ไม่เป็นไร เดี๋ยวช่วยเอง" delight="กำลังมองหาให้อยู่นะ" />
       <AuthCard>
         <AuthTitle
           title="ลืมรหัสผ่าน"

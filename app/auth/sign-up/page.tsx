@@ -2,7 +2,7 @@ import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import type { Metadata } from 'next';
 import dynamic from 'next/dynamic';
 import { AuthCard, AuthHeader, AuthShell, AuthTitle } from '@/src/components/auth/AuthShell';
-import { KheawMascot } from '@/src/components/auth/KheawMascot';
+import { KheawBuddy } from '@/src/components/auth/KheawBuddy';
 import { AuthDivider, AuthLink } from '@/src/components/auth/AuthControls';
 import { ConfigurationRequired } from '@/src/components/auth/ConfigurationRequired';
 import { SignUpForm } from '@/src/components/auth/SignUpForm';
@@ -32,6 +32,7 @@ export default async function SignUpPage({
   return (
     <AuthShell>
       <AuthHeader compact />
+      <KheawBuddy greeting="สวัสดี! มาเป็นเพื่อนกันนะ" delight="เย้! จะมีสมาชิกใหม่แล้ว" />
       <AuthCard>
         <AuthTitle title="สร้างบัญชีใหม่" description={OPEN_ACCESS ? 'สมัครฟรีแล้วใช้ได้ทุกฟีเจอร์ในช่วงเปิดตัว ไม่ต้องผูกบัตร' : 'สร้างบัญชีเพื่อเริ่มจัดการพอร์ตของคุณ'} />
         {!isSupabaseConfigured ? <ConfigurationRequired /> : (
@@ -50,15 +51,6 @@ export default async function SignUpPage({
           </>
         )}
       </AuthCard>
-      <div className="mt-5 flex items-center justify-center gap-3">
-        <KheawMascot size="sm" />
-        <p
-          className="max-w-[15rem] rounded-2xl px-3.5 py-2 text-xs leading-5"
-          style={{ background: 'rgba(255,255,255,0.12)', color: 'var(--auth-on-field)' }}
-        >
-          ยินดีต้อนรับ เริ่มจากเข้าใจพอร์ตของคุณ
-        </p>
-      </div>
     </AuthShell>
   );
 }
