@@ -2,6 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import {
   ChevronRight,
   Eye,
@@ -146,9 +147,9 @@ function PublicValueProposition() {
           href="/pricing"
           className="inline-flex min-h-11 items-center rounded-xl px-1 text-sm font-medium text-[var(--text-secondary)] underline-offset-4 hover:underline"
         >
-          ดูแพ็กเกจและราคา
+          {OPEN_ACCESS ? 'ดูว่าใช้อะไรได้บ้าง' : 'ดูแพ็กเกจและราคา'}
         </Link>
-        <p className="text-xs text-[var(--text-muted)]">ไม่ต้องผูกบัตร • ทดลอง Elite ฟรี 7 วัน</p>
+        <p className="text-xs text-[var(--text-muted)]">{OPEN_ACCESS ? 'ไม่ต้องผูกบัตร • ใช้ได้ทุกฟีเจอร์ในช่วงเปิดตัว' : 'ไม่ต้องผูกบัตร • ทดลอง Elite ฟรี 7 วัน'}</p>
       </div>
     </section>
   );

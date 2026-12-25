@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * under test is server code by construction — the guard is what says so — and
  * stubbing it is how the rest of this suite reaches server modules too.
  */
+// The plan rules, as they apply once the free launch period ends.
+vi.mock('@/src/lib/subscription/open-access', () => ({ OPEN_ACCESS: false, OPEN_ACCESS_TIER: 'elite' }));
 vi.mock('server-only', () => ({}));
 
 const mocks = vi.hoisted(() => ({ createClient: vi.fn() }));

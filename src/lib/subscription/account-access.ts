@@ -7,6 +7,7 @@ import {
   type AccountAccess,
   type AdminPreviewMode,
 } from './admin-access';
+import { OPEN_ACCESS } from './open-access';
 import { resolveEffectiveTier } from './resolve-effective-tier';
 import type { SubscriptionStatus, SubscriptionTier } from './subscription-types';
 
@@ -92,6 +93,7 @@ async function resolveUncached(): Promise<RequestAccountAccess> {
         previewMode: row.preview_mode,
         previewExpiresAt: row.preview_expires_at,
         now: row.database_now,
+        openAccess: OPEN_ACCESS,
       }),
       authenticated: true,
       userId: user.id,

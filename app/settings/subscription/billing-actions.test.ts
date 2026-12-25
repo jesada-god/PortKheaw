@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   revalidatePath: vi.fn(),
 }));
 
+// The plan rules, as they apply once the free launch period ends.
+vi.mock('@/src/lib/subscription/open-access', () => ({ OPEN_ACCESS: false, OPEN_ACCESS_TIER: 'elite' }));
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock('@/src/lib/supabase/server', () => ({ createClient: mocks.createClient }));
 vi.mock('@/src/lib/billing/billing-server', () => ({

@@ -4,6 +4,7 @@ import { cache } from 'react';
 import { resolveBetaAccessForRequest } from '@/src/lib/beta/beta-server';
 import { resolveRequestAccountAccess } from '@/src/lib/subscription/account-access';
 import { resolveTrialState } from '@/src/lib/subscription/trial';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import {
   ADMIN_TRIAL_BLOCKED_MESSAGE,
   trialFailureMessage,
@@ -55,6 +56,9 @@ async function resolveUncached(): Promise<TrialEligibility> {
    * without spending one, so their single real grant is not burned here.
    */
   if (access.isAdmin) return refuse('UNAVAILABLE', ADMIN_TRIAL_BLOCKED_MESSAGE);
+
+  // Everything is already open, so a week started now would be spent on nothing.
+  if (OPEN_ACCESS) return refuse('UNAVAILABLE', 'ตอนนี้ใช้ได้ทุกฟีเจอร์ฟรีอยู่แล้ว ไม่ต้องเริ่มทดลอง');
 
   /*
    * The account's own row first. It is cheaper than the ledger lookup, it is the

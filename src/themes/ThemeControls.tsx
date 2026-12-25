@@ -62,7 +62,7 @@ function ThemeSwatch({ theme, className }: { theme: ThemeId; className?: string 
 
 export function ThemeControls() {
   const { theme, appearance, resolvedAppearance, premiumThemesAllowed, setTheme, setAppearance } = useTheme();
-  const { requestUpgrade } = useEntitlement();
+  const { requestUpgrade, openAccess } = useEntitlement();
   const [pickerOpen, setPickerOpen] = useState(false);
   const current = getTheme(theme);
 
@@ -139,7 +139,7 @@ export function ThemeControls() {
                   guess which two cost money. Locked adds the padlock and the
                   dimmed colours; open leaves the plan name on its own.
                 */}
-                {definition.premium && (
+                {definition.premium && !(openAccess && !locked) && (
                   <span
                     className={cn(
                       'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold',

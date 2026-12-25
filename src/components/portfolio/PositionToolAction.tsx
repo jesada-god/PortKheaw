@@ -52,7 +52,7 @@ export function PositionToolAction({
   className?: string;
 }) {
   const router = useRouter();
-  const { can, requestUpgrade } = useEntitlement();
+  const { can, requestUpgrade, openAccess } = useEntitlement();
   const [chooserOpen, setChooserOpen] = useState(false);
   const tools = toolsForAssetType(context.type);
   if (tools.length === 0) return null;
@@ -107,7 +107,7 @@ export function PositionToolAction({
             <span className="min-w-0 flex-1">
               <span className="flex min-w-0 flex-wrap items-center gap-2">
                 <strong className="min-w-0 break-words text-sm font-bold text-[var(--text)]">{tool.title}</strong>
-                {tier && <span className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] ring-1 ring-[var(--border-strong)]">
+                {tier && !(openAccess && unlocked) && <span className="inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)] ring-1 ring-[var(--border-strong)]">
                   {!unlocked && <Lock aria-hidden="true" size={9} />}{PLAN_DISPLAY_NAME[tier]}
                 </span>}
               </span>

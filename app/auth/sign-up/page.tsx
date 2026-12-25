@@ -1,3 +1,4 @@
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import type { Metadata } from 'next';
 import dynamic from 'next/dynamic';
 import { AuthCard, AuthHeader, AuthShell, AuthTitle } from '@/src/components/auth/AuthShell';
@@ -32,7 +33,7 @@ export default async function SignUpPage({
     <AuthShell>
       <AuthHeader compact />
       <AuthCard>
-        <AuthTitle title="สร้างบัญชีใหม่" description="สร้างบัญชีเพื่อเริ่มจัดการพอร์ตของคุณ" />
+        <AuthTitle title="สร้างบัญชีใหม่" description={OPEN_ACCESS ? 'สมัครฟรีแล้วใช้ได้ทุกฟีเจอร์ในช่วงเปิดตัว ไม่ต้องผูกบัตร' : 'สร้างบัญชีเพื่อเริ่มจัดการพอร์ตของคุณ'} />
         {!isSupabaseConfigured ? <ConfigurationRequired /> : (
           <>
             <SignUpForm next={next} />

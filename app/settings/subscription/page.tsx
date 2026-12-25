@@ -10,6 +10,7 @@ import { BetaWaitlistCard } from '@/src/components/subscription/BetaWaitlistCard
 import { CheckoutReturnFunnel } from '@/src/components/subscription/CheckoutReturnFunnel';
 import { CurrentPlanHero } from '@/src/components/subscription/CurrentPlanHero';
 import { ManageSubscriptionCard } from '@/src/components/subscription/ManageSubscriptionCard';
+import { OpenAccessCard } from '@/src/components/subscription/OpenAccessCard';
 import { PendingInvoiceCard } from '@/src/components/subscription/PendingInvoiceCard';
 import { PlanCards } from '@/src/components/subscription/PlanCards';
 import { PlanComparison } from '@/src/components/subscription/PlanComparison';
@@ -29,6 +30,7 @@ import { isBillingPlanKey } from '@/src/lib/billing/billing-plans';
 import { createClient } from '@/src/lib/supabase/server';
 import { recordBetaFunnelEvent, resolveBetaAccessForRequest } from '@/src/lib/beta/beta-server';
 import { resolveRequestAccountAccess } from '@/src/lib/subscription/account-access';
+import { OPEN_ACCESS } from '@/src/lib/subscription/open-access';
 import { SubscriptionRepository } from '@/src/lib/subscription/repository';
 import { resolveEffectiveTier } from '@/src/lib/subscription/resolve-effective-tier';
 import { resolveTrialState } from '@/src/lib/subscription/trial';
@@ -220,24 +222,28 @@ export default async function SubscriptionPage() {
 
   return (
     <div className="min-w-0">
-      <Header title="แพ็กเกจของคุณ" subtitle="ดูสิทธิ์ปัจจุบัน และเลือกแพ็กเกจที่เหมาะกับพอร์ตของคุณ" back />
+      {OPEN_ACCESS
+        ? <Header title="สิทธิ์ใช้งานของคุณ" back />
+        : <Header title="แพ็กเกจของคุณ" subtitle="ดูสิทธิ์ปัจจุบัน และเลือกแพ็กเกจที่เหมาะกับพอร์ตของคุณ" back />}
       <main className="mx-auto flex max-w-5xl min-w-0 flex-col gap-8 p-4 md:p-8">
         {/* Renders nothing. It observes the provider's checkout return so this
             page never has to read a query parameter. */}
         <Suspense fallback={null}><CheckoutReturnFunnel /></Suspense>
-        <CurrentPlanHero
-          state={trialState}
-          effectiveTier={effectiveTier}
-          /*
-           * Why the trial is off the table for somebody the snapshot alone would
-           * call eligible — an operator, a reader the rollout has not admitted,
-           * or somebody whose identity is already in the persistent ledger. The
-           * sentence comes from the same service the action calls, so the note
-           * under the inert button is the answer the button would have given.
-           * This hides a button; it does not authorize anything.
-           */
-          trialBlockedReason={trialBlockedReason}
-        />
+        {OPEN_ACCESS ? <OpenAccessCard authenticated /> : (
+          <CurrentPlanHero
+            state={trialState}
+            effectiveTier={effectiveTier}
+            /*
+             * Why the trial is off the table for somebody the snapshot alone would
+             * call eligible — an operator, a reader the rollout has not admitted,
+             * or somebody whose identity is already in the persistent ledger. The
+             * sentence comes from the same service the action calls, so the note
+             * under the inert button is the answer the button would have given.
+             * This hides a button; it does not authorize anything.
+             */
+            trialBlockedReason={trialBlockedReason}
+          />
+        )}
         {pendingView && <PendingInvoiceCard view={pendingView} />}
         {billingSummary && (
           <ManageSubscriptionCard
@@ -253,7 +259,7 @@ export default async function SubscriptionPage() {
           saying why. `PlanComparison` stays either way — knowing what the plans
           contain is useful to somebody waiting for an invitation.
         */}
-        {beta.admitted ? (
+        {OPEN_ACCESS ? null : beta.admitted ? (
           <PlanCards
             effectiveTier={effectiveTier}
             /*
@@ -273,14 +279,14 @@ export default async function SubscriptionPage() {
         ) : (
           <BetaWaitlistCard reason={beta.reason} stage={beta.stage} />
         )}
-        <PlanComparison />
+        {!OPEN_ACCESS && <PlanComparison />}
         {/*
          * Purchases, and the way into a refund request. Read through the
          * reader's own session with the sanitized projection, so the card can
          * show what was paid without a provider identifier reaching the browser.
          */}
         <BillingHistoryCard invoices={await listMyBillingInvoices(supabase)} />
-        <SubscriptionFaq billingEnabled={billingAvailability.enabled} />
+        {!OPEN_ACCESS && <SubscriptionFaq billingEnabled={billingAvailability.enabled} />}
         <LegalFooterLinks />
       </main>
     </div>
