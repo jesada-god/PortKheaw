@@ -76,7 +76,7 @@ import { PortfolioManager, type PortfolioManagerRequest } from './PortfolioManag
 import { PortfolioValueSheet, type PortfolioValueSubmission } from './PortfolioValueSheet';
 import { HoldingReconcileSheet, type HoldingReconcileSubmission } from './HoldingReconcileSheet';
 import { CsvImportSheet } from './CsvImportSheet';
-import { TransactionFormModal, type TransactionFormState } from './TransactionFormModal';
+import { TransactionFormModal, transactionDisplayLabel, type TransactionFormState } from './TransactionFormModal';
 import { AssetCategoryCard } from './tracker/AssetCategoryCard';
 import { DailyInsightCard } from './tracker/DailyInsightCard';
 import { FilterChips } from './tracker/FilterChips';
@@ -107,6 +107,9 @@ import {
   portfolioWriteBlock,
 } from '@/src/lib/subscription/portfolio-write-access';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
+
+/** The rows whose symbol means something; any other may still carry one typed earlier. */
+const SYMBOL_TYPES = new Set<PortfolioTransactionType>(['acquisition', 'disposal', 'initial_position', 'dividend', 'split']);
 
 const emptyForm = (portfolioId = '', timezone = 'Asia/Bangkok'): TransactionFormState => ({
   portfolioId,
@@ -212,6 +215,8 @@ export function PortfolioClient({
   const { visible: showBalances, toggleVisibility } = usePortfolioPrivacy();
   const isOnline = useOnlineStatus();
   const [formOpen, setFormOpen] = useState(false);
+  /** The row the form has just saved, for as long as its tick is on screen. */
+  const [saved, setSaved] = useState<{ title: string; symbol?: string } | null>(null);
   const [selectedPortfolioId, setSelectedPortfolioId] = useEntryState<string>('portfolio-selected', portfolios.find((item) => item.archivedAt === null)?.id ?? portfolios[0]?.id ?? '');
   const portfolio = (portfolios.find((item) => item.id === selectedPortfolioId) ?? portfolios[0])!;
   const [currency, setCurrency] = useState<SupportedCurrency>(portfolio?.baseCurrency ?? 'USD');
@@ -516,6 +521,7 @@ export function PortfolioClient({
 
   function closeForm() {
     setFormOpen(false);
+    setSaved(null);
     setErrors({});
     setForm(emptyForm(portfolio.id, timezone));
   }
@@ -527,7 +533,7 @@ export function PortfolioClient({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || saved) return;
     if (!isOnline) {
       addToast({ title: 'บันทึกไม่ได้ขณะออฟไลน์', message: 'เชื่อมต่ออินเทอร์เน็ตก่อนเพื่อป้องกันข้อมูลขัดแย้ง', type: 'error' });
       return;
@@ -571,7 +577,11 @@ export function PortfolioClient({
         }
         taxId = taxResult.transactionId;
       }
-      closeForm();
+      // The tick closes the form by itself. Nothing below waits for it.
+      setSaved({
+        title: transactionDisplayLabel(form),
+        symbol: SYMBOL_TYPES.has(form.type) ? (result.symbol ?? form.symbol).trim().toUpperCase() || undefined : undefined,
+      });
       /*
        * The logo the action resolved for a newly opened position, applied before
        * the refresh so the holding draws it on the very first frame it appears
@@ -1388,8 +1398,10 @@ export function PortfolioClient({
       portfolios={portfolios.filter((item) => item.archivedAt === null)}
       cashByPortfolioId={Object.fromEntries(portfolios.map((item) => [item.id, summaries[item.id].cashBalance]))}
       replacedTransaction={null}
+      saved={saved}
       onChange={change}
-      onClose={() => !pending && closeForm()}
+      // `pending` lasts until the refresh lands, which the tick does not wait for.
+      onClose={() => (saved || !pending) && closeForm()}
       onSubmit={submit}
     />
     {csvImportKey && <CsvImportSheet

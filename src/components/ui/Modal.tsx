@@ -17,6 +17,8 @@ interface ModalProps {
   className?: string;
   initialFocusRef?: React.RefObject<HTMLElement | null>;
   closeDisabled?: boolean;
+  /** Covers the whole panel, whatever its body is scrolled to. */
+  cover?: React.ReactNode;
 }
 
 const subscribeToHydration = () => () => undefined;
@@ -30,6 +32,7 @@ export function Modal({
   className,
   initialFocusRef,
   closeDisabled = false,
+  cover,
 }: ModalProps) {
   const titleId = React.useId();
   const close = React.useCallback(() => {
@@ -110,6 +113,7 @@ export function Modal({
               {footer}
             </div>
           )}
+          {cover}
         </Frozen>
       </div>
     </div>,

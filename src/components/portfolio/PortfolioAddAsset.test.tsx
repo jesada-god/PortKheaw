@@ -433,3 +433,92 @@ describe('the ledger underneath', () => {
     expect(refresh).toHaveBeenCalled();
   });
 });
+
+describe('the tick after a save', () => {
+  const mark = () => one('[data-testid="saved-mark"]');
+  const form = () => one('[data-testid="portfolio-transaction-form"]') as HTMLFormElement | null;
+  const submit = () => act(async () => { form()!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); });
+  const later = (ms: number) => act(async () => { await new Promise((resolve) => { setTimeout(resolve, ms); }); });
+
+  async function openForm() {
+    await render();
+    openSheet();
+    click(one('[data-testid="add-asset-stock"]'));
+  }
+  async function fill(selector: (field: HTMLSelectElement | HTMLInputElement) => boolean, value: string) {
+    const field = [...form()!.querySelectorAll<HTMLSelectElement | HTMLInputElement>('select, input')].find(selector)!;
+    const prototype = field instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(field, value);
+      field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }));
+    });
+  }
+  /** A dividend of 100 with 15 of tax, which is written as two rows. */
+  async function openDividend() {
+    await openForm();
+    await fill((field) => field instanceof HTMLSelectElement && [...field.options].some((option) => option.value === 'dividend'), 'dividend');
+    await fill((field) => field.getAttribute('inputmode') === 'decimal', '100');
+    click(byText('[data-testid="portfolio-transaction-form"] button', '15%'));
+  }
+
+  it('waits for the server, then names what was saved, and closes the form by itself', async () => {
+    let confirm!: (result: unknown) => void;
+    createPortfolioTransactionAction.mockReturnValue(new Promise((resolve) => { confirm = resolve; }));
+    await openForm();
+    await submit();
+    expect(mark()).toBeNull();
+
+    await act(async () => confirm({ ok: true, symbol: 'AAPL', logoUrl: null, transactionId: 'row-1' }));
+    expect(mark()!.textContent).toContain('ซื้อหุ้น / ETF');
+    expect(mark()!.textContent).toContain('AAPL');
+    // Neither the toast, its undo, nor the refresh waits for the tick.
+    expect(addToast).toHaveBeenCalledTimes(1);
+    expect(addToast.mock.calls[0][0]).toMatchObject({ title: 'เพิ่มรายการแล้ว', type: 'success', action: { label: 'ย้อนกลับ' } });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    // The toast is what a screen reader hears. The tick keeps quiet.
+    expect(mark()!.getAttribute('aria-hidden')).toBe('true');
+    expect(mark()!.innerHTML).not.toMatch(/--positive|--negative/);
+
+    await submit();
+    expect(createPortfolioTransactionAction).toHaveBeenCalledTimes(1);
+    await later(800);
+    expect(form()).toBeNull();
+  });
+
+  it('closes sooner when it is tapped', async () => {
+    await openForm();
+    await submit();
+    click(mark());
+    expect(form()).toBeNull();
+  });
+
+  it('never appears when the save failed, and leaves the form to be corrected', async () => {
+    createPortfolioTransactionAction.mockResolvedValue({ ok: false, message: 'เงินสดไม่พอ', fields: {} });
+    await openForm();
+    await submit();
+    await later(50);
+    expect(mark()).toBeNull();
+    expect(form()).not.toBeNull();
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'บันทึกไม่สำเร็จ', type: 'error' }));
+  });
+
+  it('never appears when the dividend was saved but its tax was not', async () => {
+    createPortfolioTransactionAction
+      .mockResolvedValueOnce({ ok: true, transactionId: 'dividend' })
+      .mockResolvedValueOnce({ ok: false, message: 'ลองใหม่' });
+    await openDividend();
+    await submit();
+    expect(createPortfolioTransactionAction).toHaveBeenCalledTimes(2);
+    expect(mark()).toBeNull();
+    expect(form()).toBeNull();
+    expect(addToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'บันทึกปันผลแล้ว แต่ภาษียังไม่ได้บันทึก', type: 'error' }));
+  });
+
+  it('appears once when the dividend and its tax were both saved', async () => {
+    createPortfolioTransactionAction.mockResolvedValue({ ok: true, transactionId: 'row' });
+    await openDividend();
+    await submit();
+    expect(createPortfolioTransactionAction).toHaveBeenCalledTimes(2);
+    expect(mark()!.textContent).toContain('รับเงินปันผล');
+  });
+});
