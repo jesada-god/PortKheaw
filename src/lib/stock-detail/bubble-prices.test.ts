@@ -24,8 +24,8 @@ describe('loadBubblePrices', () => {
       open: true,
       stream: ['NVDA'],
       quotes: [
-        { symbol: 'NVDA', price: 110, prevClose: 100, trading: true },
-        { symbol: 'AAPL', price: null, prevClose: null, trading: false },
+        { symbol: 'NVDA', price: 110, prevClose: 100, trading: true, us: true },
+        { symbol: 'AAPL', price: null, prevClose: null, trading: false, us: true },
       ],
     });
   });
@@ -33,7 +33,7 @@ describe('loadBubblePrices', () => {
   it('never sends crypto to the US share loader, and calls it open around the clock', async () => {
     mocks.loadContinuousAcceptedMarket.mockResolvedValue({ data: { price: 90, previousClose: 100 } });
     await expect(loadBubblePrices(['BTC-USD'])).resolves.toEqual({
-      open: true, stream: [], quotes: [{ symbol: 'BTC-USD', price: 90, prevClose: 100, trading: true }],
+      open: true, stream: [], quotes: [{ symbol: 'BTC-USD', price: 90, prevClose: 100, trading: true, us: false }],
     });
     expect(mocks.loadPortfolioPrices).not.toHaveBeenCalled();
   });

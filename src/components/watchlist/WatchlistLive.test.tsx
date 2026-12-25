@@ -18,14 +18,16 @@ import type { WatchlistRow } from '@/src/lib/watchlist/rows';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement; let root: Root;
-beforeEach(() => { container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
-afterEach(() => { act(() => root.unmount()); container.remove(); });
+beforeEach(() => { vi.useFakeTimers(); container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
+afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); });
 
 const quote = (symbol: string, price: number, changePercent: number) => ({
   quote: { symbol, price, changePercent, change: 1, currency: 'USD' }, freshness: { status: 'cached', asOf: null, maxAgeSeconds: null },
 });
-const move = (symbol: string, price: Partial<FeedPrice>) => act(() =>
-  feed.apply!(symbol, { price: 110, prevClose: 100, trading: true, live: true, ...price }));
+const move = (symbol: string, price: Partial<FeedPrice>) => act(() => {
+  feed.apply!(symbol, { price: 110, prevClose: 100, trading: true, live: true, us: true, ...price });
+  vi.advanceTimersByTime(250);
+});
 
 describe('the watchlist while prices move', () => {
   beforeEach(() => act(() => root.render(<WatchlistClient
@@ -56,7 +58,7 @@ describe('the watchlist while prices move', () => {
 it('gives a trend row words that match a moving price, and a closed one', () => {
   const row = { symbol: 'NVDA', price: 101, day: { change: 1, changePercent: 1 } } as WatchlistRow;
   expect(withLivePrice(row, undefined)).toBe(row);
-  const live = { price: 120, prevClose: 100, changePercent: 20, trading: true, live: true };
+  const live = { price: 120, prevClose: 100, changePercent: 20, trading: true, live: true, us: true, asOf: null };
   expect(withLivePrice(row, live)).toMatchObject({ price: 120, day: { change: 20, changePercent: 20, source: 'live', copy: { label: 'วันนี้' } } });
   expect(withLivePrice(row, live).day.copy.caption).toContain('ตลาดกำลังซื้อขายอยู่');
   expect(withLivePrice(row, { ...live, trading: false }).day.copy.caption).toContain('ปิดอยู่');

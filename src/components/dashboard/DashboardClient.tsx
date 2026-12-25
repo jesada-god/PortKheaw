@@ -15,6 +15,9 @@ import {
 import { Fragment, useCallback, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { chooseOverviewWatchlistAction } from '@/app/watchlist/actions';
+import { useLiveValuation } from '@/src/hooks/useLiveValuation';
+import type { LivePrices } from '@/src/hooks/useLivePrices';
+import { livePortfolioOverview, liveWatchlistItem } from '@/src/lib/overview/live';
 import { useEntryState } from '@/src/hooks/useEntryState';
 import Header from '@/src/components/layout/Header';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
@@ -426,12 +429,14 @@ function NewsSection({
 
 function WatchlistSection({
   items,
+  livePrices,
   alertCounts,
   preview,
   retrying,
   onRetry,
 }: {
   items: OverviewPrice[];
+  livePrices: LivePrices;
   /** Alert rules per symbol. Undefined means unreadable — the row draws none. */
   alertCounts?: Record<string, number> | null;
   /**
@@ -450,19 +455,23 @@ function WatchlistSection({
   onRetry: (section: RetriableOverviewSection) => void;
 }) {
   const [filter, setFilter] = useEntryState<'all' | 'up' | 'down'>('home-watchlist-filter', 'all');
-  const visible = items.filter((item) =>
-    filter === 'all' || (filter === 'up' ? (item.changePercent ?? 0) > 0 : (item.changePercent ?? 0) < 0));
+  const live = (item: OverviewPrice) => liveWatchlistItem(item, livePrices.get(item.symbol));
+  const visible = items.filter((item) => {
+    const percent = live(item).changePercent ?? 0;
+    return filter === 'all' || (filter === 'up' ? percent > 0 : percent < 0);
+  });
   /*
     The market state and the time, once for the whole list. Every row shares
     the session; the newest quote time is the one worth stating.
   */
-  const latestAsOf = items.reduce<string | null>(
+  const liveItems = items.map(live);
+  const latestAsOf = liveItems.reduce<string | null>(
     (latest, item) => (item.asOf && (!latest || item.asOf > latest) ? item.asOf : latest),
     null,
   );
   const marketLine = items.length === 0
     ? null
-    : [items[0].sessionLabel, latestAsOf ? `อัปเดต ${formatBangkokDateTime(latestAsOf)}` : null]
+    : [liveItems[0]!.sessionLabel, latestAsOf ? `อัปเดต ${formatBangkokDateTime(latestAsOf)}` : null]
       .filter(Boolean)
       .join(' · ');
   const selected = preview?.lists.find((list) => list.id === preview.selectedId) ?? null;
@@ -571,11 +580,11 @@ function WatchlistSection({
             <ul className="mt-1 divide-y divide-[var(--hairline)] lg:hidden" data-testid="overview-watchlist-rows">
               {visible.map((item) => (
                 <li key={item.symbol}>
-                  <WatchlistRowLink item={item} alerts={alertCounts?.[item.symbol]} />
+                  <WatchlistRowLink item={live(item)} alerts={alertCounts?.[item.symbol]} />
                 </li>
               ))}
             </ul>
-            <WatchlistWide items={visible} alertCounts={alertCounts} className="hidden lg:block" />
+            <WatchlistWide items={visible} live={live} alertCounts={alertCounts} className="hidden lg:block" />
           </>
         )}
       </div>
@@ -690,6 +699,18 @@ export function DashboardClient({
   const [retrying, setRetrying] = useState<Partial<Record<RetriableOverviewSection, boolean>>>({});
   const [retryNotice, setRetryNotice] = useState('');
   const { visible: portfolioVisible } = usePortfolioPrivacy();
+  const renderedSummary = view.portfolio.summary;
+  const liveSymbols = useMemo(() => [...new Set([
+    ...[...renderedSummary?.holdings ?? []]
+      .sort((left, right) => (right.marketValue ?? 0) - (left.marketValue ?? 0))
+      .map((holding) => holding.symbol),
+    ...view.watchlist.map((item) => item.symbol),
+  ])], [renderedSummary, view.watchlist]);
+  const { prices: livePrices, session: liveSession } = useLiveValuation(liveSymbols, view.portfolio.session);
+  const livePortfolio = useMemo(
+    () => livePortfolioOverview(view.portfolio, livePrices, liveSession),
+    [view.portfolio, livePrices, liveSession],
+  );
   const retry = useCallback(async (section: RetriableOverviewSection) => {
     setRetrying((current) => ({ ...current, [section]: true }));
     setRetryNotice('');
@@ -768,7 +789,10 @@ export function DashboardClient({
               <MarketExtras
                 breadth={currentBreadth(view.marketBoard, view.breadth)}
                 sectors={sectorEnds(view.marketBoard, view.industries, view.industryData.state)}
-                /* The percentage is masked with the balances, so its comparison goes too. */
+                /*
+                  The percentage is masked with the balances, so its comparison goes too.
+                  Both sides are as rendered: the index here does not move by itself.
+                */
                 comparison={portfolioVisible ? comparePortfolio({
                   board: view.marketBoard,
                   summary: view.portfolio.summary,
@@ -779,10 +803,11 @@ export function DashboardClient({
           )}
       </section>
     ),
-    portfolio: <PortfolioSummaryLine data={view.portfolio} usdThbRate={view.usdThbRate} />,
+    portfolio: <PortfolioSummaryLine data={livePortfolio} usdThbRate={view.usdThbRate} />,
     watchlist: (
       <WatchlistSection
         items={view.watchlist}
+        livePrices={livePrices}
         alertCounts={view.alertCountBySymbol}
         preview={view.watchlistPreview}
         retrying={Boolean(retrying.watchlist)}

@@ -157,12 +157,17 @@ function WideRow({ item, alerts, heading }: { item: OverviewPrice; alerts?: numb
  * then one low row per stock. Narrower screens keep their own list; CSS picks
  * between the two, so neither flashes while the page hydrates.
  */
-export function WatchlistWide({ items, alertCounts, className = '' }: {
+export function WatchlistWide({ items, live = (item) => item, alertCounts, className = '' }: {
+  /** As rendered; they decide which stocks lead, so cards do not trade places. */
   items: OverviewPrice[];
+  /** The same stock at its price now. */
+  live?: (item: OverviewPrice) => OverviewPrice;
   alertCounts?: Alerts;
   className?: string;
 }) {
-  const { lead, rest } = splitWatchlist(items);
+  const split = splitWatchlist(items);
+  const lead = split.lead.map(live);
+  const rest = split.rest.map(live);
   /* Before the open the same column holds the pre-market price, and says so. */
   const quoted = rest.filter((item) => item.extended);
   const heading = quoted.length > 0 && quoted.every((item) => extendedWord(item) === 'ก่อนเปิด')
