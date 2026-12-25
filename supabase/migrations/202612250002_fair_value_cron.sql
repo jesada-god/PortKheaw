@@ -2,9 +2,8 @@
 -- THE SCHEDULE FOR /api/cron/valuation, AS A SWITCH.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-24, by comparison with the news schedule already in production.
--- QUEUE: 202612250001, 202612250002
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-25, by the owner running it in the production SQL editor.
 --
 -- Applying this file schedules NOTHING. It adds two functions; the job starts
 -- when somebody runs the first one:

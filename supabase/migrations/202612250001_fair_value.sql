@@ -2,9 +2,8 @@
 -- FAIR VALUE IS WORKED OUT ONCE A DAY, BY A JOB, FOR EVERYBODY.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-24, by reading the file on a local Postgres in the test suite.
--- QUEUE: 202612250001, 202612250002
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-25, by the owner running it in the production SQL editor.
 --
 -- `/api/cron/valuation` is the only caller of SEC, the bond-yield source and the
 -- price history for this feature. A stock page reads one row through
