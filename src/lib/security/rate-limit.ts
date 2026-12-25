@@ -44,6 +44,7 @@ export const rateLimitScopes = [
   'auth.password-update',
   // --- Class B/C: the operator console -------------------------------------
   'admin.read',
+  'admin.live',
   'admin.pin',
   // --- Class D: work that costs CPU seconds or provider quota ---------------
   'simulator.compute',
@@ -101,6 +102,9 @@ export const RATE_LIMITS: Readonly<Record<RateLimitScope, RateLimitPolicy>> = {
   'auth.password-update': { limit: 8, windowSeconds: 900 },
 
   'admin.read': { limit: 90, windowSeconds: 60 },
+  // The operations screen asks 12 times a minute, so three open tabs fit. Kept
+  // apart from `admin.read` so that watching never uses up the page budget.
+  'admin.live': { limit: 40, windowSeconds: 60 },
   /*
    * Eight tries a day, right or wrong. With a million PINs and thirty days before
    * the app is needed again, a thief holding the device has a 0.024% chance.

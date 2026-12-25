@@ -1,5 +1,6 @@
 import 'server-only';
 import { z, ZodError } from 'zod';
+import { recordProviderHttp } from '@/src/lib/ops/provider-events';
 import { MarketDataError, mapProviderFailure } from '../errors';
 import { candleRangeBounds } from '../candles/range';
 import { normalizedBarSchema, normalizedBarsResultSchema, normalizedMarketSessionSchema, normalizedQuoteSchema } from './contracts';
@@ -126,6 +127,18 @@ export class PolygonMarketDataProvider implements MarketDataProviderV2 {
   ) {}
 
   private async request(path: string, query: Record<string, string> = {}): Promise<unknown> {
+    const startedAt = performance.now();
+    try {
+      const payload = await this.requestOnce(path, query);
+      recordProviderHttp('polygon', 'quote', performance.now() - startedAt, null);
+      return payload;
+    } catch (cause) {
+      recordProviderHttp('polygon', 'quote', performance.now() - startedAt, cause instanceof MarketDataError ? cause.code : 'internal-error');
+      throw cause;
+    }
+  }
+
+  private async requestOnce(path: string, query: Record<string, string>): Promise<unknown> {
     const url = new URL(path, BASE_URL);
     Object.entries({ ...query, apiKey: this.apiKey }).forEach(([key, value]) => url.searchParams.set(key, value));
     let lastFailure: MarketDataError | null = null;

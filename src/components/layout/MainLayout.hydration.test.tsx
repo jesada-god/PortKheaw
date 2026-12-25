@@ -27,14 +27,14 @@ function streamed(node: ReactNode): ReactNode {
 }
 
 const layout = (slot: (node: ReactNode) => ReactNode) => (
-  <MainLayout authenticated isAdmin={false} banner={slot(<p>banner</p>)} announcement={slot(<p>news</p>)}>
+  <MainLayout authenticated isAdmin={path.value.startsWith('/admin')} banner={slot(<p>banner</p>)} announcement={slot(<p>news</p>)}>
     {slot(<h1>page</h1>)}
   </MainLayout>
 );
 
 afterEach(() => { document.body.innerHTML = ''; });
 
-it.each(['/stock/AAPL', '/login'])('keeps the server HTML of %s when its content is still loading', async (pathname) => {
+it.each(['/stock/AAPL', '/login', '/admin-0123456789abcdef01234567/billing'])('keeps the server HTML of %s when its content is still loading', async (pathname) => {
   path.value = pathname;
   const container = document.body.appendChild(document.createElement('div'));
   container.innerHTML = renderToString(layout((node) => node));

@@ -1,3 +1,4 @@
+import type { OpsServiceId, OpsServiceState } from '@/src/lib/ops/types';
 import type { SchedulerStatus } from '@/src/types/database';
 
 /**
@@ -19,9 +20,9 @@ export type ReliabilityLevel = 'ok' | 'degraded' | 'down' | 'unknown';
 
 export const RELIABILITY_LABEL: Readonly<Record<ReliabilityLevel, string>> = {
   ok: 'ปกติ',
-  degraded: 'ทำงานสำรอง',
+  degraded: 'ช้าหรือไม่ครบ',
   down: 'ขัดข้อง',
-  unknown: 'ยังตรวจไม่ได้',
+  unknown: 'ยังไม่มีข้อมูล',
 };
 
 export const RELIABILITY_DOT: Readonly<Record<ReliabilityLevel, string>> = {
@@ -67,6 +68,11 @@ export interface ReliabilityInput {
   /** Configured but unreachable is `{ configured: true, health: null }`. */
   marketGateway: { configured: boolean; health: GatewayHealth | null };
   deployment: { commitSha: string; buildTime: string | null };
+  /**
+   * What really happened to each service lately. A service that is configured but
+   * has no entry here is reported as unmeasured, never as working.
+   */
+  observed: Partial<Record<OpsServiceId, Pick<OpsServiceState, 'level' | 'headline' | 'detail'>>>;
 }
 
 const ORDER: readonly ReliabilityLevel[] = ['ok', 'unknown', 'degraded', 'down'];
@@ -80,6 +86,22 @@ function worst(levels: readonly ReliabilityLevel[]): ReliabilityLevel {
 
 function fromCheckState(state: CheckState): ReliabilityLevel {
   return state === 'ok' ? 'ok' : state === 'degraded' ? 'degraded' : 'down';
+}
+
+/**
+ * One level from what the configuration allows and what was observed. A healthy
+ * configuration proves nothing on its own; a broken one needs no observation.
+ */
+function observedLevel(
+  configured: ReliabilityLevel, observed: Pick<OpsServiceState, 'level'> | undefined,
+): ReliabilityLevel {
+  const seen: ReliabilityLevel = !observed || observed.level === 'none' ? 'unknown'
+    : observed.level === 'slow' ? 'degraded' : observed.level;
+  return worst([configured, seen]);
+}
+
+function observedText(observed: Pick<OpsServiceState, 'headline' | 'detail'> | undefined): string {
+  return observed ? `${observed.headline} · ${observed.detail}` : 'ยังไม่มีข้อมูลจากการใช้งานจริง';
 }
 
 function uptimeText(seconds: number): string {
@@ -121,20 +143,20 @@ export function buildReliabilityReport(input: ReliabilityInput): ReliabilityRepo
     technical: [{ label: 'platform_readiness', value: input.database }],
   });
 
-  const schedulerLevel: ReliabilityLevel = input.scheduler === 'ok' ? 'ok'
+  const schedulerWord: ReliabilityLevel = input.scheduler === 'ok' ? 'ok'
     : input.scheduler === 'lagging' ? 'degraded'
       : input.scheduler === 'stale' ? 'down' : 'unknown';
+  // The word only says a run ended recently. Whether it succeeded is observed.
+  const schedulerLevel = observedLevel(schedulerWord, input.observed.cron);
   rows.push({
     id: 'scheduler',
     label: 'งานเบื้องหลัง',
     level: schedulerLevel,
-    detail: schedulerLevel === 'ok'
-      ? 'รอบประมวลผลเบื้องหลังทำงานล่าสุดตามกำหนด'
-      : schedulerLevel === 'degraded'
-        ? 'รอบประมวลผลเบื้องหลังช้ากว่ากำหนด'
-        : schedulerLevel === 'down'
-          ? 'รอบประมวลผลเบื้องหลังไม่ได้ทำงานมานานผิดปกติ'
-          : 'ยังอ่านสถานะรอบประมวลผลไม่ได้',
+    detail: schedulerWord === 'degraded'
+      ? 'รอบประมวลผลเบื้องหลังช้ากว่ากำหนด'
+      : schedulerWord === 'down'
+        ? 'รอบประมวลผลเบื้องหลังไม่ได้ทำงานมานานผิดปกติ'
+        : observedText(input.observed.cron),
     technical: [{ label: 'scheduler_status', value: input.scheduler }],
   });
 
@@ -144,13 +166,13 @@ export function buildReliabilityReport(input: ReliabilityInput): ReliabilityRepo
    * on its own line so "the socket is down" and "there is no market data" stay
    * visibly different incidents.
    */
-  const restLevel: ReliabilityLevel = input.marketRest.configured ? 'ok' : 'down';
+  const restLevel = input.marketRest.configured ? observedLevel('ok', input.observed.price) : 'down';
   rows.push({
     id: 'market-rest',
     label: 'ข้อมูลตลาด (REST)',
     level: restLevel,
-    detail: restLevel === 'ok'
-      ? 'ตั้งค่าผู้ให้บริการราคาแบบ REST ไว้แล้ว และเป็นเส้นทางสำรองเมื่อ WebSocket ใช้ไม่ได้'
+    detail: input.marketRest.configured
+      ? observedText(input.observed.price)
       : 'ยังไม่ได้ตั้งค่าผู้ให้บริการราคาแบบ REST',
     technical: [{ label: 'Provider', value: input.marketRest.provider }],
   });
@@ -181,14 +203,14 @@ export function buildReliabilityReport(input: ReliabilityInput): ReliabilityRepo
       : [{ label: 'Health report', value: input.marketGateway.configured ? 'ไม่ตอบกลับ' : 'ไม่ได้ตั้งค่า' }],
   });
 
-  const billingLevel = fromCheckState(input.billing);
+  const billingLevel = observedLevel(fromCheckState(input.billing), input.observed.pay);
   rows.push({
     id: 'billing',
     label: 'การชำระเงิน',
     level: billingLevel,
-    detail: billingLevel === 'ok'
-      ? 'การตั้งค่าการชำระเงินครบถ้วนพอที่จะรับชำระได้'
-      : billingLevel === 'degraded'
+    detail: input.billing === 'ok'
+      ? observedText(input.observed.pay)
+      : input.billing === 'degraded'
         ? 'ตั้งค่าการชำระเงินไว้แล้ว แต่ยังไม่มีแพ็กเกจที่ขายได้'
         : 'ยังตั้งค่าการชำระเงินไม่ครบ',
     // Deliberately no variable names. Which value is missing belongs in the

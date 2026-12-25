@@ -1,0 +1,46 @@
+/** Plain words for the action codes the audit log stores. An unknown code is shown as it is. */
+const ACTION: Readonly<Record<string, string>> = {
+  'ops.news.retried': 'สั่งลองสรุปข่าวใหม่',
+  'ops.ai.paused': 'หยุด AI ชั่วคราว',
+  'ops.ai.resumed': 'เปิด AI อีกครั้ง',
+  'maintenance.enabled': 'ปิดปรับปรุงแอป',
+  'maintenance.disabled': 'เปิดแอปกลับมา',
+  'release_note.created': 'เขียนประกาศใหม่',
+  'release_note.updated': 'แก้ไขประกาศ',
+  'release_note.published': 'เผยแพร่ประกาศ',
+  'release_note.unpublished': 'ย้ายประกาศกลับเป็นร่าง',
+  beta_stage_changed: 'เปลี่ยนรอบทดลอง',
+  beta_invite_added: 'เพิ่มผู้ได้รับเชิญ',
+  beta_invite_revoked: 'ยกเลิกคำเชิญ',
+  ticket_admin_replied: 'ตอบเรื่องที่ผู้ใช้แจ้ง',
+  ticket_internal_note: 'บันทึกภายในในเรื่องแจ้ง',
+  ticket_status_changed: 'เปลี่ยนสถานะเรื่องแจ้ง',
+  refund_admin_replied: 'ตอบคำขอคืนเงิน',
+  refund_internal_note: 'บันทึกภายในในคำขอคืนเงิน',
+  refund_status_changed: 'เปลี่ยนสถานะคำขอคืนเงิน',
+  ticket_created: 'ผู้ใช้แจ้งเรื่อง',
+  ticket_user_replied: 'ผู้ใช้ตอบกลับ',
+  refund_requested: 'ผู้ใช้ขอคืนเงิน',
+  refund_user_replied: 'ผู้ใช้ตอบกลับ',
+  refund_canceled: 'ผู้ใช้ยกเลิกคำขอ',
+  refund_confirmed_by_provider: 'ผู้ให้บริการยืนยันการคืนเงิน',
+  attachment_added: 'แนบไฟล์',
+  'security.lockdown.enabled': 'เปิดโหมดล็อกดาวน์',
+  'security.lockdown.disabled': 'ปิดโหมดล็อกดาวน์',
+  'security.role.changed': 'เปลี่ยนบทบาทบัญชี',
+  'security.subscription.override': 'แก้สิทธิ์สมาชิกเอง',
+  'security.rate_limit.repeated': 'มีการเรียกถี่เกินซ้ำๆ',
+  'security.request.spike': 'มีการเรียกมากผิดปกติ',
+  'security.websocket.spike': 'การเชื่อมต่อสดมากผิดปกติ',
+  'admin.access.granted': 'เข้าใช้ศูนย์ปฏิบัติการ',
+  'admin.destructive.performed': 'ทำรายการสำคัญ',
+  'admin.authorization.denied': 'กันคนที่ไม่ใช่ผู้ดูแล',
+  'admin.assurance.denied': 'กันรายการที่ยังไม่ยืนยันสองชั้น',
+};
+const TARGET: Readonly<Record<string, string>> = {
+  ops_controls: 'ศูนย์ปฏิบัติการ', support_ticket: 'เรื่องแจ้ง', refund_request: 'คำขอคืนเงิน', beta_invite: 'คำเชิญ', beta_program: 'รอบทดลอง',
+  release_note: 'ประกาศ', security: 'ความปลอดภัย', security_lockdown: 'ล็อกดาวน์',
+};
+
+export const actionText = (action: string): string => ACTION[action] ?? action;
+export const targetText = (target: string): string => TARGET[target] ?? target;

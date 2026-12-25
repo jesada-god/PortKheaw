@@ -1,17 +1,19 @@
 import { notFound } from 'next/navigation';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { TicketStatusControl } from '@/src/components/admin/TicketStatusControl';
 import { ReplyForm } from '@/src/components/support/ReplyForm';
 import { StatusChip } from '@/src/components/support/StatusChip';
+import { TicketList } from '@/src/components/support/TicketList';
 import { ThreadView } from '@/src/components/support/ThreadView';
 import { adminReplyToTicketAction } from '@/app/support/actions';
 import { createClient } from '@/src/lib/supabase/server';
-import { readTicket, readTicketAudit } from '@/src/lib/support/ticket-repository';
+import { listTicketsForAdminPage, readTicket, readTicketAudit } from '@/src/lib/support/ticket-repository';
 import {
   SUPPORT_CATEGORY_LABEL,
   TICKET_STATUS_LABEL,
   ticketStatusTone,
 } from '@/src/lib/support/presentation';
+import { actionText } from '@/src/lib/ops/audit-text';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
 
 export const dynamic = 'force-dynamic';
@@ -46,16 +48,16 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
 
   const ticket = await readTicket(supabase, id, { includeInternal: true });
   if (!ticket) notFound();
-  const audit = await readTicketAudit(supabase, id);
+  const [audit, queue] = await Promise.all([
+    readTicketAudit(supabase, id),
+    listTicketsForAdminPage(supabase, {}).then((page) => page.items, () => []),
+  ]);
 
   return (
-    <div className="min-w-0">
-      <Header
-        title={ticket.subject}
-        subtitle={`${ticket.reference} · ${SUPPORT_CATEGORY_LABEL[ticket.category]}`}
-        back
-      />
-      <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 p-4 md:p-8">
+    <OpsPage title={ticket.subject} subtitle={`${ticket.reference} · ${SUPPORT_CATEGORY_LABEL[ticket.category]}`} back={{ href: '/admin/support', label: 'เรื่องทั้งหมด' }}>
+      <div className="ops-split" data-detail>
+        <TicketList tickets={queue} hrefBase="/admin/support" emptyMessage="ไม่มีเรื่อง" />
+        <div className="ops-stack">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip
@@ -95,7 +97,7 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
           <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
             {audit.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-                <span className="min-w-0 flex-1 truncate text-[var(--text)]">{entry.action}</span>
+                <span className="min-w-0 flex-1 truncate text-[var(--text)]">{actionText(entry.action)}</span>
                 <span className="shrink-0 text-xs text-[var(--text-muted)]">
                   {entry.actorRole}
                   {entry.fromStatus || entry.toStatus
@@ -107,7 +109,8 @@ export default async function AdminTicketPage({ params }: { params: Promise<{ id
             ))}
           </ul>
         </section>
-      </main>
-    </div>
+        </div>
+      </div>
+    </OpsPage>
   );
 }

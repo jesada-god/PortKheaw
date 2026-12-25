@@ -44,4 +44,6 @@ export async function onRequestError(
     method: request?.method,
     routeType: context?.routeType,
   }));
+  const { recordOpsEvent } = await import('@/src/lib/ops/record');
+  recordOpsEvent({ service: 'web', stage: context?.routeType ?? 'request', status: 'failed', code: 'server_error' });
 }

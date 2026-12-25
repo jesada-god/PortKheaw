@@ -1,19 +1,21 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { RefundRequestList } from '@/src/components/refunds/RefundRequestList';
 import { RefundDecisionControl } from '@/src/components/admin/RefundDecisionControl';
 import { ReplyForm } from '@/src/components/support/ReplyForm';
 import { StatusChip } from '@/src/components/support/StatusChip';
 import { ThreadView } from '@/src/components/support/ThreadView';
 import { adminReplyToRefundRequestAction } from '@/app/settings/refunds/actions';
 import { createClient } from '@/src/lib/supabase/server';
-import { readRefundAudit, readRefundRequest } from '@/src/lib/support/refund-repository';
+import { listRefundRequestsForAdminPage, readRefundAudit, readRefundRequest } from '@/src/lib/support/refund-repository';
 import {
   REFUND_REASON_LABEL,
   REFUND_STATUS_LABEL,
   displayBaht,
   refundStatusTone,
 } from '@/src/lib/support/presentation';
+import { actionText } from '@/src/lib/ops/audit-text';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
 
 export const dynamic = 'force-dynamic';
@@ -48,18 +50,18 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
 
   const request = await readRefundRequest(supabase, id, { includeInternal: true });
   if (!request) notFound();
-  const audit = await readRefundAudit(supabase, id);
+  const [audit, queue] = await Promise.all([
+    readRefundAudit(supabase, id),
+    listRefundRequestsForAdminPage(supabase, {}).then((page) => page.items, () => []),
+  ]);
 
   const amount = displayBaht(request.amountMinor, request.currency);
 
   return (
-    <div className="min-w-0">
-      <Header
-        title="คำขอคืนเงิน"
-        subtitle={`${request.reference} · ${REFUND_REASON_LABEL[request.reasonCategory]}`}
-        back
-      />
-      <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-6 p-4 md:p-8">
+    <OpsPage title="คำขอคืนเงิน" subtitle={`${request.reference} · ${REFUND_REASON_LABEL[request.reasonCategory]}`} back={{ href: '/admin/refunds', label: 'คำขอทั้งหมด' }}>
+      <div className="ops-split" data-detail>
+        <RefundRequestList requests={queue} hrefBase="/admin/refunds" emptyMessage="ไม่มีคำขอ" />
+        <div className="ops-stack">
         <section className="min-w-0 space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-[var(--shadow)] sm:p-5">
           <div className="flex flex-wrap items-center gap-2">
             <StatusChip
@@ -123,7 +125,7 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
           <ul className="min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
             {audit.map((entry) => (
               <li key={entry.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-sm">
-                <span className="min-w-0 flex-1 truncate text-[var(--text)]">{entry.action}</span>
+                <span className="min-w-0 flex-1 truncate text-[var(--text)]">{actionText(entry.action)}</span>
                 <span className="shrink-0 text-xs text-[var(--text-muted)]">
                   {entry.actorRole}
                   {entry.fromStatus || entry.toStatus
@@ -135,7 +137,8 @@ export default async function AdminRefundDetailPage({ params }: { params: Promis
             ))}
           </ul>
         </section>
-      </main>
-    </div>
+        </div>
+      </div>
+    </OpsPage>
   );
 }

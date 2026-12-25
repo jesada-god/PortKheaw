@@ -22,6 +22,7 @@ import { webhookFailureDisposition } from '@/src/lib/billing/webhook-retry';
 import { adminDeadLetterNotification } from '@/src/lib/notifications/account-events';
 import { notifyAccount, notifyAdmins } from '@/src/lib/notifications/dispatch';
 import { captureServerError } from '@/src/lib/monitoring/report';
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import type { NormalizedBillingEvent } from '@/src/lib/billing/billing-events';
 import {
   BillingModeMismatchError,
@@ -75,6 +76,11 @@ type WebhookAudit =
  */
 function record(event: WebhookAudit, eventType: string, outcome?: string) {
   const payload = JSON.stringify({ event, eventType, ...(outcome ? { outcome } : {}) });
+  const good = event === 'billing_webhook_applied' || event === 'billing_webhook_skipped';
+  recordOpsEvent({
+    service: 'pay', stage: 'webhook', provider: 'stripe', code: good ? null : outcome ?? 'failed',
+    status: outcome === 'not_configured' ? 'skipped' : good ? 'ok' : 'failed',
+  });
   if (event === 'billing_webhook_applied' || event === 'billing_webhook_skipped') console.info(payload);
   else console.warn(payload);
 }

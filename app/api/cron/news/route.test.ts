@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server';
 
 const mocks = vi.hoisted(() => ({
   env: { CRON_SECRET: 'cron-secret', NEWS_INGEST_ENABLED: undefined as unknown, GEMINI_NEWS_DAILY_LIMIT: 200, GEMINI_API_KEY: 'g', GEMINI_MODEL: 'm' },
-  run: vi.fn(async () => ({ summarized: 0 })), getStore: vi.fn(() => ({})),
+  run: vi.fn(async () => ({ fetched: 0, summarized: 0, errors: [] as string[] })), getStore: vi.fn(() => ({})),
   getProvider: vi.fn(), gemini: vi.fn(),
 }));
 vi.mock('@/src/config/env/server', () => ({ serverEnv: mocks.env }));

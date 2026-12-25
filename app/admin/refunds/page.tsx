@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import Header from '@/src/components/layout/Header';
+import { OpsPage } from '@/src/components/admin/ops/OpsPage';
 import { RefundRequestList } from '@/src/components/refunds/RefundRequestList';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
@@ -45,14 +45,13 @@ export default async function AdminRefundsPage({
   }
 
   return (
-    <div className="min-w-0">
-      <Header title="คำขอคืนเงิน" subtitle="ตรวจสอบและบันทึกผล" back />
-      <main className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-5 p-4 md:p-8">
+    <OpsPage title="คำขอคืนเงิน" subtitle="ตรวจสอบและบันทึกผล">
+      <div className="ops-stack">
         <form method="get" className="flex min-w-0 flex-col gap-2 sm:flex-row">
           <Input
             name="q"
             defaultValue={query}
-            placeholder="ค้นหาด้วยหมายเลขคำขอ"
+            placeholder="หมายเลขคำขอ"
             aria-label="ค้นหาคำขอคืนเงิน"
             className="min-w-0 flex-1"
           />
@@ -81,7 +80,7 @@ export default async function AdminRefundsPage({
           params={{ q: query, status }}
           paged={Boolean(before)}
         />
-      </main>
-    </div>
+      </div>
+    </OpsPage>
   );
 }
