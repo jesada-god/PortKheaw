@@ -5,7 +5,7 @@ import { readBar, volumeAverageLabel } from '@/src/lib/analytics/bar-readout';
 import type { CanonicalBar } from '@/src/lib/analytics/canonical-bars';
 import { barTimeZone, thaiBarDay, thaiBarTime } from '@/src/lib/analytics/trading-day';
 import type { CandleInterval } from '@/src/lib/market-data/candles/contracts';
-import { formatPrice } from '@/src/utils/format';
+import { formatPrice, formatSignedPercent, roundsToZero } from '@/src/utils/format';
 import { RESISTANCE_TEXT, SUPPORT_TEXT } from './SupportResistancePanel';
 
 /** One study shown beside the prices: an EMA, RSI or MACD line. */
@@ -47,7 +47,7 @@ export function ChartReadout({ bars, time, interval, precision, scale = 1, studi
   if (!readout) return null;
   const { bar, changePct, volumeRatio } = readout;
   const price = (value: number) => formatPrice(value * scale, { precision });
-  const tone = changePct == null || changePct === 0 ? '' : changePct > 0 ? SUPPORT_TEXT : RESISTANCE_TEXT;
+  const tone = changePct == null || roundsToZero(changePct) ? '' : changePct > 0 ? SUPPORT_TEXT : RESISTANCE_TEXT;
   const item = 'whitespace-nowrap';
   const number = 'text-[var(--text)]';
   return (
@@ -58,7 +58,7 @@ export function ChartReadout({ bars, time, interval, precision, scale = 1, studi
     >
       <span className={item} data-testid="chart-readout-date">
         {when(bar.time, interval)}{bar.partial && ' · แท่งยังไม่ปิด'}{' '}
-        <span className={tone} data-testid="chart-readout-change">{changePct == null ? '—' : `${changePct > 0 ? '+' : ''}${changePct.toFixed(2)}%`}</span>
+        <span className={tone} data-testid="chart-readout-change">{changePct == null ? '—' : formatSignedPercent(changePct)}</span>
       </span>
       {([['เปิด', bar.open, 'Open'], ['สูง', bar.high, 'High'], ['ต่ำ', bar.low, 'Low'], ['ปิด', bar.close, 'Close']] as const).map(([label, value, english]) => (
         <span key={label} data-en={english} className={item}>{label} <span className={number}>{price(value)}</span></span>

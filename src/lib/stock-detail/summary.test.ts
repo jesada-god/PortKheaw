@@ -82,9 +82,9 @@ describe('the level rows', () => {
     });
 
     expect(levels.map((item) => item.id)).toEqual(['support', 'resistance', 'earnings']);
-    expect(levels[0]!.text).toContain('แนวรับใกล้ที่สุด 185.00 USD');
+    expect(levels[0]!.text).toContain('แนวรับใกล้ที่สุด (รายวัน) 185.00 USD');
     expect(levels[0]!.target).toBe('Chart');
-    expect(levels[1]!.text).toContain('แนวต้านใกล้ที่สุด 205.00 USD');
+    expect(levels[1]!.text).toContain('แนวต้านใกล้ที่สุด (รายวัน) 205.00 USD');
     expect(levels[2]!.text).toContain('อีก 12 วัน');
     expect(levels[2]!.target).toBe('Financials');
   });
@@ -257,11 +257,27 @@ describe('the closing line', () => {
   });
 
   it('reads the direction off the same table the card paints itself from', () => {
-    const closingFor = (state: MarketSignalState) =>
-      buildStockSummary({ ...base, price: 200, marketSignal: signal(null, null, { state }) }).closing;
-    expect(closingFor('STRONG_BEARISH')).toBe('ยังเป็นขาลง');
-    expect(closingFor('SIDEWAYS')).toBe('ยังไม่มีทิศทางชัดเจน');
-    expect(closingFor('OVEREXTENDED')).toBe('แนวโน้มเริ่มอ่อนแรง');
+    const closingFor = (state: MarketSignalState, emaTrend: number | null) =>
+      buildStockSummary({ ...base, price: 200, marketSignal: signal(null, null, { state, emaTrend }) }).closing;
+    expect(closingFor('STRONG_BEARISH', -0.8)).toBe('ยังเป็นขาลง');
+    expect(closingFor('SIDEWAYS', 0)).toBe('ยังไม่มีทิศทางชัดเจน');
+    expect(closingFor('SIDEWAYS', null)).toBe('ยังไม่มีทิศทางชัดเจน');
+    expect(closingFor('OVEREXTENDED', 0)).toBe('แนวโน้มเริ่มอ่อนแรง');
+  });
+
+  it('never contradicts the แนวโน้ม row printed under it', () => {
+    const view = (state: MarketSignalState, emaTrend: number, support: number | null = null) =>
+      buildStockSummary({ ...base, price: 200, marketSignal: signal(support, null, { state, emaTrend }) });
+    expect(view('SIDEWAYS', -0.8).closing).toBe('แนวโน้มเป็นขาลง แต่สัญญาณรวมยังไม่ชัดเจน');
+    expect(view('SIDEWAYS', -0.8, 199).closing).toBe('แนวโน้มเป็นขาลง แต่สัญญาณรวมยังไม่ชัดเจน · ราคาใกล้แนวรับ');
+    expect(view('BULLISH', -0.8).closing).toBe('สัญญาณรวมเป็นบวก แต่แนวโน้มเป็นขาลง');
+    // Where the row names a direction, the sentence names the same one.
+    for (const state of ['STRONG_BULLISH', 'BULLISH', 'SIDEWAYS', 'OVEREXTENDED', 'BEARISH', 'STRONG_BEARISH'] as MarketSignalState[]) {
+      for (const [emaTrend, word] of [[0.8, 'ขาขึ้น'], [-0.8, 'ขาลง']] as const) {
+        expect(view(state, emaTrend).statuses[0]!.label).toBe(word);
+        expect(view(state, emaTrend).closing).toContain(word);
+      }
+    }
   });
 
   /*

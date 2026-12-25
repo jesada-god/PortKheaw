@@ -204,6 +204,7 @@ export function SupportResistancePanel({
             <span className="block"><b>แนวรับ</b> {GLOSSARY.support.what}</span>
             <span className="block"><b>แนวต้าน</b> {GLOSSARY.resistance.what}</span>
             <span className="block">อ้างอิงแท่ง {basisLabel} · {methodology ?? 'โซนคำนวณจากแท่งเทียนที่ปิดแล้วซึ่งกำลังแสดงอยู่บนกราฟ'}</span>
+            <span className="block">แนวรับและแนวต้านในหน้าภาพรวมมาจากแท่งรายวันเสมอ และเป็นราคากลางของจุดกลับตัว จึงไม่ตรงกับขอบโซนบนกราฟ</span>
             <span className="block">{ZONE_BACKTEST_FINDING}</span>
           </span>
         </DetailPopover>
@@ -295,7 +296,7 @@ function ZoneAlertNote({ row, alerts }: { row: SupplyDemandRow; alerts: ZoneAler
 function ZoneDetails({ row, basisLabel }: { row: SupplyDemandRow; basisLabel: string }) {
   const context = row.context!;
   const { hold, failure } = verbs(row);
-  const name = `โซน${zoneShortName(row)}`;
+  const name = row.role === 'active' ? zoneShortName(row) : `โซน${zoneShortName(row)}`;
   const tags = zoneTagLabels(row);
   const finished = context.touches - context.pendingCount;
   const facts: [string, ReactNode][] = [

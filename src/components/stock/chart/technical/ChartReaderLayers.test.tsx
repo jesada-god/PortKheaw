@@ -105,6 +105,43 @@ describe('what each tab draws', () => {
   });
 });
 
+describe('the strip above the chart', () => {
+  const shownBar = () => Number(at('chart-readout')!.dataset.bar);
+  const newest = prices.at(-1)!.time;
+
+  it('goes back to the newest bar with the crosshair, the tab or the timeframe', async () => {
+    await mount();
+    const point = async (time: number | null) => { await act(async () => hoisted.chart!.onPointBar!(time)); };
+    await point(prices[40].time);
+    expect(shownBar()).toBe(prices[40].time);
+    await point(null);
+    expect(shownBar()).toBe(newest);
+    await point(prices[40].time);
+    await mount(PLAN);
+    expect(shownBar()).toBe(newest);
+    await point(prices[40].time);
+    await mount({ ...PLAN, datasetKey: 'AAPL:Week' });
+    expect(shownBar()).toBe(newest);
+  });
+
+  it('says its prices are the real ones while the candles are Heikin Ashi, and offers the way back', async () => {
+    const onChartType = vi.fn();
+    await mount({ onChartType });
+    expect(at('heikin-ashi-note')).toBeNull();
+    await mount({ onChartType, preferences: { ...DEFAULT_CHART_PREFERENCES, chartType: 'heikin-ashi' } });
+    expect(at('heikin-ashi-note')!.textContent).toContain('ราคาจริง');
+    await act(async () => at('heikin-ashi-note')!.querySelector('button')!.click());
+    expect(onChartType).toHaveBeenCalledWith('candlestick');
+  });
+
+  it('names the bars the zones come from', async () => {
+    await mount();
+    expect(at('zone-basis')!.textContent).toBe('โซนจากแท่งรายวัน');
+    await mount({ interval: 'Week' });
+    expect(at('zone-basis')!.textContent).toBe('โซนจากแท่งรายสัปดาห์ · หน้าภาพรวมใช้แท่งรายวัน');
+  });
+});
+
 describe('my cost on the chart', () => {
   it('draws the real cost and measures the plan from it', async () => {
     answers.context = { signedIn: true, position: HELD, alerts: [] };

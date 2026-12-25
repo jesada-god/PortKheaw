@@ -42,6 +42,7 @@ vi.mock('lightweight-charts', () => {
   return {
     ColorType: { Solid: 'solid' },
     LineStyle: { Solid: 0, Dashed: 2, Dotted: 1 },
+    TrackingModeExitMode: { OnTouchEnd: 0, OnNextTap: 1 },
     CandlestickSeries: definition('Candlestick'),
     HistogramSeries: definition('Histogram'),
     LineSeries: definition('Line'),
@@ -114,6 +115,7 @@ vi.mock('lightweight-charts', () => {
         unsubscribeCrosshairMove: vi.fn(),
         subscribeClick: vi.fn(),
         unsubscribeClick: vi.fn(),
+        clearCrosshairPosition: vi.fn(),
         applyOptions: vi.fn(),
         remove: vi.fn(() => { chart.removed += 1; }),
       };
@@ -582,7 +584,7 @@ describe('TechnicalChartHost — levels and their tags', () => {
     await act(async () => root.unmount());
   });
 
-  it('points by hover with a mouse, and by tap with a finger until tapped again', async () => {
+  it('points at a bar only while the crosshair is on it; a tap leaves nothing behind', async () => {
     const onPointBar = vi.fn();
     const { root } = mount();
     await act(async () => root.render(withLevels({ onPointBar })));
@@ -592,17 +594,49 @@ describe('TechnicalChartHost — levels and their tags', () => {
     const last = () => onPointBar.mock.calls.at(-1)?.[0];
     hover({ time: data[5].time });
     expect(last()).toBe(data[5].time);
-    // A mouse click while hovering picks nothing: leaving returns to the latest bar.
-    tap({ time: data[5].time });
     hover({});
     expect(last()).toBeNull();
     tap({ time: data[7].time });
-    expect(last()).toBe(data[7].time);
-    tap({ time: data[7].time });
     expect(last()).toBeNull();
-    tap({ time: data[7].time });
-    tap({});
-    expect(last()).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it('puts the crosshair away when the finger lifts, or when the system takes the touch', async () => {
+    const { root } = mount();
+    await act(async () => root.render(withLevels()));
+    const chart = lightweight.charts[0] as { container: HTMLElement; chartOptions: { trackingMode: unknown }; clearCrosshairPosition: ReturnType<typeof vi.fn> };
+    expect(chart.chartOptions.trackingMode).toEqual({ exitMode: 0 });
+    chart.container.dispatchEvent(new Event('touchcancel'));
+    expect(chart.clearCrosshairPosition).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+});
+
+describe('what the candles are', () => {
+  // The week of 21 December 2026 that was drawn as a small green candle.
+  const week = [
+    { time: START, open: 7.6, high: 7.9, low: 7.2, close: 7.4, volume: 10, partial: false },
+    { time: START + 7 * DAY, open: 8.06, high: 8.23, low: 6.85, close: 7.09, volume: 10, partial: false },
+  ];
+  const drawn = (index: number) => {
+    const { series } = lightweight.charts[0] as unknown as { series: SeriesStub[] };
+    return series.find((item) => item.definition === (index ? 'Histogram' : 'Candlestick'))!.setData.mock.calls.at(-1)![0].at(-1);
+  };
+
+  it('draws the traded prices, with a volume column that agrees on the colour', async () => {
+    const { host, root } = mount();
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(week)} chartType="candlestick" />));
+    expect(drawn(0)).toMatchObject({ open: 8.06, high: 8.23, low: 6.85, close: 7.09 });
+    expect(drawn(1).color).toBe('#ee5a4f66');
+    expect(host.querySelector('[data-testid="chart-type-badge"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it('says so on the chart when they are Heikin Ashi', async () => {
+    const { host, root } = mount();
+    await act(async () => root.render(<TechnicalChartHost {...baseProps(week)} chartType="heikin-ashi" />));
+    expect(drawn(0).close).toBeCloseTo(7.5575);
+    expect(host.querySelector('[data-testid="chart-type-badge"]')?.textContent).toBe('Heikin Ashi');
     await act(async () => root.unmount());
   });
 });

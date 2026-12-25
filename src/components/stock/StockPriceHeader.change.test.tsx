@@ -517,3 +517,36 @@ describe('StockPriceHeader daily change display', () => {
     expect(line?.textContent).toContain('ราคาปิด 23/07');
   });
 });
+
+describe('a change too small to show', () => {
+  const change = () => container.querySelector<HTMLElement>('[data-testid="regular-change"]')!;
+  const shown = () => change().textContent!.replace(/\s+/g, ' ').trim();
+  const still = () => {
+    expect(shown()).toBe('0.00(0.00%)');
+    expect(change().className).toContain('text-text-muted');
+    expect(change().className).not.toMatch(/text-(positive|negative)/);
+    expect(change().querySelector('[aria-label]')).toBeNull();
+  };
+
+  it.each([-0.002, 0.002, 0])('has no sign, no arrow and no colour (%p)', (amount) => {
+    render(baseProps({ ...BASE_QUOTE, price: 72.45 + amount, regularClose: 72.45 + amount }));
+    still();
+  });
+
+  it('is the same when a live tick brings it there, and gets its arrow back when it moves', () => {
+    const transientPriceSinkRef = { current: null as TransientPriceSink | null };
+    render(baseProps(BASE_QUOTE, { transientPriceSinkRef }));
+    expect(change().className).toContain('text-negative');
+    const tick = (price: number) => act(() => transientPriceSinkRef.current!(price, { asOf: '2026-07-23T14:30:30.000Z', feed: 'x' }));
+    tick(72.449);
+    still();
+    tick(73.45);
+    expect(shown()).toBe('+1.00(+1.38%)▲');
+    expect(change().className).toContain('text-positive');
+  });
+
+  it('keeps the direction while either figure still shows a move', () => {
+    render(baseProps({ ...BASE_QUOTE, price: 40_000.5, regularClose: 40_000.5, previousClose: 40_001, previousRegularClose: 40_001 }));
+    expect(shown()).toBe('-0.50(0.00%)▼');
+  });
+});

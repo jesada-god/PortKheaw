@@ -2,6 +2,16 @@ export const formatPercent = (value: number) => {
   return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 };
 
+/** Whether a value would be written as nothing but zeros. */
+export function roundsToZero(value: number, digits = 2): boolean {
+  return Number(value.toFixed(digits)) === 0;
+}
+
+/** A change as it is written: `+1.20%`, `-0.35%`, and `0.00%` with no sign once it rounds to nothing. */
+export function formatSignedPercent(value: number): string {
+  return roundsToZero(value) ? '0.00%' : formatPercent(value);
+}
+
 export type PriceDisplayMode = 'standard' | 'compact';
 
 export const formatNumber = (

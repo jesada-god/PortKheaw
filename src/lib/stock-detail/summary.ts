@@ -88,6 +88,12 @@ export interface StockSummaryView {
  */
 const NEAR_LEVEL_PERCENT = 3;
 
+/**
+ * The engine always reads daily bars. The chart draws zones from whatever bars it is
+ * showing, so without this the two pages seem to disagree about one level.
+ */
+const LEVEL_BASIS = 'รายวัน';
+
 /*
  * Where a component's −1…+1 reading sits on the shared 0–100 scale.
  *
@@ -162,6 +168,34 @@ function distanceText(level: number, price: number | null): string {
 }
 
 /**
+ * How the sentence opens.
+ *
+ * The state weighs five readings and the แนวโน้ม row under it is only one of them,
+ * so the two can differ without either being wrong: averages pointing down while
+ * the whole is undecided. Printed as two plain claims they contradict each other,
+ * so when they differ the sentence names both and says which is which.
+ *
+ * `contrast` is true when it already holds a "แต่", and must not take a second.
+ */
+function directionSentence(level: StatusLevel, trend: StatusLevel | null): { text: string; contrast: boolean } {
+  const plain = (text: string) => ({ text, contrast: false });
+  const both = (text: string) => ({ text, contrast: true });
+  const trendText = trend === null || trend === 'unknown' ? null
+    : { good: 'แนวโน้มเป็นขาขึ้น', neutral: 'แนวโน้มทรงตัว', weak: 'แนวโน้มอ่อนแรง', bad: 'แนวโน้มเป็นขาลง' }[trend];
+  switch (level) {
+    case 'good':
+      return trendText === null || trend === 'good' ? plain('ยังเป็นขาขึ้น') : both(`สัญญาณรวมเป็นบวก แต่${trendText}`);
+    case 'bad':
+      return trendText === null || trend === 'bad' ? plain('ยังเป็นขาลง') : both(trend === 'weak' ? `สัญญาณรวมเป็นลบ และ${trendText}` : `สัญญาณรวมเป็นลบ แต่${trendText}`);
+    case 'weak':
+      if (trend === 'good') return both('แนวโน้มเป็นขาขึ้น แต่เริ่มอ่อนแรง');
+      return plain(trend === 'bad' ? 'แนวโน้มเป็นขาลง' : 'แนวโน้มเริ่มอ่อนแรง');
+    default:
+      return trendText === null || trend === 'neutral' ? plain('ยังไม่มีทิศทางชัดเจน') : both(`${trendText} แต่สัญญาณรวมยังไม่ชัดเจน`);
+  }
+}
+
+/**
  * The sentence that closes the block — "ยังเป็นขาขึ้น แต่ราคาใกล้แนวต้าน".
  *
  * Two clauses at most, and both restate something already on the screen: the
@@ -173,13 +207,10 @@ function distanceText(level: number, price: number | null): string {
 function buildClosing(
   marketSignal: MarketSignalResult | null,
   price: number | null,
+  trend: StatusLevel | null,
 ): string | null {
   if (!marketSignal || marketSignal.status !== 'available') return null;
-  const level = MARKET_SIGNAL_STATUS[marketSignal.state];
-  const direction = level === 'good' ? 'ยังเป็นขาขึ้น'
-    : level === 'bad' ? 'ยังเป็นขาลง'
-      : level === 'weak' ? 'แนวโน้มเริ่มอ่อนแรง'
-        : 'ยังไม่มีทิศทางชัดเจน';
+  const { text: direction, contrast } = directionSentence(MARKET_SIGNAL_STATUS[marketSignal.state], trend);
 
   const support = marketSignal.metrics.nearestSupport ?? null;
   const resistance = marketSignal.metrics.nearestResistance ?? null;
@@ -192,13 +223,13 @@ function buildClosing(
     && Number.isFinite(resistance)
     && (price === null || resistance >= price)
     && (distancePercent(resistance, price) ?? Number.POSITIVE_INFINITY) <= NEAR_LEVEL_PERCENT;
-  if (nearResistance) return `${direction} แต่ราคาใกล้แนวต้าน`;
+  if (nearResistance) return contrast ? `${direction} · ราคาใกล้แนวต้าน` : `${direction} แต่ราคาใกล้แนวต้าน`;
 
   const nearSupport = support !== null
     && Number.isFinite(support)
     && (price === null || support <= price)
     && (distancePercent(support, price) ?? Number.POSITIVE_INFINITY) <= NEAR_LEVEL_PERCENT;
-  if (nearSupport) return `${direction} และราคาใกล้แนวรับ`;
+  if (nearSupport) return contrast ? `${direction} · ราคาใกล้แนวรับ` : `${direction} และราคาใกล้แนวรับ`;
 
   return direction;
 }
@@ -279,14 +310,14 @@ export function buildStockSummary({
   if (support !== null && Number.isFinite(support) && (price === null || support <= price)) {
     levels.push({
       id: 'support',
-      text: `แนวรับใกล้ที่สุด ${formatPrice(support)}${distanceText(support, price)}`,
+      text: `แนวรับใกล้ที่สุด (${LEVEL_BASIS}) ${formatPrice(support)}${distanceText(support, price)}`,
       target: 'Chart',
     });
   }
   if (resistance !== null && Number.isFinite(resistance) && (price === null || resistance >= price)) {
     levels.push({
       id: 'resistance',
-      text: `แนวต้านใกล้ที่สุด ${formatPrice(resistance)}${distanceText(resistance, price)}`,
+      text: `แนวต้านใกล้ที่สุด (${LEVEL_BASIS}) ${formatPrice(resistance)}${distanceText(resistance, price)}`,
       target: 'Chart',
     });
   }
@@ -303,5 +334,5 @@ export function buildStockSummary({
     });
   }
 
-  return { statuses, levels, closing: buildClosing(available, price) };
+  return { statuses, levels, closing: buildClosing(available, price, statuses.find((row) => row.id === 'trend')?.level ?? null) };
 }

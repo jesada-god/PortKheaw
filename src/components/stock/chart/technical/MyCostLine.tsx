@@ -5,11 +5,10 @@ import { createPortal } from 'react-dom';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
 import { resultAt } from '@/src/lib/portfolio/cost-line';
 import type { StockPosition } from '@/src/lib/stock-context/types';
+import { formatSignedPercent, roundsToZero } from '@/src/utils/format';
 import { ChartHeaderSlot } from './chart-header-slot';
 import { money } from './price-scale';
 import { RESISTANCE_TEXT, SUPPORT_TEXT } from './SupportResistancePanel';
-
-const signedPercent = (value: number) => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 
 /**
  * What the reader paid and how it stands, beside the price. In privacy mode only
@@ -49,7 +48,7 @@ export function MyCostLine({ position, price, currency, scale, visible, adjusted
   return place(
     <div className="flex items-center gap-2 text-[15px] tabular-nums text-[var(--text-secondary)]" data-testid="my-cost">
       <span>ต้นทุนของฉัน{visible && <span className="text-[var(--text)]"> {money(position.averageCost * scale, currency)}</span>}</span>
-      {result?.percent != null && <span className={gain ? SUPPORT_TEXT : RESISTANCE_TEXT}>{signedPercent(result.percent)}</span>}
+      {result?.percent != null && <span className={roundsToZero(result.percent) ? '' : gain ? SUPPORT_TEXT : RESISTANCE_TEXT}>{formatSignedPercent(result.percent)}</span>}
       <DetailPopover triggerLabel="ดูรายละเอียดต้นทุน" title="ต้นทุนของฉัน" testId="my-cost-info">
         <div className="mt-2 space-y-1.5 text-[13px] leading-relaxed text-[var(--text-secondary)]">
           {visible && result && (

@@ -75,6 +75,13 @@ const EMA_STYLES = [
   { key: 'ema200', period: 200, color: '#f472b6', label: 'EMA 200' },
 ] as const;
 
+/** Which bars the zones come from, in words, when they are not the overview's daily ones. */
+function zoneBasisName(interval: CandleInterval): string {
+  if (interval === 'Week') return 'รายสัปดาห์';
+  if (interval === 'Month') return 'รายเดือน';
+  return intervalOption(interval).label;
+}
+
 /** The zone basis is the displayed interval: zones and candles share one timeline. */
 function zoneBasisLabel(interval: CandleInterval): string {
   if (interval === '1D') return 'D1';
@@ -182,7 +189,8 @@ export function TechnicalAnalysisChart({
   const shownCurrency = priceScale === 1 ? currency : '฿';
   const shown = (value: number) => formatPrice(value * priceScale, { precision: pricePrecision });
   const [visibleRange, setVisibleRange] = useState<VisibleLogicalRange | null>(null);
-  const [pointedTime, setPointedTime] = useState<number | null>(null);
+  // Tagged with the bars and the tab it was read on: change either and it stops applying.
+  const [pointed, setPointed] = useState<{ scope: string; time: number } | null>(null);
   const [pickedZone, setPickedZone] = useState<string | null>(null);
   const [pinTime, setPinTime] = useState<number | null>(null);
   const [benchmarks, setBenchmarks] = useState<Benchmark[]>([]);
@@ -437,7 +445,8 @@ export function TechnicalAnalysisChart({
   }, [datasetKey, historyBars, interval, liveUpdateSinkRef, symbol]);
 
   const onVisibleRangeChange = useCallback((next: VisibleLogicalRange | null) => setVisibleRange(next), []);
-  const onPointBar = useCallback((time: number | null) => setPointedTime(time), []);
+  const pointScope = `${datasetKey}|${tab}`;
+  const onPointBar = useCallback((time: number | null) => setPointed(time == null ? null : { scope: pointScope, time }), [pointScope]);
   const onReady = useCallback((next: { reset: () => void; fit: () => void } | null) => setActions(next), []);
 
   const intraday = interval !== '1D' && interval !== 'Week' && interval !== 'Month';
@@ -473,11 +482,18 @@ export function TechnicalAnalysisChart({
             onResetView={() => actions?.reset()}
           />
 
-          <ChartReadout bars={bars} time={pointedTime} interval={interval} precision={pricePrecision} scale={priceScale} studies={studies}>
+          <ChartReadout bars={bars} time={pointed?.scope === pointScope ? pointed.time : null} interval={interval} precision={pricePrecision} scale={priceScale} studies={studies}>
             {compareReadings.length > 0 && (
               <ChartCompareReadings symbol={symbol} readings={compareReadings} intraday={intraday} onRetry={retryBenchmark} />
             )}
           </ChartReadout>
+
+          {preferences.chartType === 'heikin-ashi' && (
+            <p className={note} data-testid="heikin-ashi-note">
+              ตัวเลขเหนือกราฟเป็นราคาจริง ไม่ใช่ค่าที่แปลงเป็น Heikin-Ashi{' '}
+              <button type="button" onClick={() => onChartType('candlestick')} className="relative font-medium text-[var(--accent)] underline underline-offset-2 after:absolute after:-inset-3">ใช้แท่งเทียนจริง</button>
+            </p>
+          )}
 
           <TechnicalChartHost
             bars={bars}
@@ -517,7 +533,6 @@ export function TechnicalAnalysisChart({
                   <p data-testid="price-adjustment-label">ราคา: {priceAdjustment.mode === 'adjusted' ? 'Adjusted' : 'Raw'} · {priceAdjustment.label}</p>
                   {priceAdjustment.downgradeReason && <p>{priceAdjustment.downgradeReason}</p>}
                   <p>วอลุ่ม “เท่า” เทียบกับเฉลี่ย {volumeAverageLabel(interval)}ก่อนหน้า</p>
-                  {preferences.chartType === 'heikin-ashi' && <p>ตัวเลขเหนือกราฟเป็นราคาจริง ไม่ใช่ค่าที่แปลงเป็น Heikin-Ashi</p>}
                   {pins.length > 0 && <p>จุดเหนือแท่งคือข่าวในช่วงนั้น แตะเพื่ออ่าน</p>}
                   {showVpvr && visibleProfile?.status === 'available' && (
                     <p data-testid="vpvr-summary">
@@ -531,6 +546,11 @@ export function TechnicalAnalysisChart({
         </section>
 
         <ChartPanelTabs tab={tab} optionsAvailable={optionsTicker} onSelect={onTabChange}>
+          {tab !== 'options' && zoneResult.status === 'available' && (
+            <p className="-mt-1.5 mb-3 text-[13px] leading-relaxed text-[var(--text-secondary)]" data-testid="zone-basis">
+              {interval === '1D' ? 'โซนจากแท่งรายวัน' : `โซนจากแท่ง${zoneBasisName(interval)} · หน้าภาพรวมใช้แท่งรายวัน`}
+            </p>
+          )}
           {tab === 'zone' && (
             <SupportResistancePanel
               rows={shownRows}

@@ -28,6 +28,7 @@ import {
   type StockPriceHeaderModel,
 } from './price-header';
 import { priceDecimals } from './price-display';
+import { roundsToZero } from '@/src/utils/format';
 import { classifyUsEquitySession } from '@/src/lib/market-data/session';
 import type { ConnectionStatus } from '@/src/lib/stock-detail/market-source';
 
@@ -115,13 +116,15 @@ function formatMainPrice(value: number | null, decimals: number): string {
 function formatSigned(value: number | null, decimals: number): string {
   if (value === null || !Number.isFinite(value)) return 'ไม่พบข้อมูล';
   const formatted = formatMainPrice(Math.abs(value), decimals);
-  return value > 0 ? `+${formatted}` : value < 0 ? `-${formatted}` : formatted;
+  if (roundsToZero(value, decimals)) return formatted;
+  return value > 0 ? `+${formatted}` : `-${formatted}`;
 }
 
 function formatPercent(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return 'ไม่พบข้อมูล';
   const formatted = Math.abs(value).toFixed(2);
-  return value > 0 ? `(+${formatted}%)` : value < 0 ? `(-${formatted}%)` : `(${formatted}%)`;
+  if (roundsToZero(value)) return `(${formatted}%)`;
+  return value > 0 ? `(+${formatted}%)` : `(-${formatted}%)`;
 }
 
 function formatProviderTimestamp(value: string | null, dateOnly = false): string {
@@ -130,6 +133,14 @@ function formatProviderTimestamp(value: string | null, dateOnly = false): string
   // `withSeconds` is ignored on the date-only path.
   const formatted = formatMarketDataAsOf(value, { dateOnly, withSeconds: true });
   return formatted === '—' ? 'ไม่ทราบเวลาข้อมูล' : formatted;
+}
+
+/**
+ * Whether a change is too small to show. It then has no direction either: an arrow
+ * beside 0.00 would point at a move nobody can see.
+ */
+function readsAsZero(percent: number, shownAmount: number | null, decimals: number, percentOnly: boolean): boolean {
+  return roundsToZero(percent) && (percentOnly || shownAmount === null || roundsToZero(shownAmount, decimals));
 }
 
 /** The change sits on its own line under the headline price, or beside the compact one. */
@@ -262,8 +273,8 @@ export function StockPriceHeader({
   const dataStatusView = dataStatusPresentation(main.status);
   const extendedDataStatusView = secondary ? dataStatusPresentation(secondary.status) : null;
   const renderedExtendedPrice = displayExtendedPrice ?? secondary?.price ?? null;
-  const changeDirection = mainChange?.direction ?? null;
-  const extendedDirection = extendedChange?.direction ?? null;
+  const changeDirection = mainChange && readsAsZero(mainChange.percent, displayChange, decimals, compact) ? 'neutral' : mainChange?.direction ?? null;
+  const extendedDirection = extendedChange && readsAsZero(extendedChange.percent, displayExtendedChange, decimals, false) ? 'neutral' : extendedChange?.direction ?? null;
   // Flash the price on a real move only (keyed on the source USD value, so a
   // USD/THB toggle never flashes). Reduced motion is handled by global CSS.
   const priceFlash = usePriceFlash(mainPrice);
@@ -362,14 +373,15 @@ export function StockPriceHeader({
     // fresh WS price beside the previous tick's amount or percentage.
     changeAmountRef.current.textContent = formatSigned(nextDisplayChange, decimals);
     changePercentRef.current.textContent = formatPercent(nextChange.percent);
-    changeRowRef.current.className = changeRowClass(compact, nextChange.direction);
-    const mark = directionMark(nextChange.direction);
+    const direction = readsAsZero(nextChange.percent, nextDisplayChange, decimals, compact) ? 'neutral' : nextChange.direction;
+    changeRowRef.current.className = changeRowClass(compact, direction);
+    const mark = directionMark(direction);
     changeDirectionRef.current.textContent = mark ?? '';
     changeDirectionRef.current.classList.toggle('hidden', mark === null);
     if (mark) {
       changeDirectionRef.current.setAttribute(
         'aria-label',
-        nextChange.direction === 'up' ? 'ราคาเพิ่มขึ้น' : 'ราคาลดลง',
+        direction === 'up' ? 'ราคาเพิ่มขึ้น' : 'ราคาลดลง',
       );
     } else {
       changeDirectionRef.current.removeAttribute('aria-label');

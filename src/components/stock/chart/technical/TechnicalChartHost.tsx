@@ -6,6 +6,7 @@ import {
   HistogramSeries,
   LineSeries,
   LineStyle,
+  TrackingModeExitMode,
   createChartEx,
   createSeriesMarkers,
   type AutoscaleInfo,
@@ -29,9 +30,10 @@ import {
 } from './price-series';
 import { getChartThemeColors, subscribeToAppearanceChange } from '@/src/themes/chart-theme';
 import { formatPrice } from '@/src/utils/format';
+import { useLanguage } from '@/src/i18n/LanguageProvider';
 import { fitPriceRange, type ChartOverlay } from './chart-levels';
 import { NewYorkTimeScale, chartTimeOptions } from './chart-time';
-import { LevelPrimitive, gutterWidth } from './level-primitive';
+import { COMPACT_CHART_WIDTH, LevelPrimitive, gutterWidth } from './level-primitive';
 
 /** A visible logical bar-index range, reported for viewport-scoped analytics. */
 export interface VisibleLogicalRange { from: number; to: number; }
@@ -55,6 +57,9 @@ const STUDY_PANE_HEIGHT = 110;
 const MIN_PRICE_PANE_HEIGHT = 200;
 /** Empty slots kept after the newest bar, so it never touches the gutter. */
 const RIGHT_OFFSET_BARS = 3;
+/** A phone has no width to spare for them. */
+const COMPACT_RIGHT_OFFSET_BARS = 1;
+const rightOffset = (compact: boolean) => (compact ? COMPACT_RIGHT_OFFSET_BARS : RIGHT_OFFSET_BARS);
 
 interface PaneState {
   rsi: boolean;
@@ -85,7 +90,7 @@ export function applyTechnicalPaneLayout(
   if (state.macd) panes[state.rsi ? RSI_PANE + 1 : RSI_PANE]?.setStretchFactor(STUDY_PANE_HEIGHT);
 }
 
-function layout(fontFamily: string) {
+function layout(fontFamily: string, compact: boolean) {
   const colors = getChartThemeColors();
   return {
     autoSize: false,
@@ -103,8 +108,10 @@ function layout(fontFamily: string) {
     },
     grid: { vertLines: { visible: false }, horzLines: { color: colors.grid } },
     rightPriceScale: { visible: true, borderVisible: false, scaleMargins: { top: 0.06, bottom: 0.06 } },
-    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: RIGHT_OFFSET_BARS },
+    timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: rightOffset(compact) },
     crosshair: { vertLine: { color: colors.axis }, horzLine: { color: colors.axis } },
+    // A finger held on the chart reads bars; lifting it puts the crosshair away.
+    trackingMode: { exitMode: TrackingModeExitMode.OnTouchEnd },
     handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
     handleScale: { axisPressedMouseMove: { time: true, price: true }, mouseWheel: true, pinch: true },
   };
@@ -185,7 +192,7 @@ export interface TechnicalChartHostProps {
   /** Bars of a day or longer: the crosshair gives their date without a time. */
   dateOnly?: boolean;
   onVisibleRangeChange?(range: VisibleLogicalRange | null): void;
-  /** Epoch seconds of the bar pointed at or tapped; `null` when there is none. */
+  /** Epoch seconds of the bar under the crosshair; `null` whenever there is no crosshair. */
   onPointBar?(time: number | null): void;
   /** Every click or tap: the bar under it, or `null` for empty space. */
   onTapBar?(time: number | null): void;
@@ -259,6 +266,7 @@ export function TechnicalChartHost({
   const tapHandlerRef = useRef(onTapBar);
   const paneStateRef = useRef<PaneState>({ rsi: Boolean(rsi), macd: Boolean(macd) });
   const [ready, setReady] = useState(false);
+  const english = useLanguage() === 'en';
 
   // Candles, volume, Heikin-Ashi and every tooltip value come from this one
   // derivation of the canonical bars — there is no second filtering path.
@@ -282,11 +290,14 @@ export function TechnicalChartHost({
     const fontFamily = getComputedStyle(container).fontFamily || 'sans-serif';
     const timeScaleBehavior = new NewYorkTimeScale();
     timeScaleBehaviorRef.current = timeScaleBehavior;
-    const chart: IChartApi = createChartEx(container, timeScaleBehavior, layout(fontFamily));
+    let compact = container.clientWidth > 0 && container.clientWidth < COMPACT_CHART_WIDTH;
+    const chart: IChartApi = createChartEx(container, timeScaleBehavior, layout(fontFamily, compact));
     chartRef.current = chart;
     const unsubscribeAppearance = subscribeToAppearanceChange(window, () => {
       if (disposedRef.current || chartRef.current !== chart) return;
-      chart.applyOptions(layout(fontFamily));
+      // The offset is where the reader has scrolled to; a new theme must not move it.
+      const { timeScale: { borderVisible }, ...options } = layout(fontFamily, compact);
+      chart.applyOptions({ ...options, timeScale: { borderVisible } });
     });
 
     const candles = addPriceSeries(chart, initialSeriesKindRef.current, 0);
@@ -310,19 +321,17 @@ export function TechnicalChartHost({
       primitive.setOverlay(overlayRef.current);
     } catch { /* only throws on a disposed series */ }
 
-    // A mouse points by hovering. A finger has no hover, so its tap picks a bar
-    // and keeps it until the same bar, or empty space, is tapped.
-    let hovering = false;
+    // The strip above the chart follows the crosshair and nothing else. A bar kept
+    // after a tap had no mark on the chart to say it was not the newest one.
     let libraryLabelShown = true;
-    let tapped: number | null = null;
     const crosshair = (parameter: MouseEventParams<Time>) => {
-      hovering = parameter.time != null;
-      if (hovering) tapped = null;
-      pointHandlerRef.current?.(hovering ? Number(parameter.time) : tapped);
+      pointHandlerRef.current?.(parameter.time == null ? null : Number(parameter.time));
       const series = candleRef.current;
       const price = series ? pointedPrice(parameter, series) : null;
       // Over the price pane our own label is drawn, so level tags can make room.
-      const libraryLabel = price == null;
+      // On a phone the library's own would push the narrow gutter wider mid-touch;
+      // the strip already gives the volume of the bar.
+      const libraryLabel = price == null && !compact;
       if (libraryLabel !== libraryLabelShown) {
         libraryLabelShown = libraryLabel;
         chart.applyOptions({ crosshair: { horzLine: { labelVisible: libraryLabel } } });
@@ -334,14 +343,14 @@ export function TechnicalChartHost({
       });
     };
     const click = (parameter: MouseEventParams<Time>) => {
-      const time = parameter.time == null ? null : Number(parameter.time);
-      tapHandlerRef.current?.(time);
-      if (hovering) return;
-      tapped = time === tapped ? null : time;
-      pointHandlerRef.current?.(tapped);
+      tapHandlerRef.current?.(parameter.time == null ? null : Number(parameter.time));
     };
     chart.subscribeCrosshairMove(crosshair);
     chart.subscribeClick(click);
+    // A touch the system takes over (a notification, a swipe home) never ends as far
+    // as the library knows, and would leave its crosshair behind.
+    const touchCancelled = () => chart.clearCrosshairPosition();
+    container.addEventListener('touchcancel', touchCancelled);
 
     // Viewport-scoped analytics (VPVR) re-slice the already-loaded candles on
     // pan/zoom. Coalesced through requestAnimationFrame; never a market request.
@@ -363,11 +372,17 @@ export function TechnicalChartHost({
       resizeFrameRef.current = requestAnimationFrame(() => {
         resizeFrameRef.current = null;
         if (disposedRef.current || chartRef.current !== chart) return;
+        const next = container.clientWidth < COMPACT_CHART_WIDTH;
         chart.applyOptions({
           width: Math.max(1, container.clientWidth),
           height: Math.max(320, container.clientHeight),
           rightPriceScale: { minimumWidth: gutterWidth(container.clientWidth) },
+          // Only when it changes: setting it scrolls the chart back to the newest bar.
+          ...(next === compact ? {} : { timeScale: { rightOffset: rightOffset(next) } }),
+          ...(next ? { crosshair: { horzLine: { labelVisible: false } } } : {}),
         });
+        if (next) libraryLabelShown = false;
+        compact = next;
         applyTechnicalPaneLayout(chart, container.clientHeight, paneStateRef.current);
       });
     };
@@ -383,6 +398,7 @@ export function TechnicalChartHost({
       observer.disconnect();
       chart.unsubscribeCrosshairMove(crosshair);
       chart.unsubscribeClick(click);
+      container.removeEventListener('touchcancel', touchCancelled);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(emitRange);
       if (resizeFrameRef.current != null) { cancelAnimationFrame(resizeFrameRef.current); resizeFrameRef.current = null; }
       if (rangeFrameRef.current != null) { cancelAnimationFrame(rangeFrameRef.current); rangeFrameRef.current = null; }
@@ -447,8 +463,8 @@ export function TechnicalChartHost({
   useLayoutEffect(() => {
     if (!ready || disposedRef.current) return;
     if (timeScaleBehaviorRef.current) timeScaleBehaviorRef.current.intraday = !dateOnly;
-    chartRef.current?.applyOptions(chartTimeOptions(!dateOnly));
-  }, [ready, dateOnly]);
+    chartRef.current?.applyOptions(chartTimeOptions(!dateOnly, english));
+  }, [ready, dateOnly, english]);
 
   /**
    * The default view: fit everything, unless fitting would squeeze the bars
@@ -692,6 +708,14 @@ export function TechnicalChartHost({
       aria-label="กราฟราคาพร้อมปริมาณการซื้อขายและอินดิเคเตอร์"
     >
       <div ref={containerRef} className="h-full w-full" />
+      {chartType === 'heikin-ashi' && (
+        <span
+          className="pointer-events-none absolute left-3 top-2 z-10 rounded-md border border-[var(--accent)] bg-[var(--chart-bg)] px-2 py-0.5 text-[13px] font-semibold text-[var(--accent)]"
+          data-testid="chart-type-badge"
+        >
+          Heikin Ashi
+        </span>
+      )}
       {/* The tags are painted on canvas, which no screen reader can see. */}
       <ul className="sr-only" data-testid="chart-tags" aria-label="ระดับราคาบนกราฟ">
         {overlay.lines.map((line) => <li key={line.id} data-testid={`chart-tag-${line.id}`}>{line.tag.text}</li>)}

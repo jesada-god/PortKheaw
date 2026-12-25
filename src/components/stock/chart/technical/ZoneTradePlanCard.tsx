@@ -3,16 +3,13 @@
 import { useId, useState } from 'react';
 import { resultAt } from '@/src/lib/portfolio/cost-line';
 import { sizeZonePosition, type PositionSize, type ZoneTradePlan } from '@/src/lib/analytics/supply-demand';
+import { formatSignedPercent as signed } from '@/src/utils/format';
 import { money } from './price-scale';
 import { RESISTANCE_TEXT, SUPPORT_TEXT, zoneHistoryText, type SupplyDemandRow } from './SupportResistancePanel';
 import { ZONE_BACKTEST_FINDING, ZONE_PLAN_LIMITS } from './zone-backtest';
 
 const RISK_CHOICES = [0.5, 1, 2] as const;
 const FIELD = 'h-11 w-full min-w-0 rounded-[10px] border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-base tabular-nums text-[var(--text)]';
-
-function signed(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-}
 
 /** Why not even one share fits, in the reader's own numbers. */
 export function zeroSharesReason(size: PositionSize, entry: number, currency: string): string {

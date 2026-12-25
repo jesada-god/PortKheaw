@@ -137,6 +137,16 @@
   img, svg, canvas {
     max-width: 100%;
   }
+
+  /*
+   * The chart library sizes its own canvases: it widens a canvas first and the
+   * cell around it second. Capped at the cell, the canvas was still the old width
+   * when Safari's pixel buffer was measured from it, and that narrow buffer was
+   * then stretched over the wide canvas. Safari never measures again.
+   */
+  .tv-lightweight-charts canvas {
+    max-width: none;
+  }
 }
 
 /*

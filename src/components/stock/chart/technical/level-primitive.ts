@@ -1,5 +1,5 @@
 import type { ISeriesApi, ISeriesPrimitive, IPrimitivePaneRenderer, IPrimitivePaneView, SeriesAttachedParameter, SeriesType, Time } from 'lightweight-charts';
-import { EMPTY_OVERLAY, spreadTags, spreadTagsAround, type ChartOverlay, type ChartTag } from './chart-levels';
+import { EMPTY_OVERLAY, mergeTags, placeTags, type ChartLine, type ChartOverlay, type ChartTag } from './chart-levels';
 
 interface BitmapScope {
   context: CanvasRenderingContext2D;
@@ -9,22 +9,85 @@ interface BitmapScope {
 }
 interface BitmapTarget { useBitmapCoordinateSpace(callback: (scope: BitmapScope) => void): void }
 
-/** How far a line or band runs on into the gutter, towards its tag. */
-const LINE_OVERHANG = 8;
-const TAG_LEFT = 12;
-const TAG_RIGHT_MARGIN = 6;
-const TAG_HEIGHT = 26;
-export const TAG_SPACING = 28;
-const TAG_FONT_SIZE = 13;
-const TAG_PADDING = 8;
-const TAG_RADIUS = 7;
+/** Everything about a tag's size, in CSS pixels. */
+interface TagStyle {
+  /** How far a line or band runs on into the gutter, towards its tag. */
+  overhang: number;
+  left: number;
+  right: number;
+  padding: number;
+  /** Above and under the text. */
+  inset: number;
+  lineHeight: number;
+  /** A tag on one line, and the price of a taller one. */
+  font: number;
+  /** The names of a tag that takes more than one line. */
+  nameFont: number;
+  /** As small as a line may be set to save breaking it. */
+  smallest: number;
+}
+const WIDE: TagStyle = { overhang: 8, left: 12, right: 6, padding: 8, inset: 5, lineHeight: 16, font: 13, nameFont: 12, smallest: 13 };
+const COMPACT: TagStyle = { overhang: 3, left: 8, right: 0, padding: 3, inset: 3, lineHeight: 13, font: 12, nameFont: 11, smallest: 11 };
+export const TAG_GAP = 2;
+const TAG_RADIUS = 6;
+/** Closer than this, a tag still reads as being on its line. */
+const LEADER_FROM = 1;
 /** The date axis fades out over this much of its left end. */
 const DATE_FADE_FROM = 10;
 const DATE_FADE_TO = 34;
 
-/** The gutter's width, for a chart this wide. */
+/** Below this the chart is on a phone, and the bars need the width more than the tags do. */
+export const COMPACT_CHART_WIDTH = 480;
+/** A gutter narrower than this belongs to a phone's chart. */
+const WIDE_GUTTER = 120;
+
+/** The gutter's width, for a chart this wide: a fifth of a phone's. */
 export function gutterWidth(chartWidth: number): number {
-  return chartWidth < 480 ? 126 : 134;
+  return chartWidth < COMPACT_CHART_WIDTH ? Math.max(64, 2 * Math.floor(chartWidth / 10)) : 134;
+}
+
+interface TagLayout { lines: { text: string; font: string }[]; height: number }
+
+/** `parts` in as few lines as fit, broken only between parts. */
+function wrap(parts: readonly string[], joint: string, fits: (text: string) => boolean): string[] {
+  const lines: string[] = [];
+  for (const part of parts) {
+    const longer = lines.length ? `${lines.at(-1)}${joint}${part}` : part;
+    if (lines.length && fits(longer)) lines[lines.length - 1] = longer;
+    else {
+      if (lines.length) lines[lines.length - 1] += joint.trimEnd();
+      lines.push(part);
+    }
+  }
+  return lines;
+}
+
+/**
+ * How a tag is written in `width`: on one line when it fits, otherwise its names
+ * over its price. Letters are never squeezed or stretched to fit; a line that is
+ * still too long is set smaller, in proportion.
+ */
+function layoutTag(ctx: CanvasRenderingContext2D, tag: ChartTag, width: number, style: TagStyle, family: string, ratio: number): TagLayout {
+  const weight = tag.bold ? 600 : 400;
+  const font = (size: number) => `${weight} ${size * ratio}px ${family}`;
+  const measure = (text: string, size: number) => {
+    ctx.font = font(size);
+    return ctx.measureText(text).width;
+  };
+  const line = (text: string, size: number) => {
+    const wide = measure(text, size);
+    return { text, font: font(wide > width ? size * (width / wide) : size) };
+  };
+  const fits = (text: string) => measure(text, style.smallest) <= width;
+  // The column gap between name and price is the first thing to go.
+  const whole = [tag.text, tag.text.replace('  ', ' ')].find(fits);
+  const lines = whole || !tag.names || !tag.values
+    ? [line(whole ?? tag.text, style.font)]
+    : [
+      ...wrap(tag.names, ' / ', fits).map((text) => line(text, style.nameFont)),
+      ...wrap(tag.values, '–', fits).map((text) => line(text, style.font)),
+    ];
+  return { lines, height: (lines.length * style.lineHeight + 2 * style.inset) * ratio };
 }
 
 function paneView(draw: (scope: BitmapScope) => void, zOrder: 'bottom' | 'normal'): IPrimitivePaneView {
@@ -151,36 +214,64 @@ export class LevelPrimitive implements ISeriesPrimitive<Time> {
 
   private drawGutter(scope: BitmapScope): void {
     const { context: ctx, bitmapSize: { width, height }, horizontalPixelRatio: hr, verticalPixelRatio: vr } = scope;
-    this.drawLevels(scope, LINE_OVERHANG * hr);
-    const visible = this.overlay.lines.flatMap((line) => {
-      const y = this.y(line.price, vr);
-      return y == null || y < 0 || y > height ? [] : [{ y, tag: line.tag }];
+    const style = width / hr < WIDE_GUTTER ? COMPACT : WIDE;
+    const left = style.left * hr;
+    const boxWidth = width - left - style.right * hr;
+    const layout = (tag: ChartTag) => layoutTag(ctx, tag, boxWidth - 2 * style.padding * hr, style, this.fontFamily, vr);
+    this.drawLevels(scope, style.overhang * hr);
+
+    const tags = mergeTags(this.overlay.lines).flatMap((line) => {
+      const y = this.tagY(line, height, vr);
+      return y == null ? [] : [{ y, color: line.color, tag: line.tag, fixed: line.anchored ?? false, ...layout(line.tag) }];
     });
-    const ys = visible.map((item) => item.y);
-    const half = (TAG_HEIGHT / 2) * vr;
     const pointed = this.pointer ? this.y(this.pointer.price, vr) : null;
-    const pointerY = pointed == null || pointed < 0 || pointed > height ? null : Math.min(Math.max(pointed, half), height - half);
-    const centres = pointerY == null
-      ? spreadTags(ys, height, TAG_SPACING * vr)
-      : spreadTagsAround(ys, height, TAG_SPACING * vr, pointerY);
-    const left = TAG_LEFT * hr;
-    const available = width - left - TAG_RIGHT_MARGIN * hr;
-    visible.forEach(({ tag }, index) => this.drawTag(ctx, tag, left, centres[index], available, hr, vr));
-    if (this.pointer && pointerY != null) this.drawTag(ctx, this.pointer.tag, left, pointerY, available, hr, vr);
+    if (this.pointer && pointed != null && pointed >= 0 && pointed <= height) {
+      // Last, so it is painted over the price now when both are at one place.
+      tags.push({ y: pointed, color: this.pointer.tag.background ?? this.pointer.tag.color, tag: this.pointer.tag, fixed: true, ...layout(this.pointer.tag) });
+    }
+    const centres = placeTags(tags.map(({ y, height: size, fixed }) => ({ y, size, fixed })), height, TAG_GAP * vr);
+    // Fixed tags last: nothing may cover the price now.
+    [...tags.keys()].sort((one, other) => Number(tags[one].fixed) - Number(tags[other].fixed)).forEach((index) => {
+      const centre = centres[index];
+      if (centre == null) return;
+      const { y, color, tag } = tags[index];
+      if (Math.abs(centre - y) > LEADER_FROM * vr) this.drawLeader(ctx, color, y, centre, style.overhang * hr, left, vr);
+      const top = Math.round(centre - tags[index].height / 2);
+      if (tag.background) {
+        ctx.fillStyle = tag.background;
+        ctx.beginPath();
+        ctx.roundRect(left, top, boxWidth, Math.round(tags[index].height), TAG_RADIUS * vr);
+        ctx.fill();
+      }
+      ctx.fillStyle = tag.color;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      tags[index].lines.forEach(({ text, font }, row) => {
+        ctx.font = font;
+        ctx.fillText(text, left + style.padding * hr, top + (style.inset + (row + 0.5) * style.lineHeight + 1) * vr);
+      });
+    });
   }
 
-  private drawTag(ctx: CanvasRenderingContext2D, tag: ChartTag, left: number, centre: number, width: number, hr: number, vr: number): void {
-    if (tag.background) {
-      ctx.fillStyle = tag.background;
-      ctx.beginPath();
-      ctx.roundRect(left, centre - (TAG_HEIGHT / 2) * vr, width, TAG_HEIGHT * vr, TAG_RADIUS * hr);
-      ctx.fill();
-    }
-    ctx.font = `${tag.bold ? 600 : 400} ${TAG_FONT_SIZE * vr}px ${this.fontFamily}`;
-    ctx.fillStyle = tag.color;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    // The last argument squeezes a rare over-long price instead of cutting it off.
-    ctx.fillText(tag.text, left + TAG_PADDING * hr, centre + vr, width - TAG_PADDING * 1.5 * hr);
+  /** Where a level's tag belongs, or `null` while the level is out of view. */
+  private tagY(line: ChartLine, height: number, ratio: number): number | null {
+    const y = this.y(line.price, ratio);
+    if (y == null) return null;
+    if (!line.range) return y < 0 || y > height ? null : y;
+    // A zone reaching past the edge of the view is still there to be named.
+    const top = this.y(line.range.high, ratio);
+    const bottom = this.y(line.range.low, ratio);
+    return top == null || bottom == null || bottom < 0 || top > height ? null : Math.min(Math.max(y, 0), height);
+  }
+
+  /** From a tag that had to move, back to the price it is about. */
+  private drawLeader(ctx: CanvasRenderingContext2D, color: string, y: number, centre: number, from: number, to: number, ratio: number): void {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = Math.max(1, ratio);
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(from, y);
+    ctx.lineTo(to, centre);
+    ctx.stroke();
   }
 }

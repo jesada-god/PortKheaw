@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { OptionsSrResult } from '@/src/lib/analytics/options-sr';
 import { buildZoneTradePlan, type SRZone } from '@/src/lib/analytics/supply-demand';
 import {
-  EMPTY_OVERLAY, buildDrawnLevels, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, fitPriceRange, spreadTags, spreadTagsAround, tagColor, zoneNearEdge,
+  EMPTY_OVERLAY, buildDrawnLevels, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, fitPriceRange, mergeTags, placeTags, tagColor, zoneNearEdge,
 } from './chart-levels';
 import { distanceText, money, scalePlan, scaleRow } from './price-scale';
 
@@ -42,11 +42,11 @@ describe('zone levels', () => {
     expect(lines.filter((line) => line.pinned).map((line) => line.id)).toEqual(['zone-r2']);
   });
 
-  it('tags a zone the price is inside at its closer edge, on the side it was born on', () => {
+  it('names both edges of a zone the price is inside, on the side it was born on', () => {
     const inside = zone({ id: 'a', role: 'active', origin: 'demand', low: 138, high: 145 });
     expect(zoneNearEdge(inside, 140)).toBe(138);
     expect(zoneNearEdge(inside, 144)).toBe(145);
-    expect(zones(null, [inside]).lines[0].tag.text).toBe('ในรับ  138.00');
+    expect(zones(null, [inside]).lines[0]).toMatchObject({ price: 138, range: { low: 138, high: 145 }, tag: { text: 'ในโซนรับ  138.00–145.00' } });
   });
 });
 
@@ -99,29 +99,88 @@ describe('price axis', () => {
   });
 });
 
-describe('tag positions', () => {
-  it('keeps the spacing, the order and the edges', () => {
-    const placed = spreadTags([100, 104, 300, 2, 398], 400, 28);
-    const sorted = [...placed].sort((left, right) => left - right);
-    sorted.slice(1).forEach((y, index) => expect(y - sorted[index]).toBeGreaterThanOrEqual(28 - 1e-9));
-    expect(placed[0]).toBeLessThan(placed[1]);
-    expect(placed[2]).toBe(300);
-    expect(sorted[0]).toBeGreaterThanOrEqual(14);
-    expect(sorted.at(-1)).toBeLessThanOrEqual(386);
+describe('tags at one price', () => {
+  const walls = { status: 'available', callWall: { price: 7.5 }, maxPain: { price: 7.5 }, putWall: { price: 7 } } as unknown as OptionsSrResult;
+
+  it('share one tag, and every line is still drawn', () => {
+    const lines = buildOptionLevels(walls, 7.09, text, colors);
+    expect(lines).toHaveLength(3);
+    expect(mergeTags(lines).map((line) => line.tag.text)).toEqual(['Call Wall / Max Pain  7.50', 'Put Wall  7']);
   });
-  it('shares the shift between two tags at one price', () => {
-    expect(spreadTags([100, 100], 400, 28)).toEqual([86, 114]);
+
+  it('are joined by the price they show, so 7 and 7.00 are one', () => {
+    const merged = mergeTags([...buildOptionLevels(walls, 7.09, text, colors), costLine(7.001, text, colors)]);
+    expect(merged.map((line) => line.tag.text)).toEqual(['Call Wall / Max Pain  7.50', 'Put Wall / ทุน  7.00']);
   });
-  it('keeps every tag clear of the price under the pointer, wherever it is', () => {
-    const tags = [20, 100, 104, 300, 390];
-    for (let pointer = 13; pointer <= 387; pointer += 1) {
-      const all = [...spreadTagsAround(tags, 400, 28, pointer), pointer].sort((left, right) => left - right);
-      all.slice(1).forEach((y, index) => expect(y - all[index]).toBeGreaterThanOrEqual(28 - 1e-9));
-      expect(all[0]).toBeGreaterThanOrEqual(13);
-      expect(all.at(-1)).toBeLessThanOrEqual(387);
+
+  it('take the place and the colour of the price now, wherever it is in the list', () => {
+    const now = currentPriceLine(7.09, text, colors);
+    for (const lines of [[costLine(7.0903, text, colors), ...now], [...now, costLine(7.0903, text, colors)]]) {
+      expect(mergeTags(lines)).toMatchObject([{ id: 'current', price: 7.09, anchored: true, tag: { text: 'ราคา / ทุน  7.09', background: colors.accent } }]);
     }
-    // A tag that is not in the way stays where it was.
-    expect(spreadTagsAround([100, 300], 400, 28, 200)).toEqual([100, 300]);
+  });
+
+  it('never join a zone the price is inside, whose tag is a range', () => {
+    const inside = zones(null, [zone({ role: 'active', origin: 'demand', low: 138, high: 145 })]).lines;
+    expect(mergeTags([...inside, costLine(145, text, colors)])).toHaveLength(2);
+  });
+});
+
+describe('tag positions', () => {
+  const GAP = 2;
+  const slots = (ys: number[], size = 26) => ys.map((y) => ({ y, size }));
+  const clear = (placed: (number | null)[], sizes: number[], height: number) => {
+    const boxes = placed.flatMap((y, index) => (y == null ? [] : [{ top: y - sizes[index] / 2, bottom: y + sizes[index] / 2 }])).sort((left, right) => left.top - right.top);
+    boxes.slice(1).forEach((box, index) => expect(box.top - boxes[index].bottom).toBeGreaterThanOrEqual(GAP - 1e-9));
+    expect(boxes[0].top).toBeGreaterThanOrEqual(-1e-9);
+    expect(boxes.at(-1)!.bottom).toBeLessThanOrEqual(height + 1e-9);
+  };
+
+  it('leaves a tag with room exactly on its line', () => {
+    expect(placeTags(slots([60, 200, 340]), 400, GAP)).toEqual([60, 200, 340]);
+  });
+
+  it('moves two that collide by half each, and no other', () => {
+    expect(placeTags(slots([100, 100, 300]), 400, GAP)).toEqual([86, 114, 300]);
+  });
+
+  it('keeps tags of different heights clear of each other, in order and inside the edges', () => {
+    const sizes = [26, 40, 26, 54, 26];
+    const placed = placeTags([100, 104, 300, 2, 398].map((y, index) => ({ y, size: sizes[index] })), 400, GAP);
+    clear(placed, sizes, 400);
+    expect(placed[3]!).toBeLessThan(placed[0]!);
+    expect(placed[0]!).toBeLessThan(placed[1]!);
+    expect(placed[2]).toBe(300);
+  });
+
+  it('never moves the price now: the others go over or under it, wherever it is', () => {
+    const others = [20, 100, 104, 300, 390];
+    for (let price = 13; price <= 387; price += 1) {
+      const placed = placeTags([...slots(others), { y: price, size: 26, fixed: true }], 400, GAP);
+      expect(placed.at(-1)).toBe(price);
+      expect(placed).not.toContain(null);
+      clear(placed, new Array(6).fill(26), 400);
+    }
+    expect(placeTags([...slots([100, 300]), { y: 200, size: 26, fixed: true }], 400, GAP)).toEqual([100, 300, 200]);
+  });
+
+  it('takes the shorter way round the price now', () => {
+    const placed = placeTags([{ y: 205, size: 26 }, { y: 200, size: 26, fixed: true }, { y: 196, size: 26 }], 400, GAP);
+    expect(placed).toEqual([228, 200, 172]);
+  });
+
+  it('keeps a stop just under the price below it, though over it is nearer, while there is room', () => {
+    const levels = [{ y: 40, size: 26 }, { y: 103, size: 26 }, { y: 100, size: 40, fixed: true }];
+    expect(placeTags(levels, 400, GAP)).toEqual([40, 135, 100]);
+    expect(placeTags([{ y: 101, size: 26 }, { y: 100, size: 40, fixed: true }], 148, GAP)).toEqual([135, 100]);
+    // No room under it: better over the price, with its leader, than not at all.
+    expect(placeTags([{ y: 103, size: 26 }, { y: 100, size: 40, fixed: true }], 130, GAP)).toEqual([65, 100]);
+  });
+
+  it('drops the level furthest from the price when there is no room for all', () => {
+    const placed = placeTags([{ y: 10, size: 26 }, { y: 48, size: 26 }, { y: 60, size: 26, fixed: true }, { y: 75, size: 26 }], 102, GAP);
+    expect(placed[2]).toBe(60);
+    expect(placed.map((y) => y == null)).toEqual([true, false, false, false]);
   });
 });
 

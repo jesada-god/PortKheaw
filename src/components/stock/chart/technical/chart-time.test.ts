@@ -29,15 +29,20 @@ it('leaves daily bars to their own stamp', () => {
 
 it('labels an intraday chart in New York time, summer and winter', () => {
   const { timeScale, localization } = chartTimeOptions(true);
-  const tick = (iso: string, type: TickMarkType) => timeScale.tickMarkFormatter(at(iso) as Time, type, 'en-US');
+  const tick = (iso: string, type: TickMarkType) => timeScale.tickMarkFormatter(at(iso) as Time, type);
   expect(tick('2026-12-16T14:30:00Z', TickMarkType.Time)).toBe('09:30');
   expect(tick('2026-07-15T13:30:00Z', TickMarkType.Time)).toBe('09:30');
-  expect(tick('2026-12-16T00:00:00Z', TickMarkType.DayOfMonth)).toBe('15');
+  expect(tick('2026-12-16T00:00:00Z', TickMarkType.DayOfMonth)).toBe('15 ธ.ค.');
   expect(localization.timeFormatter(at('2026-12-16T00:00:00Z') as Time)).toBe('15 ธ.ค. 2569 19:00');
 });
 
 it('gives a daily bar its date alone', () => {
   const { timeScale, localization } = chartTimeOptions(false);
-  expect(timeScale.tickMarkFormatter(at('2026-12-16T05:00:00Z') as Time, TickMarkType.DayOfMonth, 'th')).toBeNull();
+  const tick = (iso: string, type: TickMarkType) => timeScale.tickMarkFormatter(at(iso) as Time, type);
+  // In Thai whatever the browser speaks, and never a day without its month.
+  expect(tick('2026-12-16T05:00:00Z', TickMarkType.DayOfMonth)).toBe('16 ธ.ค.');
+  expect(tick('2026-10-01T04:00:00Z', TickMarkType.Month)).toBe('ต.ค.');
+  expect(tick('2027-01-04T05:00:00Z', TickMarkType.Year)).toBe('2570');
+  expect(chartTimeOptions(false, true).timeScale.tickMarkFormatter(at('2027-01-04T05:00:00Z') as Time, TickMarkType.Year)).toBe('2027');
   expect(localization.timeFormatter(at('2026-12-16T05:00:00Z') as Time)).toBe('16 ธ.ค. 2569');
 });

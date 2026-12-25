@@ -498,7 +498,7 @@ describe('Stock Detail USD/THB switch', () => {
 
     expect(container.querySelector('[data-testid="stock-last-price"]')?.textContent).toBe('1,639.36');
     expect(container.querySelector('[data-testid="stock-summary-support"]')?.textContent)
-      .toBe('แนวรับใกล้ที่สุด 1,536.00 THB · ห่างจากราคาปัจจุบัน 6.3%');
+      .toBe('แนวรับใกล้ที่สุด (รายวัน) 1,536.00 THB · ห่างจากราคาปัจจุบัน 6.3%');
     expect(container.querySelector('[data-testid="stock-summary-resistance"]')?.textContent).toContain('1,760.00 THB');
     expect(cell('ราคาเปิด')).toBe('1,600.00 THB');
     expect(cell('ราคาปิดก่อนหน้า')).toBe('1,616.00 THB');
