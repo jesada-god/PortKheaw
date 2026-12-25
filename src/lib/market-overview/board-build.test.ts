@@ -106,6 +106,37 @@ describe('futures that change delivery month', () => {
   });
 });
 
+describe('a holiday, when the provider repeats the price as its own previous close', () => {
+  // Recorded on 2026-12-25, after the early close on the 24th.
+  const christmas = new Date('2026-12-25T18:15:00Z');
+  const silver = chart({
+    price: 42.753, previousClose: 42.753, time: sec('2026-12-24T18:44:59Z'), shortName: 'Silver Mar 27',
+  }, [['2026-12-24T14:30:00Z', 42.55], ['2026-12-24T18:00:00Z', 42.685]]);
+  const continuous = chart({}, [['2026-12-23T05:00:00Z', 41.461], ['2026-12-24T14:30:00Z', 42.424]]);
+  const march = chart({}, [['2026-12-23T05:00:00Z', 41.807], ['2026-12-24T14:30:00Z', 42.753]]);
+
+  it('measures the day from the dated close before it', () => {
+    const vix = build('VIX',
+      chart({ price: 14.82, previousClose: 14.82, time: sec('2026-12-24T18:15:00Z'), timeZone: 'America/Chicago' },
+        [['2026-12-24T08:15:00Z', 15.69]]),
+      chart({ timeZone: 'America/Chicago' }, [['2026-12-23T08:00:00Z', 15.68], ['2026-12-24T08:00:00Z', 14.82]]),
+      undefined, christmas);
+    expect(vix.series['1D']).toMatchObject({ basePrice: 15.68, baseDate: '2026-12-23' });
+    expect(vix.series['1D']!.points).toHaveLength(2);
+  });
+
+  it('takes a future from its own contract, and from nothing else', () => {
+    expect(build('SILVER', silver, continuous, march, christmas).series['1D'])
+      .toMatchObject({ basePrice: 41.807, baseDate: '2026-12-23' });
+    expect(build('SILVER', silver, continuous, undefined, christmas).series['1D']).toBeNull();
+  });
+
+  it('does not print 0.00% when nothing else can say what the close was', () => {
+    const live = chart({ price: 100, previousClose: 100 });
+    expect(build('NDX', live, null).series['1D']).toBeNull();
+  });
+});
+
 describe('small honesties', () => {
   it('reports the delay while trading, and none for an old or closed price', () => {
     const at = (iso: string) => build('NDX', { ...NDX_LIVE, time: sec(iso) }, NDX_DAILY).delayMinutes;

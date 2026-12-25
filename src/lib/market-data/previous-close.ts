@@ -99,6 +99,19 @@ export function closesAgree(left: number, right: number, tolerance: number): boo
 }
 
 /**
+ * Whether the provider's "previous close" is the close of the price itself.
+ *
+ * On a market holiday Yahoo rolls the figure forward: on 2026-12-25 gold, VIX
+ * and the dollar index all came back with the price of the 24th in both fields.
+ * Taken at its word that is either a false 0.00% or a conflict with the real
+ * close. A price that truly did not move looks the same, so the figure proves
+ * nothing and the close has to come from the dated history.
+ */
+export function isOwnClose(direct: number | null, price: number | null): boolean {
+  return positive(direct) && positive(price) && closesAgree(direct, price, 1e-7);
+}
+
+/**
  * Settle on one close from everything available.
  *
  *   direct + daily agree    → direct

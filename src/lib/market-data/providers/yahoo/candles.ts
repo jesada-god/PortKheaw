@@ -5,13 +5,14 @@ import { ProviderHttpClient } from '../../provider-http';
 import { YAHOO_CANDLE_CAPABILITIES } from '../../candles/capabilities';
 import { applyAdjustment, normalizeCandles, validatedCandle } from '../../candles/normalize';
 import { candleRangeBounds } from '../../candles/range';
-import { classifyUsEquitySession, US_EQUITY_TIMEZONE } from '../../session';
+import { classifyUsEquitySession, US_EQUITY_TIMEZONE, zonedParts } from '../../session';
 import { toProviderSymbol } from '../../commodities';
 import {
   activeContractSymbol,
   closeCalendarFor,
   dailyPreviousClose,
   expectedPreviousDate,
+  isOwnClose,
   lastRegularBarClose,
   resolvePreviousClose,
   closesAgree,
@@ -310,13 +311,18 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
     }
 
     const settled = resolvePreviousClose({ expectedDate, daily: daily?.close ?? null, direct, lastBar });
-    if (settled.status === 'ok') return { value: settled.value, source: CLOSE_SOURCE_LABELS[settled.source] };
+    // A future with only its own close to go on is not settled: see `isOwnClose`.
+    const ownClose = isFuture && isOwnClose(direct, positiveNumber(result.meta.regularMarketPrice));
+    if (settled.status === 'ok' && !(ownClose && !daily)) {
+      return { value: settled.value, source: CLOSE_SOURCE_LABELS[settled.source] };
+    }
 
-    if (settled.status === 'conflict' && isFuture && direct !== null) {
-      const confirmed = await this.confirmContractClose(
-        symbol, activeContractSymbol(requested, result.meta.shortName), direct, priceDate, expectedDate,
-      );
-      if (confirmed) return { value: direct, source: 'yahoo-chart.active-contract-close' };
+    if (isFuture && direct !== null) {
+      const contractClose = await this.contractClose({
+        symbol, contract: activeContractSymbol(requested, result.meta.shortName),
+        direct, ownClose, priceDate, expectedDate, priceTime: result.meta.regularMarketTime ?? null,
+      });
+      if (contractClose !== null) return { value: contractClose, source: 'yahoo-chart.active-contract-close' };
     }
     if (settled.status === 'conflict') {
       captureServerError({
@@ -347,8 +353,11 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
     const time = result?.meta.regularMarketTime;
     // Yahoo's figure is "the close before ITS price", so it only answers this
     // question when that price is from the day being compared.
-    const direct = result && time && quoteDate(time, timeZone) === comparisonDate
+    const reported = result && time && quoteDate(time, timeZone) === comparisonDate
       ? positiveNumber(result.meta.previousClose) : null;
+    // A future keeps the figure: its contract's own history decides what it is.
+    const direct = !requested.endsWith('=F')
+      && isOwnClose(reported, positiveNumber(result?.meta.regularMarketPrice)) ? null : reported;
     const closes = result?.indicators.quote[0]?.close ?? [];
     const lastBar = result && expectedDate && closeCalendarFor(requested, timeZone) === 'us-equity'
       ? lastRegularBarClose(result.timestamp.flatMap((timestamp, index) => {
@@ -362,15 +371,22 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
     return { direct, lastBar };
   }
 
-  /** Whether the delivery contract being priced really closed at `direct`. */
-  private async confirmContractClose(
-    symbol: string,
-    contract: string | null,
-    direct: number,
-    priceDate: string,
-    expectedDate: string | null,
-  ): Promise<boolean> {
-    if (!contract || !expectedDate) return false;
+  /**
+   * The previous close according to the delivery contract being priced: `direct`
+   * when the contract really closed there, or the contract's own dated close when
+   * `direct` is only the current price again. Null when neither holds.
+   */
+  private async contractClose(input: {
+    symbol: string;
+    contract: string | null;
+    direct: number;
+    ownClose: boolean;
+    priceDate: string;
+    expectedDate: string | null;
+    priceTime: number | null;
+  }): Promise<number | null> {
+    const { symbol, contract, direct, ownClose, priceDate, expectedDate, priceTime } = input;
+    if (!contract || !expectedDate) return null;
     try {
       const closes = await this.closeEvidence.resolve(
         `contract:${contract}:${priceDate}`,
@@ -383,11 +399,17 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
       );
       // From 18:00 New York the session already belongs to the next trade date,
       // so the close it is measured against is today's.
-      const dates = nextWeekday(expectedDate) === priceDate ? [expectedDate, priceDate] : [expectedDate];
-      return closes.value.some((row) => dates.includes(row.date) && row.close !== null
-        && closesAgree(direct, row.close, OFFICIAL_CLOSE_TOLERANCE));
+      // Before 18:00 today's row is the price itself, and would confirm anything.
+      const evening = priceTime !== null
+        && zonedParts(new Date(priceTime * 1_000), US_EQUITY_TIMEZONE).hour >= 18;
+      const dates = nextWeekday(expectedDate) === priceDate && (evening || !ownClose)
+        ? [expectedDate, priceDate] : [expectedDate];
+      if (closes.value.some((row) => dates.includes(row.date) && row.close !== null
+        && closesAgree(direct, row.close, OFFICIAL_CLOSE_TOLERANCE))) return direct;
+      return ownClose && !evening
+        ? closes.value.find((row) => row.date === expectedDate)?.close ?? null : null;
     } catch {
-      return false;
+      return null;
     }
   }
 

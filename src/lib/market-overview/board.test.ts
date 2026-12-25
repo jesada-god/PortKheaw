@@ -55,6 +55,14 @@ describe('loadBoardItem', () => {
     });
   });
 
+  it('draws the line from the five-day rows when the one-day request has none', async () => {
+    const empty = { ...chart(7360.26), rows: [] };
+    const asked = liveAnswers(empty, chart(7360.26));
+    const item = await loadBoardItem(spx, NOW);
+    expect(item.series['1D']!.points.map(([, value]) => value)).toEqual([7320, 7360.26]);
+    expect(asked()).toBe(2);
+  });
+
   it('does not repeat a refused request, and shows nothing rather than a guess', async () => {
     const asked = liveAnswers(new MarketDataError('rate-limited', 'slow down'));
     expect(await loadBoardItem(spx, NOW)).toMatchObject({ status: 'unavailable', price: null });

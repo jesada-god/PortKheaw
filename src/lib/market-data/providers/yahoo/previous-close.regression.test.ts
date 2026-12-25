@@ -117,3 +117,28 @@ describe('silver, on the day its history changed contract', () => {
     }
   });
 });
+
+describe('Christmas 2026, when the previous close came back as the price itself', () => {
+  const time = { regularMarketTime: sec('2026-12-24T18:44:59Z') };
+  const answer = (contractAnswers: boolean) => (symbol: string, interval: string) => {
+    if (symbol === 'SIH27.CMX') {
+      return contractAnswers ? payload({ symbol, regularMarketPrice: 42.753, ...time }, [
+        ['2026-12-23T05:00:00Z', 41.807], ['2026-12-24T14:30:00Z', 42.753],
+      ]) : null;
+    }
+    return payload({
+      symbol, shortName: 'Silver Mar 27', regularMarketPrice: 42.753, ...time,
+      ...(interval === '5m' ? { previousClose: 42.753 } : {}),
+    }, [['2026-12-23T05:00:00Z', 41.461], ['2026-12-24T14:30:00Z', 42.424]]);
+  };
+
+  it('measures silver against its contract on the 23rd, not against itself', async () => {
+    const { data } = await provider(answer(true)).yahoo.getQuote('SI-F');
+    expect(data.previousClose).toBe(41.807);
+    expect(data.changePercent).toBeCloseTo(2.26, 2);
+  });
+
+  it('shows no percentage, rather than 0.00%, when the contract cannot be read', async () => {
+    expect((await provider(answer(false)).yahoo.getQuote('SI-F')).data.changePercent).toBeNull();
+  });
+});

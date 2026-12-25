@@ -4,6 +4,7 @@ import {
   closeCalendarFor,
   closesAgree,
   expectedPreviousDate,
+  isOwnClose,
   lastRegularBarClose,
   OFFICIAL_CLOSE_TOLERANCE,
   resolvePreviousClose,
@@ -133,14 +134,18 @@ function seriesFrom(basePrice: number, baseDate: string, points: Array<[number, 
  * when it belongs to a different day than the calendar suggests.
  */
 function previousClose(
-  chart: MarketChart, rows: readonly Row[], priceDate: string, providerSymbol: string,
+  chart: MarketChart, history: { own: readonly Row[]; any: readonly Row[] }, priceDate: string, providerSymbol: string,
 ): { value: number; date: string } | null {
   const calendar = closeCalendarFor(providerSymbol, chart.timeZone);
   const expectedDate = expectedPreviousDate(calendar, priceDate);
   if (!expectedDate) return null;
+  // With no figure from the provider to check against, a future's close may only
+  // come from its own contract, never from the continuous history.
+  const rolled = isOwnClose(chart.previousClose, chart.price);
+  const direct = rolled ? null : chart.previousClose;
+  const rows = history.own.length || rolled ? history.own : history.any;
   const earlier = rows.filter((row) => row.date < priceDate);
   const daily = earlier.find((row) => row.date === expectedDate)?.close ?? null;
-  const direct = chart.previousClose;
   const lastBar = calendar === 'us-equity'
     ? lastRegularBarClose(chart.rows.flatMap((row) => row.close === null
       ? [] : [{ timestamp: row.time, close: row.close }]), expectedDate)
@@ -203,7 +208,7 @@ export function buildBoardItem(input: {
   // Without the contract's own history a future's older closes may belong to a
   // different delivery month, so the short ranges are not drawn from them.
   const recent = isFuture ? dailyRows(input.contract ?? null, instrument) : continuous;
-  const previous = previousClose(intraday, recent.length ? recent : continuous, priceDate, instrument.providerSymbol);
+  const previous = previousClose(intraday, { own: recent, any: continuous }, priceDate, instrument.providerSymbol);
 
   const withPrice = (rows: Array<[number, number]>): Array<[number, number]> => {
     const before = rows.filter(([at]) => at < time);

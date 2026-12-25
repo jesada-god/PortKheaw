@@ -100,10 +100,13 @@ export async function loadBoardItem(
     instrument, intraday: chart, daily, contract, now, saved: live.state === 'stale',
   });
   const item = build(intraday);
-  if (item.series['1D'] || instrument.clock === 'futures' || instrument.clock === 'always') return item;
+  const day1 = item.series['1D'];
+  // On a holiday the one-day request can come back with no rows at all (VIX on
+  // 2026-12-25): the close is known, but there is only one point to draw.
+  if (day1 ? day1.points.length > 1 : instrument.clock === 'futures' || instrument.clock === 'always') return item;
 
-  // No agreed previous close yet: the last print of that session settles it, for
-  // a share only when it really reached the bell.
+  // Five days of rows hold that session's line. They also settle a missing
+  // previous close, for a share only when its last print really reached the bell.
   try {
     const week = await cache.resolve(
       `board:week:${providerSymbol}:${day}`,
