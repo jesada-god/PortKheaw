@@ -18,6 +18,10 @@ export const FAILURE_TEXT: Readonly<Record<string, string>> = {
   http_401: 'กุญแจใช้ไม่ได้',
   http_403: 'กุญแจไม่มีสิทธิ์',
   store_timeout: 'ฐานข้อมูลตอบช้าเกินไป',
+  prices_missing: 'บางตัวไม่มีราคา',
+  alerts_waiting: 'มีรายการเกินที่ตรวจได้ใน 1 รอบ ที่เหลือรอรอบหน้า',
+  push_failed: 'ส่งเข้าเครื่องไม่ได้',
+  push_refused: 'เครื่องปลายทางไม่รับ',
   store_error: 'เขียนฐานข้อมูลไม่ได้',
 };
 export const failureText = (code: string | null | undefined) =>

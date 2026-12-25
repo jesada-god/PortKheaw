@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { guardApiRequest } from '@/src/lib/security/request-guard';
@@ -45,7 +46,7 @@ import {
  * the reader keep reading.
  */
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const timestamp = new Date().toISOString();
 
   /*
@@ -98,3 +99,5 @@ export async function POST(request: Request) {
     return response;
   }
 }
+
+export const POST = watchRoute('profile-translate', postHandler);

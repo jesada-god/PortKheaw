@@ -4,6 +4,9 @@ export const OPS_SERVICES = [
 ] as const;
 export type OpsServiceId = typeof OPS_SERVICES[number];
 
+/** Sent by readers' browsers. An extension or a slow phone can cause one, so none decides a colour. */
+export const BROWSER_STAGES: ReadonlySet<string> = new Set(['browser', 'page-load']);
+
 /** `empty` is an answer with nothing in it: neither a success nor an error. */
 export const OPS_STATUSES = ['ok', 'slow', 'failed', 'empty', 'skipped'] as const;
 export type OpsStatus = typeof OPS_STATUSES[number];

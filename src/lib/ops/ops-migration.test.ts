@@ -98,7 +98,7 @@ describe('who may do what', () => {
   it('refuses a signed-in reader who is not an operator', async () => {
     await as(READER);
     await db.exec('set role authenticated');
-    for (const call of ['admin_ops_snapshot(null)', 'admin_ops_history()', `admin_ops_retry_news('${READER}', 'r')`, `admin_ops_pause_ai('${READER}', 60, 'r')`]) {
+    for (const call of ['admin_ops_snapshot(null)', 'admin_ops_history()', `admin_record_email_reveal('r')`, `admin_ops_retry_news('${READER}', 'r')`, `admin_ops_pause_ai('${READER}', 60, 'r')`]) {
       await expect(db.query(`select public.${call}`)).rejects.toThrow('ADMIN_REQUIRED');
     }
   });
@@ -217,7 +217,7 @@ describe('the last seven days', () => {
     const at = (slotsAgo: number, stage: string, ok: number, failed: number) => db.query(
       `insert into public.ops_minute (minute, service, stage, ok, failed, ms_total, ms_count)
        select to_timestamp((floor((extract(epoch from now()) + 25200) / 21600) - $1::int) * 21600 - 25200), 'price', $2, $3, $4, 100, 1`, [slotsAgo, stage, ok, failed]);
-    await at(0, 'quote', 5, 1); await at(0, 'quote-fallback', 2, 0); await at(0, 'browser', 0, 9);
+    await at(0, 'quote', 5, 1); await at(0, 'quote-fallback', 2, 0); await at(0, 'browser', 0, 9); await at(0, 'page-load', 9, 0);
     await at(27, 'quote', 1, 0); await at(28, 'quote', 1, 0);
     const week = parseOpsWeek(await value('select public.admin_ops_history() as value'))!;
     expect(week.rows).toEqual([
@@ -228,6 +228,11 @@ describe('the last seven days', () => {
     expect(slotStart(week.slot + 1)).toBeGreaterThan(Date.now());
     expect([0, 6, 12, 18]).toContain((new Date(slotStart(week.slot)).getUTCHours() + 7) % 24);
   });
+});
+
+it('writes down that an operator looked at whole addresses, and no address', async () => {
+  await db.query(`select public.admin_record_email_reveal('req')`);
+  expect((await db.query('select actor, action, after_summary from public.audit')).rows).toEqual([{ actor: ADMIN, action: 'accounts.email.revealed', after_summary: {} }]);
 });
 
 it('no longer calls the scheduler healthy after a failed run', async () => {

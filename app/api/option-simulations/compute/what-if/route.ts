@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { computeWhatIf } from '@/src/lib/options-simulator/server-compute';
 import { whatIfCalculationRequestSchema, whatIfCalculationValidationMessages } from '@/src/lib/options-simulator/validation';
@@ -30,7 +31,7 @@ function calculationFailure(cause: unknown): { code: string; message: string } {
   return { code: 'calculation-failed', message: 'ระบบคำนวณราคาไม่สำเร็จ กรุณาตรวจสอบข้อมูลที่กรอกแล้วลองใหม่' };
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const entitlement = await guardRouteEntitlement('simulator.what_if');
   if (entitlement.denied) return entitlement.denied;
   const { tier } = entitlement.entitlement;
@@ -84,3 +85,5 @@ export async function POST(request: Request) {
     return withEntitledCacheHeaders(NextResponse.json({ data: null, error: calculationFailure(cause) }, { status: 422 }), tier);
   }
 }
+
+export const POST = watchRoute('simulations-run', postHandler);

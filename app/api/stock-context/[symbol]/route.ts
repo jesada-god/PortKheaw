@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { AlertsRepository } from '@/src/lib/alerts/repository';
 import { barDayKey } from '@/src/lib/analytics/trading-day';
@@ -34,7 +35,7 @@ async function splitHistory(symbol: string, since: string): Promise<SplitHistory
   };
 }
 
-export async function GET(_request: Request, context: { params: Promise<{ symbol: string }> }) {
+async function getHandler(_request: Request, context: { params: Promise<{ symbol: string }> }) {
   const symbol = symbolSchema.safeParse((await context.params).symbol);
   if (!symbol.success) return NextResponse.json({ error: 'invalid-symbol' }, { status: 400, headers: NO_STORE });
   const client = await createClient();
@@ -54,3 +55,5 @@ export async function GET(_request: Request, context: { params: Promise<{ symbol
   const body: StockContext = { signedIn: true, position: position ?? { status: 'unavailable' }, alerts };
   return NextResponse.json(hideDataSources(body), { headers: NO_STORE });
 }
+
+export const GET = watchRoute('stock-context', getHandler);

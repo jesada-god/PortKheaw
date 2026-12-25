@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { StockPlansRepository } from '@/src/lib/tools/stock-plan-repository';
 import { horizonIsFuture, stockPlanCreateSchema } from '@/src/lib/tools/stock-plan-schema';
@@ -30,7 +31,7 @@ async function authenticatedRepository() {
   return user ? new StockPlansRepository(client, user.id) : null;
 }
 
-export async function GET() {
+async function getHandler() {
   const gate = await guardRouteEntitlement(CAPABILITY);
   if (gate.denied) return gate.denied;
   const repository = await authenticatedRepository();
@@ -53,7 +54,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const gate = await guardRouteEntitlement(CAPABILITY);
   if (gate.denied) return gate.denied;
 
@@ -105,3 +106,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+export const GET = watchRoute('stock-plans', getHandler);
+export const POST = watchRoute('stock-plans', postHandler);

@@ -46,8 +46,9 @@ async function finish(job: OpsJobId, startedAt: number, outcome: OpsJobOutcome):
       status: outcome.status === 'ok' ? 'ok' : outcome.status === 'partial' ? 'slow' : 'failed',
     });
     await flushOpsEvents();
-    // The two quarter-hour jobs keep the incident list, so it is written with nobody watching.
-    if (job === 'alerts' || job === 'news') await keepIncidents().catch(() => undefined);
+    // Every job keeps the incident list, so it is written with nobody watching. One of them is
+    // called by another scheduler, and is what notices that the first scheduler has stopped.
+    await keepIncidents().catch(() => undefined);
     // How the first write went is known only now, and a job may be this server's last request.
     await flushOpsEvents();
   } catch {

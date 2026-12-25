@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { OptionSimulationsRepository } from '@/src/lib/options-simulator/repository';
@@ -17,7 +18,7 @@ async function contextRepository() {
   return user ? new OptionSimulationsRepository(client, user.id) : null;
 }
 
-export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+async function putHandler(request: Request, context: { params: Promise<{ id: string }> }) {
   const gate = await guardRouteEntitlement('simulator.what_if');
   if (gate.denied) return gate.denied;
   const params = paramsSchema.safeParse(await context.params);
@@ -41,7 +42,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   } catch { return withEntitledCacheHeaders(NextResponse.json({ error: 'Unable to update simulation' }, { status: 503 }), gate.entitlement.tier); }
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+async function deleteHandler(_request: Request, context: { params: Promise<{ id: string }> }) {
   const gate = await guardRouteEntitlement('simulator.what_if');
   if (gate.denied) return gate.denied;
   const repository = await contextRepository();
@@ -53,3 +54,6 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     return withEntitledCacheHeaders(response, gate.entitlement.tier);
   } catch { return withEntitledCacheHeaders(NextResponse.json({ error: 'Unable to delete simulation' }, { status: 503 }), gate.entitlement.tier); }
 }
+
+export const PUT = watchRoute('simulations', putHandler);
+export const DELETE = watchRoute('simulations', deleteHandler);

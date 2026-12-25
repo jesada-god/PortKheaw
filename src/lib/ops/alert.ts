@@ -3,9 +3,9 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { adminServiceDownNotification, adminServiceRecoveredNotification } from '@/src/lib/notifications/account-events';
 import { notifyAdmins } from '@/src/lib/notifications/dispatch';
-import { deliverPendingPushes } from '@/src/lib/push/service';
 import type { Database } from '@/src/types/database';
 import { SERVICE_LABELS } from './labels';
+import { deliverWatchedPushes } from './push-events';
 import { OPS_SERVICES } from './types';
 
 const time = z.string().refine((value) => Number.isFinite(Date.parse(value)));
@@ -42,6 +42,6 @@ export async function sendOpsAlerts(client: SupabaseClient<Database>): Promise<n
     told += 1;
   }
   // Now rather than with the next alerts round, a quarter of an hour away.
-  if (told) await deliverPendingPushes(client, 20);
+  if (told) await deliverWatchedPushes(client, 20);
   return told;
 }

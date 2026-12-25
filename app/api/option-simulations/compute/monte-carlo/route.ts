@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { computeMonteCarlo } from '@/src/lib/options-simulator/server-compute';
 import { monteCarloCalculationRequestSchema, monteCarloCalculationValidationMessages } from '@/src/lib/options-simulator/validation';
@@ -59,7 +60,7 @@ function calculationFailure(cause: unknown): { code: string; message: string } {
  * Every one of them runs before `computeMonteCarlo`. Nothing below the gates
  * touches a provider or the database, so a refused request costs a schema parse.
  */
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const gateResult = await guardRouteEntitlement('simulator.monte_carlo');
   if (gateResult.denied) return gateResult.denied;
   const { tier } = gateResult.entitlement;
@@ -138,3 +139,5 @@ export async function POST(request: Request) {
     return withEntitledCacheHeaders(NextResponse.json({ data: null, error: calculationFailure(cause) }, { status: 422 }), tier);
   }
 }
+
+export const POST = watchRoute('simulations-run', postHandler);

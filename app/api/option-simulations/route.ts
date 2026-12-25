@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { OptionSimulationsRepository } from '@/src/lib/options-simulator/repository';
@@ -16,7 +17,7 @@ async function authenticatedRepository() {
   return user ? new OptionSimulationsRepository(client, user.id) : null;
 }
 
-export async function GET(request: NextRequest) {
+async function getHandler(request: NextRequest) {
   const gate = await guardRouteEntitlement('simulator.what_if');
   if (gate.denied) return gate.denied;
   const repository = await authenticatedRepository();
@@ -30,7 +31,7 @@ export async function GET(request: NextRequest) {
   } catch { return withEntitledCacheHeaders(NextResponse.json({ error: 'Unable to load simulations' }, { status: 503 }), gate.entitlement.tier); }
 }
 
-export async function POST(request: Request) {
+async function postHandler(request: Request) {
   const gate = await guardRouteEntitlement('simulator.what_if');
   if (gate.denied) return gate.denied;
   const raw = await request.text();
@@ -49,3 +50,6 @@ export async function POST(request: Request) {
     return withEntitledCacheHeaders(NextResponse.json({ data: shapeSimulationForTier(data, gate.entitlement.tier) }, { status: 201 }), gate.entitlement.tier);
   } catch { return withEntitledCacheHeaders(NextResponse.json({ error: 'Unable to save simulation' }, { status: 503 }), gate.entitlement.tier); }
 }
+
+export const GET = watchRoute('simulations', getHandler);
+export const POST = watchRoute('simulations', postHandler);

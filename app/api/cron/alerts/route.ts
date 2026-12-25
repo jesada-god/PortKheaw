@@ -4,7 +4,7 @@ import { serverEnv } from '@/src/config/env/server';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import { runBackgroundAlerts } from '@/src/lib/alerts/background';
 import { observeJob } from '@/src/lib/ops/job';
-import { deliverPendingPushes } from '@/src/lib/push/service';
+import { deliverWatchedPushes } from '@/src/lib/ops/push-events';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -58,12 +58,14 @@ export async function GET(request: NextRequest) {
     try {
       const notifications = await runBackgroundAlerts(client);
       if (notifications.unavailable > 0) outcome({ status: 'partial', code: 'prices_missing' });
+      else if (notifications.moreWaiting) outcome({ status: 'partial', code: 'alerts_waiting' });
       try {
-        const push = await deliverPendingPushes(client);
+        const push = await deliverWatchedPushes(client);
         return NextResponse.json({
           data: { ...notifications, push, pushUnavailable: false },
         });
       } catch {
+        outcome({ status: 'partial', code: 'push_failed' });
         // Inbox creation is the source of truth. A delivery-provider or outbox
         // failure must not turn a successfully created Inbox item into a failed
         // notification run.

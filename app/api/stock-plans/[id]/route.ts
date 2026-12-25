@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { StockPlansRepository } from '@/src/lib/tools/stock-plan-repository';
@@ -41,7 +42,7 @@ async function authenticatedRepository() {
   return user ? new StockPlansRepository(client, user.id) : null;
 }
 
-export async function PUT(request: Request, context: { params: Promise<{ id: string }> }) {
+async function putHandler(request: Request, context: { params: Promise<{ id: string }> }) {
   const gate = await guardRouteEntitlement(CAPABILITY);
   if (gate.denied) return gate.denied;
   const tier = gate.entitlement.tier;
@@ -92,7 +93,7 @@ export async function PUT(request: Request, context: { params: Promise<{ id: str
   }
 }
 
-export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
+async function deleteHandler(_request: Request, context: { params: Promise<{ id: string }> }) {
   const gate = await guardRouteEntitlement(CAPABILITY);
   if (gate.denied) return gate.denied;
   const tier = gate.entitlement.tier;
@@ -115,3 +116,6 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     return withEntitledCacheHeaders(NextResponse.json({ error: 'ยังลบแผนไม่ได้' }, { status: 503 }), tier);
   }
 }
+
+export const PUT = watchRoute('stock-plans', putHandler);
+export const DELETE = watchRoute('stock-plans', deleteHandler);

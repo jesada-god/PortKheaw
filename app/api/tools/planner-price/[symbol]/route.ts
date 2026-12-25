@@ -1,3 +1,4 @@
+import { watchRoute } from '@/src/lib/ops/watch-route';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { NextResponse } from 'next/server';
 import { loadPlannerPrice } from '@/src/lib/tools/planner-market';
@@ -25,7 +26,7 @@ import { guardRouteEntitlement } from '@/src/lib/subscription/server-entitlement
  * meaning of — and never a baseline for something the planner will not plan.
  */
 
-export async function GET(_request: Request, context: { params: Promise<{ symbol: string }> }) {
+async function getHandler(_request: Request, context: { params: Promise<{ symbol: string }> }) {
   const gate = await guardRouteEntitlement('planner.stock');
   if (gate.denied) return gate.denied;
   const tier = gate.entitlement.tier;
@@ -52,3 +53,5 @@ export async function GET(_request: Request, context: { params: Promise<{ symbol
     );
   }
 }
+
+export const GET = watchRoute('planner-price', getHandler);

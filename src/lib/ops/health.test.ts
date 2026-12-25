@@ -165,6 +165,18 @@ describe('cause and consequence', () => {
 });
 
 describe('web', () => {
+  it('is never coloured by how fast pages opened on readers’ phones', () => {
+    const recent = [eventRow('web', 'slow', OPEN_AT, { stage: 'page-load', ms: 9_000 })];
+    expect(run('web', {}, { recent, minutes: [minuteRow('web', OPEN_AT, { stage: 'page-load', slow: 9, msTotal: 81_000, msCount: 9 })] }).level).toBe('none');
+  });
+  it('shows the last news step broken when readers could not be given the list', () => {
+    const evidence = healthyEvidence(OPEN_AT);
+    const step = (status: 'ok' | 'failed') => {
+      const store = emptyStore({ recent: [eventRow('web', status, OPEN_AT, { stage: 'news-read' })] });
+      return newsSteps({ evidence, store, report: evaluateOps({ evidence, store, now: OPEN_AT }) }).at(-1)!.level;
+    };
+    expect([step('ok'), step('failed')]).toEqual(['ok', 'down']);
+  });
   it('needs twenty requests before it is called down', () => {
     const recent = [eventRow('web', 'failed', OPEN_AT)];
     expect(run('web', {}, { recent, minutes: [minuteRow('web', OPEN_AT, { ok: 3, failed: 1 })] }).level).toBe('slow');

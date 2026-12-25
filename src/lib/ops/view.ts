@@ -1,6 +1,6 @@
 import type { OpsLiveView } from './live';
 import { failureText } from './failure-text';
-import type { OpsEventRow, OpsLevel, OpsMinute, OpsServiceId, OpsServiceState } from './types';
+import { BROWSER_STAGES, type OpsEventRow, type OpsLevel, type OpsMinute, type OpsServiceId, type OpsServiceState } from './types';
 
 /*
  * What the operations screen works out from the data it was sent. Pure, and safe
@@ -41,7 +41,7 @@ export function opsTotals(rows: readonly OpsMinute[]): OpsTotals {
 }
 
 export const lastMinutes = (view: OpsLiveView, count: number) =>
-  view.minutes.filter((row) => row.minute > Math.floor(view.at / MINUTE) - count);
+  view.minutes.filter((row) => row.minute > Math.floor(view.at / MINUTE) - count && row.stage !== 'page-load');
 
 /** One cell a minute, placed by the minute of the hour. No call in a minute leaves it `none`. */
 export function minuteRing(view: OpsLiveView): OpsLevel[] {
@@ -60,7 +60,7 @@ export function minuteSeries(view: OpsLiveView, service: OpsServiceId): OpsPoint
   const now = Math.floor(view.at / MINUTE);
   return Array.from({ length: 60 }, (_, i) => {
     const minute = now - 59 + i;
-    const sum = opsTotals(view.minutes.filter((row) => row.minute === minute && row.service === service));
+    const sum = opsTotals(view.minutes.filter((row) => row.minute === minute && row.service === service && !BROWSER_STAGES.has(row.stage)));
     return { minute, ms: sum.averageMs, failed: sum.failed, total: sum.total };
   });
 }
@@ -115,6 +115,10 @@ const STAGES: Readonly<Record<string, string>> = {
   quote: 'ดึงราคา', 'quote-fallback': 'ดึงราคาสำรอง', 'extended-hours-quote': 'ดึงราคานอกเวลา', breadth: 'คิดภาพรวมตลาด',
   'options-snapshots': 'ดึงข้อมูลออปชัน', fetch: 'ดึงข่าว', dedupe: 'ตัดข่าวซ้ำ', save: 'ตรวจและบันทึกข่าว',
   'news-summary': 'แปลและสรุปข่าว', 'news-overview': 'สรุปภาพรวมข่าว', 'company-profile-translation': 'แปลข้อมูลบริษัท',
+  'page-load': 'เปิดหน้าเว็บบนเครื่องผู้ใช้', 'news-read': 'แสดงข่าวให้ผู้อ่าน', financials: 'ส่งงบการเงิน', 'key-statistics': 'ส่งสถิติสำคัญ', 'options-signal': 'ส่งสัญญาณออปชัน', 'valuation-read': 'ส่งมูลค่าเหมาะสม',
+  overview: 'ส่งหน้าภาพรวม', 'industry-chart': 'ส่งกราฟอุตสาหกรรม', fx: 'ส่งอัตราแลกเปลี่ยน', 'stock-plans': 'แผนหุ้นของผู้ใช้', 'planner-price': 'ส่งราคาให้แผนหุ้น',
+  simulations: 'ผลจำลองของผู้ใช้', 'simulations-run': 'คำนวณผลจำลอง', 'profile-translate': 'ส่งคำแปลข้อมูลบริษัท',
+  push: 'ส่งแจ้งเตือนเข้าเครื่อง',
   webhook: 'รับ webhook', write: 'บันทึกข้อมูล', browser: 'error ในเครื่องผู้ใช้', 'market-api': 'ส่งข้อมูลให้หน้าเว็บ',
   'release-figures': 'ดึงตัวเลขเศรษฐกิจ', alerts: 'รอบแจ้งเตือน', news: 'รอบข่าว', valuation: 'รอบมูลค่าหุ้น', 'daily-snapshot': 'รอบภาพรายวัน',
 };

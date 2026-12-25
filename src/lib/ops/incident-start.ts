@@ -1,5 +1,5 @@
 import { lastSnapshotDue, latestJobs, OPS_JOB_RULES } from './health';
-import type { OpsEvidence, OpsServiceState, OpsStoreData } from './types';
+import { BROWSER_STAGES, type OpsEvidence, type OpsServiceState, type OpsStoreData } from './types';
 
 const MINUTE = 60_000;
 /** The run of failures ends where this many calls passed in a row. */
@@ -26,7 +26,7 @@ export function incidentStart(
   let start: number | null = null;
   let passes = 0;
   for (const row of store.recent) {
-    if (row.service !== state.id || row.status === 'skipped' || (row.service === 'web' && row.stage === 'browser')) continue;
+    if (row.service !== state.id || row.status === 'skipped' || (row.service === 'web' && BROWSER_STAGES.has(row.stage))) continue;
     if (state.id === 'news' && row.stage !== 'fetch') continue;
     if (row.status === bad) { start = row.at; passes = 0; }
     else if (start !== null && (row.status === 'ok' || row.status === 'slow') && ++passes >= CLEAN_PASSES) return start;
@@ -34,7 +34,7 @@ export function incidentStart(
   // Only the latest calls are kept as rows. The counts go back a full hour.
   const minutes = new Map<number, { bad: number; passed: number }>();
   for (const row of store.minutes) {
-    if (row.service !== state.id || row.stage === 'browser' || (state.id === 'news' && row.stage !== 'fetch')) continue;
+    if (row.service !== state.id || BROWSER_STAGES.has(row.stage) || (state.id === 'news' && row.stage !== 'fetch')) continue;
     const tally = minutes.get(row.minute) ?? { bad: 0, passed: 0 };
     tally.bad += row[bad];
     tally.passed += row.ok + row.slow;

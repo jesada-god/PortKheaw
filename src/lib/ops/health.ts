@@ -1,7 +1,7 @@
 import { isTradingDate, marketSession } from '@/src/lib/market-data/market-session';
 import { failureText } from './failure-text';
 import {
-  OPS_SERVICES,
+  BROWSER_STAGES, OPS_SERVICES,
   type OpsEvidence, type OpsEventRow, type OpsJobId, type OpsJobRow, type OpsLevel,
   type OpsNewsStep, type OpsReport, type OpsServiceId, type OpsServiceState, type OpsStoreData, type OpsTally,
 } from './types';
@@ -107,8 +107,8 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
   const minuteNow = Math.floor(now / MINUTE);
   const rowsOf = (service: OpsServiceId, stage?: string) => storeReady
     ? store.recent.filter((row) => row.service === service && attempted(row) && (!stage || row.stage === stage)) : [];
-  const windowOf = (service: OpsServiceId, minutes: number, skipStage?: string) => sum(
-    storeReady ? store.minutes.filter((row) => row.service === service && row.stage !== skipStage
+  const windowOf = (service: OpsServiceId, minutes: number, skip?: ReadonlySet<string>) => sum(
+    storeReady ? store.minutes.filter((row) => row.service === service && !skip?.has(row.stage)
       && row.minute > minuteNow - minutes && row.minute <= minuteNow) : [],
   );
   const draft = (
@@ -290,7 +290,9 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
         problems.push({ level: 'slow', job: run.job, code: 'missed', text: `${rule.label}ขาดไป 1 รอบ` });
       } else if (rule.everyMinutes === null && run.startedAt < lastSnapshotDue(now) && now - lastSnapshotDue(now) > 20 * MINUTE) {
         problems.push({ level: 'slow', job: run.job, code: 'missed', text: `${rule.label}ขาดไป 1 รอบ` });
-      } else if (run.status === 'partial') problems.push({ level: 'slow', job: run.job, code: 'partial', text: `${rule.label}เสร็จบางส่วน` });
+      } else if (run.status === 'partial') problems.push({
+        level: 'slow', job: run.job, code: 'partial', text: `${rule.label}เสร็จบางส่วน${run.code ? ` (${failureText(run.code)})` : ''}`,
+      });
     }
     if (!seen.length) return noData('cron', evidence.alertRuns ? 'ยังไม่เคยมีรอบงาน' : 'อ่านประวัติรอบงานไม่ได้');
     const lastAt = Math.max(...seen.map((run) => run.finishedAt));
@@ -305,8 +307,8 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
 
   function web(): Draft {
     // Browser crashes are counted apart: an extension can cause one.
-    const rows = rowsOf('web').filter((row) => row.stage !== 'browser');
-    const near = windowOf('web', 10, 'browser');
+    const rows = rowsOf('web').filter((row) => !BROWSER_STAGES.has(row.stage));
+    const near = windowOf('web', 10, BROWSER_STAGES);
     if (!rows.length && !near.total) return noData('web');
     const rate = near.total ? near.failed / near.total : 0;
     if (near.total >= 20 && rate > 0.05) return failing('web', rows, `พัง ${near.failed} จาก ${near.total} คำขอใน 10 นาที`);
@@ -368,6 +370,8 @@ export function newsSteps(input: { evidence: OpsEvidence; store: OpsStoreData; r
   const last = (stage: string) => store.state === 'ready'
     ? store.recent.find((row) => row.service === 'news' && row.stage === stage) : undefined;
   const facts = evidence.news;
+  // Whether readers were given the list, which is the last step of all.
+  const shown = store.state === 'ready' ? store.recent.find((row) => row.service === 'web' && row.stage === 'news-read') : undefined;
   const fromRow = (row: OpsEventRow | undefined): OpsLevel => !row || row.status === 'skipped' ? 'none'
     : row.status === 'failed' ? 'down' : row.status === 'ok' ? 'ok' : 'slow';
   const fetchRow = last('fetch');
@@ -382,7 +386,7 @@ export function newsSteps(input: { evidence: OpsEvidence; store: OpsStoreData; r
       value: facts ? `ไม่ผ่าน ${facts.failed}` : 'ยังไม่มีข้อมูล',
     },
     {
-      id: 'show', label: 'แสดงในแอป', level: facts ? facts.doneToday > 0 ? 'ok' : 'none' : 'none',
+      id: 'show', label: 'แสดงในแอป', level: shown?.status === 'failed' ? 'down' : facts && facts.doneToday > 0 ? 'ok' : 'none',
       value: facts ? `24 ชม. ${facts.doneToday} ข่าว` : 'ยังไม่มีข้อมูล',
     },
   ];
