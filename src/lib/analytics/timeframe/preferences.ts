@@ -31,7 +31,7 @@ export const LEGACY_CHART_PREFERENCES_STORAGE_KEY = 'nexora.chart.preferences.v1
  */
 export type ChartDisplayType = AdvancedChartType;
 
-export const CHART_PANEL_TABS = ['zone', 'plan', 'options'] as const;
+export const CHART_PANEL_TABS = ['clean', 'zone', 'plan', 'options'] as const;
 export type ChartPanelTab = (typeof CHART_PANEL_TABS)[number];
 
 export interface ChartPreferences {

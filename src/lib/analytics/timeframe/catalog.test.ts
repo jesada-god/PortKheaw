@@ -136,6 +136,8 @@ describe('chart preferences', () => {
     expect(readChartPreferences(storage).panelTab).toBe('zone');
     writeChartPreferences({ ...DEFAULT_CHART_PREFERENCES, panelTab: 'options' }, storage);
     expect(readChartPreferences(storage).panelTab).toBe('options');
+    writeChartPreferences({ ...DEFAULT_CHART_PREFERENCES, panelTab: 'clean' }, storage);
+    expect(readChartPreferences(storage).panelTab).toBe('clean');
   });
 
   it('reads a record from before the tabs, or with an unknown one, without losing the rest', () => {

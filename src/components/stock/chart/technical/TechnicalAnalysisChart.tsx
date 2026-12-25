@@ -41,7 +41,7 @@ import { useChartThemeColors } from '../useChartThemeColors';
 import { usePriceDisplay } from '../../price-display';
 import { formatPrice } from '@/src/utils/format';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
-import { ChartToolbar, type ToolbarToggleKey } from './ChartToolbar';
+import { ChartToolbar, IndicatorToggles, type ToolbarToggleKey } from './ChartToolbar';
 import { OptionsLevelsPanel } from './OptionsLevelsPanel';
 import { ChartReadout, type ReadoutStudy } from './ChartReadout';
 import { ChartAttribution } from '../ChartAttribution';
@@ -263,7 +263,9 @@ export function TechnicalAnalysisChart({
   // ── News pins ──────────────────────────────────────────────────────────────
   // Keyed on the settled bars: a live tick must not regroup two hundred stories.
   const news = useChartNews(symbol, usEquity);
-  const pins = useMemo(() => pinNews(news, historyBars, interval), [news, historyBars, interval]);
+  // The clean chart carries no dots either, so there is nothing to tap on it.
+  const clean = preferences.panelTab === 'clean';
+  const pins = useMemo(() => (clean ? [] : pinNews(news, historyBars, interval)), [clean, news, historyBars, interval]);
   const selectedPin = pins.find((pin) => pin.time === pinTime) ?? null;
   const onTapBar = useCallback((time: number | null) => {
     // A finger is wider than a bar, so the next bar over counts too.
@@ -387,7 +389,7 @@ export function TechnicalAnalysisChart({
         ...(tab === 'options' ? buildOptionLevels(optionsSr.result, acceptedPrice, text, themeColors) : []),
         ...buildDrawnLevels(drawnLines, text, themeColors),
         ...volumeProfileLevels(profile.lines, text, themeColors),
-        ...(heldCost && tab !== 'options' ? [costLine(heldCost.averageCost, text, themeColors)] : []),
+        ...(heldCost && tab !== 'options' && tab !== 'clean' ? [costLine(heldCost.averageCost, text, themeColors)] : []),
         // Last, so nothing at the same price is painted over it.
         ...currentPriceLine(acceptedPrice, text, themeColors),
       ],
@@ -547,10 +549,16 @@ export function TechnicalAnalysisChart({
         </section>
 
         <ChartPanelTabs tab={tab} optionsAvailable={optionsTicker} onSelect={onTabChange}>
-          {tab !== 'options' && zoneResult.status === 'available' && (
+          {(tab === 'zone' || tab === 'plan') && zoneResult.status === 'available' && (
             <p className="-mt-1.5 mb-3 text-[13px] leading-relaxed text-[var(--text-secondary)]" data-testid="zone-basis">
               {interval === '1D' ? 'โซนจากแท่งรายวัน' : `โซนจากแท่ง${zoneBasisName(interval)} · หน้าภาพรวมใช้แท่งรายวัน`}
             </p>
+          )}
+          {tab === 'clean' && (
+            <div data-testid="clean-chart-panel">
+              <p className="-mt-1.5 mb-3 text-[13px] leading-relaxed text-[var(--text-secondary)]">ไม่มีโซน แผน หรือจุดข่าวบนกราฟ เลือกอินดิเคเตอร์ที่อยากดูได้ที่นี่</p>
+              <IndicatorToggles preferences={preferences} onToggle={onToggle} />
+            </div>
           )}
           {tab === 'zone' && (
             <SupportResistancePanel
