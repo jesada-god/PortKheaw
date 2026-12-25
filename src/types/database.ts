@@ -217,6 +217,12 @@ export interface Database {
         };
         Relationships: [];
       };
+      user_synced_state: {
+        Row: { user_id: string; key: string; value: unknown; updated_at: string };
+        Insert: { user_id: string; key: string; value?: unknown; updated_at?: string };
+        Update: { value?: unknown; updated_at?: string };
+        Relationships: [];
+      };
       watchlists: {
         Row: { id: string; user_id: string; name: string; created_at: string; updated_at: string };
         Insert: { id?: string; user_id: string; name?: string; created_at?: string; updated_at?: string };

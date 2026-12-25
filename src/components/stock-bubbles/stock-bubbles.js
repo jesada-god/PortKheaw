@@ -276,6 +276,17 @@
         if (it) { Object.assign(it.data, patch); paint(it); }
       },
       symbols,
+      /** หุ้นที่ดูล่าสุด ใหม่สุดอยู่หน้า รวมตัวที่เปิดดูอยู่ */
+      recent: () => (current ? [current] : []).concat(items.map((i) => i.data)).slice(0, opt.max),
+      /** ใช้รายการจากเครื่องอื่นแทน ยกเว้นตอนที่ผู้ใช้กำลังจับหรือกางบับเบิลอยู่ */
+      adopt(list) {
+        if (drag || open) return;
+        const next = list.filter((d) => !current || d.symbol !== current.symbol);
+        items.filter((i) => !next.some((d) => d.symbol === i.data.symbol)).forEach(drop);
+        items = items.filter((i) => next.some((d) => d.symbol === i.data.symbol));
+        next.slice().reverse().forEach((d) => add(d));
+        save(); layout();
+      },
       clear() { current = null; remove(items.slice()); },
       destroy() { cancelAnimationFrame(frame); removeEventListener('resize', layout); host.remove(); },
     };

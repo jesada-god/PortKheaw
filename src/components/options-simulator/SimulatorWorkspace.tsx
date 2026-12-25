@@ -15,6 +15,7 @@ import { fetchFxRate } from '@/src/lib/market-data/fx/client';
 import type { FxQuote } from '@/src/lib/market-data/fx/types';
 import { gatedOptionsChainSchema, normalizeGatedOptionsChain, type OptionsChain } from '@/src/lib/market-data/options/contracts';
 import { findChainContract, importOptionContract, providerContractGaps } from '@/src/lib/options-simulator/contract-import';
+import { clearDraft, DRAFT_CHANGED_EVENT, DRAFT_STORAGE_KEY, sendDraft } from '@/src/lib/options-simulator/draft';
 import { heldOptionContext, type HeldOption } from '@/src/lib/options-simulator/held-options';
 import { applyPortfolioOptionHandoff } from '@/src/lib/options-simulator/portfolio-handoff';
 import { hasToolHandoff, parseOptionToolHandoff } from '@/src/lib/tools/handoff';
@@ -261,6 +262,16 @@ function aggregateSensitivity(workspace: SimulationWorkspace) {
   }));
 }
 
+/** The draft this browser kept, or null when there is none it can calculate. */
+function readStoredDraft(today: string): SimulationWorkspace | null {
+  try {
+    const draft = localStorage.getItem(DRAFT_STORAGE_KEY);
+    if (!draft) return null;
+    const parsed = withCalendarDates(normalizeUiWorkspace(JSON.parse(draft) as SimulationWorkspace, today), today);
+    return calculationValidationMessages(parsed).length ? null : parsed;
+  } catch { return null; /* invalid drafts are ignored */ }
+}
+
 export default function SimulatorWorkspace({ initialType }: { initialType: SimulationType }) {
   const { addToast } = useToast();
   const { can } = useEntitlement();
@@ -312,6 +323,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const whatIfResults = useRef(new Map<string, { valuation: WhatIfResult; decomposition: WhatIfDecomposition }>());
   const [retryAt, setRetryAt] = useState(0);
   const analyzeLatest = useRef<(automatic?: boolean) => void>(() => undefined);
+  /** The draft as the account last had it from this page. */
+  const draftOnAccount = useRef<string | null>(null);
+  const adoptDraftLatest = useRef<() => void>(() => undefined);
   const openSavedLatest = useRef<(item: Saved, asked?: boolean) => void>(() => undefined);
   const analysisWorkspaceValue = useMemo(() => (
     selectedLegId === 'portfolio' || !workspace.legs.some((leg) => leg.id === selectedLegId)
@@ -392,12 +406,8 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       const params = new URLSearchParams(search);
       const importing = params.has('contract') || params.has('saved') || hasToolHandoff(search);
       requestedSavedId.current = params.get('saved');
-      const draft = importing ? null : localStorage.getItem('nexora-options-simulator-draft-v1');
-      let restored: SimulationWorkspace | null = null;
-      if (draft) try {
-        const parsed = normalizeUiWorkspace(JSON.parse(draft) as SimulationWorkspace, today);
-        if (!calculationValidationMessages(parsed).length) restored = parsed;
-      } catch { /* invalid drafts are ignored */ }
+      const restored = importing ? null : readStoredDraft(today);
+      if (restored) draftOnAccount.current = JSON.stringify(restored);
       /*
         The portfolio handoff, applied here and not over the network.
 
@@ -503,9 +513,31 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   }, [saved, savedState]);
   useEffect(() => {
     if (!hydrated.current || saveStatus !== 'Unsaved' || !workspace.symbol) return;
-    const timer = setTimeout(() => { localStorage.setItem('nexora-options-simulator-draft-v1', JSON.stringify(workspace)); if (!navigator.onLine) setSaveStatus('Offline draft'); }, 800);
+    const timer = setTimeout(() => {
+      const draft = JSON.stringify(workspace);
+      localStorage.setItem(DRAFT_STORAGE_KEY, draft);
+      // A draft only restored, not changed, must not replace a newer one from another device.
+      if (draft !== draftOnAccount.current) { draftOnAccount.current = draft; sendDraft(workspace); }
+      if (!navigator.onLine) setSaveStatus('Offline draft');
+    }, 800);
     return () => clearTimeout(timer);
   }, [workspace, saveStatus]);
+  /** Another device's draft takes over here only while nothing on this screen would be lost. */
+  adoptDraftLatest.current = () => {
+    const untouched = !workspace.symbol || JSON.stringify(workspace) === draftOnAccount.current;
+    if (!ready || !untouched || picking) return;
+    const restored = readStoredDraft(day());
+    if (!restored) return;
+    draftOnAccount.current = JSON.stringify(restored);
+    clearResults();
+    setWorkspace(restored);
+    setSelectedLegId('portfolio'); setSaveStatus('Unsaved');
+  };
+  useEffect(() => {
+    const adopt = () => adoptDraftLatest.current();
+    window.addEventListener(DRAFT_CHANGED_EVENT, adopt);
+    return () => window.removeEventListener(DRAFT_CHANGED_EVENT, adopt);
+  }, []);
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => { if (workspace.symbol && saveStatus !== 'Saved') event.preventDefault(); };
     window.addEventListener('beforeunload', guard); return () => window.removeEventListener('beforeunload', guard);
@@ -576,7 +608,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   function startNew() {
     if (workspace.symbol && saveStatus !== 'Saved' && !confirm('ข้อมูลที่ยังไม่ได้บันทึกจะหายไป ต้องการทำต่อหรือไม่?')) return;
     clearResults();
-    localStorage.removeItem('nexora-options-simulator-draft-v1');
+    clearDraft();
     setWorkspace(fresh(initialType));
     setSelectedLegId('portfolio'); setSaveStatus('Unsaved'); setPicking(false); setSavedOpen(false); setTab(homeView);
     window.scrollTo?.({ top: 0 });
@@ -807,7 +839,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       if (!response.ok) throw new Error(response.status === 409 ? 'ข้อมูลมีการเปลี่ยนแปลง กรุณาเปิดเวอร์ชันล่าสุดหรือบันทึกเป็นสำเนา' : response.status === 401 ? 'กรุณาเข้าสู่ระบบเพื่อบันทึก ระบบยังเก็บฉบับร่างไว้ในเครื่อง' : 'ไม่สามารถบันทึกได้ กรุณาลองใหม่');
       const payload = await response.json() as { data: Saved };
       setWorkspace(payload.data);
-      localStorage.removeItem('nexora-options-simulator-draft-v1');
+      clearDraft();
       void loadSaved();
       return payload.data;
     }, (status) => {

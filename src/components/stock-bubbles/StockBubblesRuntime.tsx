@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { isAuthShellPath } from '@/src/lib/auth/paths';
 import { MAINTENANCE_PATH } from '@/src/lib/maintenance/maintenance-gate';
-import { attachBubbles, BUBBLES_STORAGE_KEY, clearStockBubbles, leaveStock } from './current-stock';
+import { attachBubbles, BUBBLES_STORAGE_KEY, clearStockBubbles, leaveStock, recentStocksChanged } from './current-stock';
 import { startBubblePriceFeed, type BubblePriceFeed } from './price-feed';
 
 /** The page header, notch included, and a little air under it. */
@@ -50,7 +50,7 @@ export function StockBubblesRuntime({ authenticated }: { authenticated: boolean 
         top: cssLength(HEADER_SPACE),
         bottom: cssLength(DOCK_SPACE),
         onOpen: ({ symbol }) => latest.current.router.push(`/stock/${encodeURIComponent(symbol)}`),
-        onChange: (symbols) => feed?.sync(symbols),
+        onChange: (symbols) => { feed?.sync(symbols); recentStocksChanged(); },
       });
       const detach = attachBubbles(bubbles);
       feed = startBubblePriceFeed(bubbles);

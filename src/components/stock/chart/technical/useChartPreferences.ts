@@ -2,8 +2,10 @@
 
 import { useCallback, useSyncExternalStore } from 'react';
 import { useHydrated } from '@/src/hooks/useHydrated';
+import { rememberOnAccount, sameData } from '@/src/lib/account-state/client';
 import {
   DEFAULT_CHART_PREFERENCES,
+  mergeChartPreferences,
   readChartPreferences,
   writeChartPreferences,
   type ChartPreferences,
@@ -42,6 +44,17 @@ function serverSnapshot(): ChartPreferences {
 export function updateChartPreferences(updater: (previous: ChartPreferences) => ChartPreferences): void {
   cached = updater(snapshot());
   writeChartPreferences(cached);
+  rememberOnAccount('chart', cached, 800);
+  listeners.forEach((listener) => listener());
+}
+
+/** Takes the settings made on another device, on charts already open too. */
+export function adoptChartPreferences(value: unknown): void {
+  if (typeof value !== 'object' || value === null) return;
+  const next = mergeChartPreferences(value);
+  if (sameData(next, snapshot())) return;
+  cached = next;
+  writeChartPreferences(next);
   listeners.forEach((listener) => listener());
 }
 

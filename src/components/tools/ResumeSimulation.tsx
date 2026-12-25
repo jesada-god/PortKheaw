@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ChevronRight, History } from 'lucide-react';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
+import { DRAFT_CHANGED_EVENT, DRAFT_STORAGE_KEY } from '@/src/lib/options-simulator/draft';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 
-const DRAFT_KEY = 'nexora-options-simulator-draft-v1';
 const SHOWN = 3;
 interface Resumable { id: string; title: string; detail: string; href: string }
 
@@ -17,7 +17,7 @@ function record(value: unknown): value is Record<string, unknown> {
 /** The unsaved draft this browser kept, or nothing when it cannot be opened. */
 function readDraft(): Resumable | null {
   try {
-    const draft: unknown = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
+    const draft: unknown = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) ?? 'null');
     if (!record(draft) || typeof draft.symbol !== 'string' || !draft.symbol || !Array.isArray(draft.legs)) return null;
     const leg: unknown = draft.legs[0];
     if (!record(leg) || typeof leg.strike !== 'number' || !(leg.strike > 0) || typeof leg.expiration !== 'string') return null;
@@ -40,6 +40,13 @@ export function ResumeSimulation() {
   const allowed = can('simulator.what_if');
   const fullAccess = can('simulator.monte_carlo');
   const [items, setItems] = useState<Resumable[]>([]);
+  const [draftVersion, setDraftVersion] = useState(0);
+
+  useEffect(() => {
+    const again = () => setDraftVersion((version) => version + 1);
+    window.addEventListener(DRAFT_CHANGED_EVENT, again);
+    return () => window.removeEventListener(DRAFT_CHANGED_EVENT, again);
+  }, []);
 
   useEffect(() => {
     if (!allowed) return;
@@ -60,7 +67,7 @@ export function ResumeSimulation() {
       if (!controller.signal.aborted) setItems([...(draft ? [draft] : []), ...saved].slice(0, SHOWN));
     })();
     return () => controller.abort();
-  }, [allowed, fullAccess]);
+  }, [allowed, fullAccess, draftVersion]);
 
   if (!allowed || items.length === 0) return null;
   return <section className="min-w-0" data-testid="resume-simulation">

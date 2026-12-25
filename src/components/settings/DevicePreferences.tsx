@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { EyeOff, Rabbit } from 'lucide-react';
 import { useStore } from '@/src/store/useStore';
 import { Switch } from '@/src/components/ui/Switch';
+import { rememberOnAccount } from '@/src/lib/account-state/client';
 import { rememberPrivacyChoice } from '@/src/lib/privacy-sync';
 
 export function DevicePreferences() {
@@ -20,7 +21,7 @@ export function DevicePreferences() {
 
   return <section className="space-y-4">
     <div className="flex items-center justify-between gap-3">
-      <h2 className="text-lg font-semibold text-[var(--text)]">การใช้งานบนอุปกรณ์นี้</h2>
+      <h2 className="text-lg font-semibold text-[var(--text)]">การใช้งาน</h2>
       <p className="text-xs text-[var(--positive)]" role="status">{saved ? 'บันทึกแล้ว' : ''}</p>
     </div>
     <div className="box-border w-full min-w-0 divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-5 sm:px-6">
@@ -48,6 +49,7 @@ export function DevicePreferences() {
           value={motionPreference}
           onChange={(event) => {
             setMotionPreference(event.target.value as typeof motionPreference);
+            rememberOnAccount('motion', event.target.value);
             confirmSaved();
           }}
           className="min-h-11 w-full rounded-lg border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 text-sm text-[var(--text)] sm:w-56"
@@ -58,6 +60,6 @@ export function DevicePreferences() {
         </select>
       </div>
     </div>
-    <p className="text-xs text-[var(--text-muted)]">การตั้งค่าสองรายการนี้บันทึกเฉพาะในเบราว์เซอร์ปัจจุบัน</p>
+    <p className="text-xs text-[var(--text-muted)]">เมื่อเข้าสู่ระบบ การตั้งค่าเหล่านี้จะตรงกันทุกเครื่อง</p>
   </section>;
 }

@@ -16,6 +16,10 @@ export interface StockBubblesInstance {
   leave(): void;
   update(symbol: string, patch: Partial<Omit<BubbleStock, 'symbol'>>): void;
   symbols(): string[];
+  /** Last viewed first, the open stock included. */
+  recent(): BubbleStock[];
+  /** Shows this list instead. */
+  adopt(list: BubbleStock[]): void;
   clear(): void;
   destroy(): void;
 }

@@ -19,7 +19,7 @@ import { MarketTracer } from '@/src/lib/market-data/realtime';
 import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
 import { formatBangkokDateTime, formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import type { StrikeLine } from '@/src/lib/analytics/chart-layers/strike-lines';
-import { readDrawnLines, toggleDrawnLines } from '@/src/lib/stock-detail/drawn-lines';
+import { toggleDrawnLines, useDrawnLines } from '@/src/lib/stock-detail/drawn-lines';
 import type { MarketDataLabel } from '@/src/lib/stock-detail/market-source';
 import {
   activityMetrics,
@@ -383,7 +383,8 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
   const [strikeRange, setStrikeRange] = useState(20);
   const [showMore, setShowMore] = useState(false);
   const [side, setSide] = useState<Side>('call');
-  const [drawn, setDrawn] = useState<ReadonlySet<string>>(() => new Set(readDrawnLines(symbol, pageNow).map((line) => line.id)));
+  const drawnLines = useDrawnLines(symbol, pageNow);
+  const drawn = useMemo<ReadonlySet<string>>(() => new Set(drawnLines.map((line) => line.id)), [drawnLines]);
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [now, setNow] = useState(0);
   const [saveData] = useState(() => typeof navigator !== 'undefined' && Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData));
@@ -532,7 +533,7 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
   const displayedError = error ? optionsPanelErrorLabel(error.code, cooldown) : null;
 
   const toggleChartLines = (...lines: StrikeLine[]) => {
-    setDrawn(new Set(toggleDrawnLines(symbol, lines, pageNow).map((line) => line.id)));
+    toggleDrawnLines(symbol, lines, pageNow);
   };
   const addStrike = (contract: OptionContract) => {
     toggleChartLines({ id: `option:${contract.contractSymbol}`, price: contract.strike, label: `${contract.type === 'call' ? 'Call' : 'Put'} ${contract.expiration}`, optionType: contract.type, expiration: contract.expiration, visible: true });

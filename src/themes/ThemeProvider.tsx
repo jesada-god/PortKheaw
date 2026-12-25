@@ -12,12 +12,14 @@ import {
 import {
   DEFAULT_APPEARANCE,
   DEFAULT_THEME,
+  normalizeAppearance,
   resolveAppearance,
   resolveTheme,
   type Appearance,
   type ResolvedAppearance,
   type ThemeId,
 } from './types';
+import { onAccountState, rememberOnAccount } from '@/src/lib/account-state/client';
 import { readThemePreference, writeThemePreference } from './storage';
 import { fadeTheme } from './theme-transition';
 
@@ -100,6 +102,23 @@ export function ThemeProvider({ premiumThemesAllowed = false, children }: ThemeP
     return () => { active = false; };
   }, [premiumThemesAllowed, sync]);
 
+  /*
+   * The account's choice, over the one this browser remembers. A paid theme
+   * passes the same gate as a stored one; the account keeps it, so it returns
+   * with the plan.
+   */
+  useEffect(() => onAccountState((account) => {
+    if (!account.has('theme') && !account.has('appearance')) return;
+    const shown = readThemePreference(window.localStorage);
+    const nextTheme = resolveTheme(account.get('theme') ?? shown.theme, premiumThemesAllowed);
+    const nextAppearance = normalizeAppearance(account.get('appearance') ?? shown.appearance);
+    if (nextTheme === shown.theme && nextAppearance === shown.appearance) return;
+    setThemeState(nextTheme);
+    setAppearanceState(nextAppearance);
+    writeThemePreference(window.localStorage, { theme: nextTheme, appearance: nextAppearance });
+    sync(nextTheme, nextAppearance);
+  }), [premiumThemesAllowed, sync]);
+
   useEffect(() => {
     if (appearance !== 'system') return;
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -112,7 +131,10 @@ export function ThemeProvider({ premiumThemesAllowed = false, children }: ThemeP
     setAppearanceState(nextAppearance);
     writeThemePreference(window.localStorage, { theme, appearance: nextAppearance });
     sync(theme, nextAppearance);
-  }, [sync, theme]);
+    rememberOnAccount('appearance', nextAppearance);
+    // Both, so the devices end up alike. Without the plan the theme on screen may only stand in for the account's paid one.
+    if (premiumThemesAllowed) rememberOnAccount('theme', theme);
+  }, [premiumThemesAllowed, sync, theme]);
 
   /**
    * Refuses rather than trusts. A caller asking for a premium theme without the
@@ -124,6 +146,9 @@ export function ThemeProvider({ premiumThemesAllowed = false, children }: ThemeP
     setThemeState(allowed);
     writeThemePreference(window.localStorage, { theme: allowed, appearance });
     sync(allowed, appearance);
+    if (allowed !== nextTheme) return;
+    rememberOnAccount('theme', allowed);
+    rememberOnAccount('appearance', appearance);
   }, [appearance, premiumThemesAllowed, sync]);
 
   const value = useMemo(() => ({
