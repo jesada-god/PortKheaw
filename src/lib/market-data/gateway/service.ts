@@ -3,6 +3,7 @@ import { SharedRequestCache } from '@/src/lib/shared-request-cache';
 import { serverEnv } from '@/src/config/env/server';
 import { MarketDataError } from '../errors';
 import { canonicalRegularTradingDateAt } from '../current-session';
+import { usQuoteFreshMs } from '../quiet-market';
 import { gatewayBarsCacheKey } from './cache';
 import { isCompatibleSelection } from './capabilities';
 import type { MarketDataGateway, ResolvedInstrument } from './contracts';
@@ -37,7 +38,7 @@ export class DefaultMarketDataGateway implements MarketDataGateway {
     const resolution = await this.cache.resolve(
       `market-gateway:${provider.id}:quote:${instrument.canonicalSymbol}:${instrument.providerSymbol}:${regularTradingDate}`,
       () => provider.getQuote(instrument),
-      { freshMs: 15_000, staleMs: 5 * 60_000, errorMs: 30_000 },
+      { freshMs: usQuoteFreshMs(15_000), staleMs: 5 * 60_000, errorMs: 30_000 },
     );
     return resolution.state === 'fresh' ? resolution.value
       : { ...resolution.value, status: resolution.state === 'stale' ? 'stale' as const : 'cached' as const };

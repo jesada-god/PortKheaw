@@ -143,3 +143,54 @@ describe('SharedRequestCache bounds', () => {
     expect(calls, 'the operation must have run once').toBe(1);
   });
 });
+
+describe('SharedRequestCache.expire', () => {
+  const policy = { freshMs: 15 * 60_000, staleMs: 60_000, errorMs: 30_000 };
+
+  it('reuses a young answer and asks again for an older one', async () => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const cache = new SharedRequestCache();
+      const load = vi.fn(async () => 'price');
+      await cache.resolve('k', load, policy);
+      vi.setSystemTime(59_000);
+      cache.expire('k', 60_000);
+      await cache.resolve('k', load, policy);
+      expect(load).toHaveBeenCalledTimes(1);
+      vi.setSystemTime(61_000);
+      cache.expire('k', 60_000);
+      await cache.resolve('k', load, policy);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the old answer when the reload fails', async () => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const cache = new SharedRequestCache();
+      await cache.resolve('k', async () => 'price', policy);
+      vi.setSystemTime(61_000);
+      cache.expire('k', 60_000);
+      const result = await cache.resolve('k', async () => { throw new Error('down'); }, policy);
+      expect(result).toMatchObject({ value: 'price', state: 'stale' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lets the answer shorten its own life', async () => {
+    vi.useFakeTimers({ now: 0 });
+    try {
+      const cache = new SharedRequestCache();
+      const load = vi.fn(async () => 'partial');
+      await cache.resolve('k', load, policy, () => 1_000);
+      vi.setSystemTime(2_000);
+      await cache.resolve('k', load, policy, () => 1_000);
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

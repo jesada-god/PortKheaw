@@ -3,6 +3,7 @@ import { MarketDataError } from './errors';
 import { getYahooChartProvider } from './candles';
 import { canonicalRegularTradingDateAt } from './current-session';
 import { getMarketDataGateway } from './gateway/service';
+import { usQuoteFreshMs } from './quiet-market';
 import {
   classifyUsEquitySession,
   exchangeSessionDate,
@@ -76,7 +77,7 @@ async function loadYahooQuote(
   const resolved = await yahooQuoteCache.resolve(
     `market-quote:yahoo:${symbol}:${comparisonForTradingDay ?? 'latest'}`,
     () => yahoo.getQuote(symbol, comparisonForTradingDay),
-    { freshMs: 60_000, staleMs: 24 * 60 * 60_000, errorMs: 30_000 },
+    { freshMs: usQuoteFreshMs(60_000), staleMs: 24 * 60 * 60_000, errorMs: 30_000 },
   );
   if (resolved.state === 'fresh') return resolved.value;
   return {

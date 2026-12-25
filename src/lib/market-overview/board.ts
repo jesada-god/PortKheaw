@@ -5,7 +5,7 @@ import { getYahooChartProvider } from '@/src/lib/market-data/candles';
 import { canonicalRegularTradingDateAt } from '@/src/lib/market-data/current-session';
 import { activeContractSymbol } from '@/src/lib/market-data/previous-close';
 import { US_EQUITY_TIMEZONE, exchangeSessionDate } from '@/src/lib/market-data/session';
-import { SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { RELOAD_MIN_AGE_MS, SharedRequestCache } from '@/src/lib/shared-request-cache';
 import { MarketDataError } from '@/src/lib/market-data/errors';
 import {
   buildBoardItem, thinItem, tradingDateOf, unavailableBoardItem, type MarketChart,
@@ -74,7 +74,7 @@ export async function loadBoardItem(
 ): Promise<BoardItem> {
   const { providerSymbol } = instrument;
   const liveKey = `board:live:${providerSymbol}`;
-  if (force) cache.invalidate(liveKey);
+  if (force) cache.expire(liveKey, RELOAD_MIN_AGE_MS);
   let live;
   try {
     live = await cache.resolve(

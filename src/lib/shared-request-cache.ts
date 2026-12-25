@@ -34,6 +34,9 @@ export interface CacheResolution<T> {
  */
 const DEFAULT_MAX_ENTRIES = 5_000;
 
+/** A reload button reuses anything younger than this. */
+export const RELOAD_MIN_AGE_MS = 60_000;
+
 /**
  * Process-local cache shared by all requests handled by this server instance.
  *
@@ -128,7 +131,13 @@ export class SharedRequestCache {
     map.set(key, entry);
   }
 
-  async resolve<T>(key: string, operation: () => Promise<T>, policy: CachePolicy): Promise<CacheResolution<T>> {
+  /** `freshMsOf` lets the answer itself decide how long it stays fresh. */
+  async resolve<T>(
+    key: string,
+    operation: () => Promise<T>,
+    policy: CachePolicy,
+    freshMsOf: (value: T) => number = () => policy.freshMs,
+  ): Promise<CacheResolution<T>> {
     const now = Date.now();
     const cached = this.values.get(key) as CacheEntry<T> | undefined;
     if (cached && cached.freshUntil > now) {
@@ -156,11 +165,12 @@ export class SharedRequestCache {
       try {
         const value = await operation();
         const completedAt = Date.now();
+        const freshMs = freshMsOf(value);
         this.values.set(key, {
           value,
           storedAt: completedAt,
-          freshUntil: completedAt + policy.freshMs,
-          staleUntil: completedAt + policy.freshMs + policy.staleMs,
+          freshUntil: completedAt + freshMs,
+          staleUntil: completedAt + freshMs + policy.staleMs,
         });
         this.errors.delete(key);
         // Swept on write, never on a timer: an interval would keep a
@@ -193,6 +203,19 @@ export class SharedRequestCache {
     this.values.clear();
     this.errors.clear();
     this.inflight.clear();
+  }
+
+  /**
+   * A reader pressed reload: ask again, unless the answer is younger than
+   * `minAgeMs`. The old answer stays behind as the stale fallback, so a reload
+   * during an outage never leaves less on screen than was there before.
+   */
+  expire(key: string, minAgeMs: number): void {
+    const entry = this.values.get(key);
+    const now = Date.now();
+    if (entry && now - entry.storedAt < minAgeMs) return;
+    this.errors.delete(key);
+    if (entry) this.values.set(key, { ...entry, freshUntil: Math.min(entry.freshUntil, now) });
   }
 
   /** Invalidate one completed key without disrupting an in-flight singleflight. */

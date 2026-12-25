@@ -4,22 +4,26 @@ import { serverEnv } from '@/src/config/env/server';
 import { MarketDataError } from '@/src/lib/market-data/errors';
 import { US_EQUITY_TIMEZONE, exchangeSessionDate } from '@/src/lib/market-data/session';
 import { SharedRequestCache } from '@/src/lib/shared-request-cache';
+import { onceAcrossServers } from '@/src/lib/shared-daily-cache';
 import { nextEarnings } from './normalize';
 import {
+  loadAlphaVantageEarningsCalendar,
   loadAlphaVantageEarnings,
   loadFinancialModelingPrepEarnings,
-  type EarningsProviderResponse,
 } from './providers';
 import {
   EARNINGS_SCHEDULE_TTL_MS,
   entryFromSchedule,
+  isFarEarningsEntry,
   isFreshEarningsEntry,
   isUsableEarningsFallback,
   scheduleFromEntry,
+  type EarningsScheduleEntry,
   type EarningsScheduleStore,
 } from './schedule-cache';
 import { getEarningsScheduleStore } from './schedule-repository';
 import type {
+  EarningsCandidate,
   EarningsProviderId,
   EarningsSchedule,
   EarningsUnavailableReason,
@@ -37,7 +41,19 @@ const CACHE_POLICY = {
   errorMs: 10 * 60_000,
 } as const;
 
+/** Refused once usually means refused for the day, so it is not asked again soon. */
+const CALENDAR_POLICY = { ...CACHE_POLICY, errorMs: 30 * 60_000 } as const;
+
 const sharedCache = new SharedRequestCache();
+
+/** Candidates, and when the provider really gave them. */
+interface DatedCandidates { candidates: EarningsCandidate[]; fetchedAt: string }
+
+/** Asked once a day for all servers together. A failure is never kept. */
+const dated = (key: string[], load: () => Promise<EarningsCandidate[]>) => onceAcrossServers(
+  key,
+  async (): Promise<DatedCandidates> => ({ candidates: await load(), fetchedAt: new Date().toISOString() }),
+);
 
 export interface LoadEarningsScheduleOptions {
   alphaVantageApiKey?: string | null;
@@ -79,6 +95,10 @@ const MESSAGES: Record<EarningsUnavailableReason, string> = {
 /**
  * Next scheduled earnings report for `symbol`.
  *
+ * One combined calendar a day answers most symbols. Only a symbol it does not
+ * list is asked about by name, and that answer, including "nothing scheduled",
+ * is shared by every server for the day.
+ *
  * Alpha Vantage's symbol-filtered calendar is primary because it also dates the
  * session (pre/post market); Financial Modeling Prep is the deterministic
  * secondary. Both are real, entitled endpoints.
@@ -118,6 +138,7 @@ export async function loadEarningsSchedule(
    * cache existed.
    */
   const remembered = await store.read(symbol).catch(() => null);
+  const keptRow: Pick<EarningsScheduleEntry, 'reportDate' | 'fetchedAt'> | null = remembered;
   if (isFreshEarningsEntry(remembered, today, now(), ttlMs)) {
     return scheduleFromEntry(remembered, today, { stale: false });
   }
@@ -142,22 +163,67 @@ export async function loadEarningsSchedule(
     };
   };
 
-  const chain: Array<{ id: EarningsProviderId; apiKey: string | null; load: () => Promise<EarningsProviderResponse> }> = [
+  const chain: Array<{ id: EarningsProviderId; apiKey: string | null; load: () => Promise<EarningsCandidate[]> }> = [
     {
       id: 'alpha-vantage',
       apiKey: alphaVantageApiKey,
-      load: () => loadAlphaVantageEarnings({
+      load: async () => (await loadAlphaVantageEarnings({
         symbol, apiKey: alphaVantageApiKey!, fetcher: options.fetcher, signal: options.signal,
-      }),
+      })).candidates,
     },
     {
       id: 'financial-modeling-prep',
       apiKey: fmpApiKey,
-      load: () => loadFinancialModelingPrepEarnings({
+      load: async () => (await loadFinancialModelingPrepEarnings({
         symbol, apiKey: fmpApiKey!, fetcher: options.fetcher, signal: options.signal,
-      }),
+      })).candidates,
     },
   ];
+
+  const publish = async (
+    upcoming: NonNullable<ReturnType<typeof nextEarnings>>, provider: EarningsProviderId, asOf: string, stale: boolean,
+  ): Promise<EarningsSchedule> => {
+    const schedule: EarningsSchedule = {
+      status: 'available',
+      symbol,
+      reportDate: upcoming.reportDate,
+      timeOfDay: upcoming.timeOfDay,
+      epsEstimate: upcoming.epsEstimate,
+      daysToEarnings: upcoming.daysToEarnings,
+      provider,
+      asOf,
+      stale,
+    };
+    /*
+     * Remembered with the timestamp of the answer that produced it, not with
+     * "now": a value a cache served from an old fetch must not reset the
+     * 24-hour TTL, or a single successful fetch could keep refreshing itself
+     * forever without a provider ever being asked again.
+     */
+    const entry = entryFromSchedule(schedule, asOf);
+    const alreadyKept = keptRow?.reportDate === upcoming.reportDate && Date.parse(keptRow.fetchedAt) === Date.parse(asOf);
+    if (entry && !alreadyKept) await store.write(entry).catch(() => false);
+    return schedule;
+  };
+
+  if (alphaVantageApiKey) {
+    try {
+      const calendar = await cache.resolve(
+        `earnings:calendar:${today}`,
+        () => dated(['earnings-calendar-v1', today], () => loadAlphaVantageEarningsCalendar({
+          apiKey: alphaVantageApiKey, fetcher: options.fetcher,
+        })),
+        CALENDAR_POLICY,
+      );
+      const upcoming = nextEarnings(calendar.value.candidates.filter((row) => row.symbol === symbol), today);
+      if (upcoming) return await publish(upcoming, 'alpha-vantage', calendar.value.fetchedAt, calendar.state === 'stale');
+    } catch {
+      // The symbol is asked about by name below, as it always was.
+    }
+  }
+  if (isFarEarningsEntry(remembered, today, now())) {
+    return scheduleFromEntry(remembered, today, { stale: false });
+  }
 
   let lastReason: EarningsUnavailableReason | null = null;
   let lastProvider: EarningsProviderId | null = null;
@@ -169,7 +235,7 @@ export async function loadEarningsSchedule(
     try {
       const resolution = await cache.resolve(
         `earnings:${provider.id}:${symbol}`,
-        provider.load,
+        () => dated(['earnings-symbol-v1', provider.id, symbol, today], provider.load),
         CACHE_POLICY,
       );
       const upcoming = nextEarnings(resolution.value.candidates, today);
@@ -178,26 +244,7 @@ export async function loadEarningsSchedule(
         lastProvider = provider.id;
         continue;
       }
-      const schedule: EarningsSchedule = {
-        status: 'available',
-        symbol,
-        reportDate: upcoming.reportDate,
-        timeOfDay: upcoming.timeOfDay,
-        epsEstimate: upcoming.epsEstimate,
-        daysToEarnings: upcoming.daysToEarnings,
-        provider: provider.id,
-        asOf: new Date(resolution.storedAt).toISOString(),
-        stale: resolution.state === 'stale',
-      };
-      /*
-       * Remembered with the timestamp of the answer that produced it, not with
-       * "now": a value the in-process cache served from a week-old fetch must
-       * not reset the 24-hour TTL, or a single successful fetch could keep
-       * refreshing itself forever without a provider ever being asked again.
-       */
-      const entry = entryFromSchedule(schedule, schedule.asOf);
-      if (entry) await store.write(entry).catch(() => false);
-      return schedule;
+      return await publish(upcoming, provider.id, resolution.value.fetchedAt, resolution.state === 'stale');
     } catch (cause) {
       lastReason = reasonFor(cause);
       lastProvider = provider.id;
