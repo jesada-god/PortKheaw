@@ -27,7 +27,7 @@ const KEEP_EVERY = new Set<OpsServiceId>(['cron', 'gemini', 'news', 'pay']);
 /** Numbers only, and only these. There is nowhere to put a name, a key or an address. */
 export const OPS_META_KEYS = [
   'fetched', 'raw', 'created', 'changed', 'repeated', 'tokensIn', 'tokensOut', 'remaining',
-  'usable', 'universe', 'queued', 'dropped',
+  'usable', 'universe', 'queued', 'dropped', 'retryAfter',
 ] as const;
 export type OpsMetaKey = typeof OPS_META_KEYS[number];
 

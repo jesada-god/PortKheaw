@@ -56,7 +56,7 @@ export type NewsErrorCode =
   | 'NEWS_PROVIDER_UPSTREAM_FAILURE';
 
 export class NewsProviderError extends Error {
-  constructor(readonly code: NewsErrorCode, message: string) {
+  constructor(readonly code: NewsErrorCode, message: string, readonly retryAfterSeconds?: number) {
     super(message);
     this.name = 'NewsProviderError';
   }

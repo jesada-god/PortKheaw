@@ -1,4 +1,5 @@
 import 'server-only';
+import { retryAfterOf } from '@/src/lib/ops/retry-after';
 
 import { recordOpsEvent } from '@/src/lib/ops/record';
 import { z } from 'zod';
@@ -38,6 +39,8 @@ export interface AlpacaBreadthBatchResult {
   failedSymbols: Set<string>;
   /** The last refusal the supplier gave, when one did. */
   failureStatus: number | null;
+  /** Seconds, only when a refusal said so. */
+  retryAfterSeconds?: number;
   requestCount: number;
   durationMs: number;
 }
@@ -63,7 +66,7 @@ function chunks<T>(values: readonly T[], size: number): T[][] {
 
 /** Refused for good: asking again with the same key changes nothing. */
 class BreadthHttpError extends Error {
-  constructor(readonly status: number) { super(`Alpaca breadth snapshot returned HTTP ${status}`); }
+  constructor(readonly status: number, readonly retryAfterSeconds?: number) { super(`Alpaca breadth snapshot returned HTTP ${status}`); }
   get lasting() { return this.status !== 429 && this.status < 500; }
 }
 
@@ -89,7 +92,7 @@ async function fetchChunk(
         signal: AbortSignal.timeout(Math.min(options.timeoutMs, remainingMs)),
       });
       if (!response.ok) {
-        throw new BreadthHttpError(response.status);
+        throw new BreadthHttpError(response.status, retryAfterOf(response));
       }
       return responseSchema.parse(await response.json());
     } catch (error) {
@@ -125,6 +128,7 @@ export async function loadAlpacaBreadthSnapshots(
   let cursor = 0;
   let requestCount = 0;
   let failureStatus: number | null = null;
+  let retryAfterSeconds: number | undefined;
 
   const worker = async () => {
     while (cursor < batches.length && Date.now() < deadlineAt) {
@@ -139,7 +143,10 @@ export async function loadAlpacaBreadthSnapshots(
           if (!snapshots.has(symbol)) failedSymbols.add(symbol);
         }
       } catch (error) {
-        if (error instanceof BreadthHttpError) failureStatus = error.status;
+        if (error instanceof BreadthHttpError) {
+          failureStatus = error.status;
+          retryAfterSeconds = error.retryAfterSeconds ?? retryAfterSeconds;
+        }
         batch.forEach((symbol) => failedSymbols.add(symbol));
       }
     }
@@ -153,6 +160,7 @@ export async function loadAlpacaBreadthSnapshots(
     snapshots,
     failedSymbols,
     failureStatus,
+    ...(retryAfterSeconds ? { retryAfterSeconds } : {}),
     requestCount,
     durationMs: Date.now() - startedAt,
   };
@@ -252,6 +260,7 @@ async function calculateMarketBreadthSnapshot(now: Date): Promise<MarketBreadth>
     recordOpsEvent({
       service: 'options', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt, status: 'failed',
       code: cause instanceof BreadthHttpError ? `http_${cause.status}` : 'no_usable_data',
+      meta: { retryAfter: cause instanceof BreadthHttpError ? cause.retryAfterSeconds : undefined },
     });
     throw cause;
   }
@@ -279,7 +288,7 @@ async function calculateBreadth(now: Date): Promise<MarketBreadth> {
     evaluatedAt: new Date().toISOString(),
     durationMs: result.durationMs,
   });
-  if (breadth.validCount === 0 && result.failureStatus !== null) throw new BreadthHttpError(result.failureStatus);
+  if (breadth.validCount === 0 && result.failureStatus !== null) throw new BreadthHttpError(result.failureStatus, result.retryAfterSeconds);
   if (breadth.validCount === 0) throw new Error('Market breadth batch contained no usable regular-session prices');
   console.info('[overview-breadth]', JSON.stringify({
     durationMs: breadth.durationMs,

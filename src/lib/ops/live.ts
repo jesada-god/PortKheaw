@@ -1,6 +1,7 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/src/types/database';
+import { quotaFullAt } from './allowance';
 import { readOpsEvidence } from './evidence';
 import { evaluateOps, latestJobs, newsSteps } from './health';
 import { SERVICE_LABELS } from './labels';
@@ -46,15 +47,6 @@ export function sharedEvidence(now = Date.now()): Promise<OpsEvidence> {
   return held.evidence;
 }
 export function forgetEvidence(): void { held = null; }
-
-/** When today's allowance runs out at today's pace; null when it will last until it refills. */
-export function quotaFullAt(used: number, limit: number, now: number): number | null {
-  const dayStart = Math.floor(now / 86_400_000) * 86_400_000;
-  const elapsed = now - dayStart;
-  if (used <= 0 || limit <= 0 || used >= limit || elapsed < 30 * 60_000) return null;
-  const at = dayStart + elapsed * limit / used;
-  return at < dayStart + 86_400_000 ? Math.round(at) : null;
-}
 
 function deployment(): OpsLiveView['deploy'] {
   const build = /^[0-9a-f]{7,40}$/i.exec(process.env.PORTKHEAW_COMMIT_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA ?? '')?.[0].slice(0, 7) ?? null;

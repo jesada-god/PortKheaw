@@ -2,21 +2,24 @@
 
 import Link from 'next/link';
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
+import { nextQuotaDay } from '@/src/lib/ops/colour';
+import { backAtText, FIX_TEXT, waitText } from '@/src/lib/ops/fix';
 import type { OpsLiveView } from '@/src/lib/ops/live';
 import { BROWSER_STAGES, type OpsEventRow, type OpsIncidentRow, type OpsLevel, type OpsServiceId, type OpsServiceState } from '@/src/lib/ops/types';
 import {
   clockText, eventText, failuresByService, lastMinutes, lastPassedAt, lengthText, minuteSeries, msText, opsTotals, sinceText, stateWord, timeText,
 } from '@/src/lib/ops/view';
+import { OpsAllowance } from './OpsAllowance';
 import { OpsControls } from './OpsControls';
 import { OpsScene, type OpsScenePlayer } from './OpsScene';
+import { OpsTodo } from './OpsTodo';
 import { OpsWeekCard } from './OpsWeek';
 import { TROUBLE_TEXT, useOpsLive, type OpsLost } from './useOpsLive';
 
-const TABS = [['live', 'ภาพสด'], ['news', 'ข่าวและ AI'], ['data', 'ความเร็วและข้อมูล'], ['log', 'Log'], ['fix', 'ดูแลระบบ']] as const;
+const TABS = [['live', 'ภาพสด'], ['todo', 'ต้องแก้'], ['quota', 'โควตา'], ['news', 'ข่าวและ AI'], ['data', 'ความเร็วและข้อมูล'], ['log', 'Log'], ['fix', 'ดูแลระบบ']] as const;
 type TabId = typeof TABS[number][0];
-type UsageRow = NonNullable<OpsLiveView['usage']>[number];
 
-const OVERALL: Readonly<Record<OpsLevel, string>> = { ok: 'ทุกระบบปกติ', slow: 'มีจุดต้องเฝ้าดู', down: 'มีปัญหา ต้องแก้', none: 'ยังไม่มีข้อมูล' };
+const OVERALL: Readonly<Record<OpsLevel, string>> = { ok: 'ทุกระบบปกติ', slow: 'รอได้ ยังไม่ต้องแก้', down: 'มีเรื่องต้องแก้', none: 'ยังไม่มีข้อมูล' };
 function overallText({ report }: OpsLiveView): string {
   return report.overall === 'ok' && report.measured < report.services.length ? 'เท่าที่วัดได้ ปกติ' : OVERALL[report.overall];
 }
@@ -48,6 +51,7 @@ export function OpsMonitor({ first, diagnostics }: { first: OpsLiveView | null; 
   if (!view) return <><Waiting lost={lost} />{diagnostics}</>;
 
   const problems = problemsOf(view);
+  const red = problems.filter((state) => state.level === 'down').length;
   const selected = picked ?? problems[0]?.id ?? 'price';
   const look = (id: OpsServiceId) => { setPicked(id); setTab('data'); };
   const again = (event: OpsEventRow) => {
@@ -60,7 +64,7 @@ export function OpsMonitor({ first, diagnostics }: { first: OpsLiveView | null; 
   return (
     <div data-testid="ops-monitor" data-level={view.report.overall} data-store={view.store}>
       <div className="ops-seg ops-tabs" role="group" aria-label="ส่วนของหน้านี้">
-        {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}</button>)}
+        {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}>{label}{id === 'todo' && red > 0 && <span className="ops-count" data-bad>{red}</span>}</button>)}
       </div>
       <Notices view={view} lost={lost} />
       <div className={lost ? 'ops-stale' : undefined}>
@@ -70,7 +74,7 @@ export function OpsMonitor({ first, diagnostics }: { first: OpsLiveView | null; 
             <div className="ops-hero" data-level={view.report.overall}>
               <div className="ops-hero-scene"><OpsScene ref={player} view={view} selected={selected} onSelect={setPicked} /></div>
               <Counts view={view} />
-              <Verdict view={view} problems={problems} onFix={() => setTab('fix')} onLook={look} />
+              <Verdict view={view} problems={problems} onTodo={() => setTab('todo')} onTools={() => setTab('fix')} onLook={look} />
               <Failures view={view} />
               <Quota view={view} />
             </div>
@@ -84,6 +88,8 @@ export function OpsMonitor({ first, diagnostics }: { first: OpsLiveView | null; 
             <Log events={view.events.slice(-6)} view={view} onPlay={again} />
           </section>
         </div>
+        {tab === 'todo' && <OpsTodo view={view} impact={IMPACT} onLook={look} />}
+        {tab === 'quota' && <OpsAllowance view={view} />}
         {tab === 'news' && <NewsTab view={view} />}
         {tab === 'data' && <DataTab view={view} selected={selected} onSelect={setPicked} />}
         {tab === 'log' && <LogTab view={view} onPlay={again} />}
@@ -132,7 +138,7 @@ function Waiting({ lost }: { lost: OpsLost | null }) {
 }
 
 function Notices({ view, lost }: { view: OpsLiveView; lost: OpsLost | null }) {
-  const tight = view.usage?.filter((row) => ['slow', 'down'].includes(usageLevel(row))) ?? [];
+  const tight = view.usage?.filter((row) => row.limit !== null && row.today >= row.limit * 0.8) ?? [];
   return (
     <>
       {lost && <p className="ops-notice" role="status" data-testid="ops-lost">อ่านข้อมูลไม่ได้ตั้งแต่ {timeText(lost.since)} น. ภาพด้านล่างเป็นของเดิม · {TROUBLE_TEXT[lost.why]}</p>}
@@ -143,38 +149,7 @@ function Notices({ view, lost }: { view: OpsLiveView; lost: OpsLost | null }) {
   );
 }
 
-const usageLevel = ({ today, limit }: UsageRow): OpsLevel => !limit ? 'none' : today >= limit ? 'down' : today >= limit * 0.8 ? 'slow' : 'ok';
 const whole = (value: number) => value.toLocaleString('en-US');
-
-/** Requests sent to each outside service since 07:00, Thai time. */
-function Usage({ rows }: { rows: OpsLiveView['usage'] }) {
-  return (
-    <section className="ops-card ops-gap" data-testid="ops-usage">
-      <div className="ops-row"><h2 className="ops-h2">การเรียกบริการภายนอกวันนี้</h2><span className="ops-dim">เริ่มนับใหม่ 07:00 น.</span></div>
-      {!rows?.length ? <p className="ops-dim">{rows ? 'ยังไม่มีข้อมูล ตัวเลขจะขึ้นเมื่อเว็บเรียกบริการภายนอกครั้งแรก' : 'อ่านข้อมูลไม่ได้ตอนนี้'}</p> : (
-        <table className="ops-table">
-          <thead><tr><th>บริการ</th><th>วันนี้</th><th>ไม่สำเร็จ</th><th>ปกติต่อวัน</th></tr></thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td data-l="บริการ"><b>{row.name}</b></td>
-                <td data-l="วันนี้">
-                  <div className="ops-use">
-                    <span className="ops-num">{whole(row.today)}{row.limit ? ` / ${whole(row.limit)}` : ''}</span>
-                    {row.limit ? <Bar share={row.today / row.limit} level={usageLevel(row)} /> : null}
-                  </div>
-                </td>
-                <td data-l="ไม่สำเร็จ"><span className={`ops-num ${row.failedToday ? 'ops-warn' : ''}`}>{whole(row.failedToday)}</span></td>
-                <td data-l="ปกติต่อวัน"><span className="ops-num">{row.usual === null ? 'รอข้อมูลวันแรก' : whole(row.usual)}</span></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <p className="ops-dim">นับทุกครั้งที่เซิร์ฟเวอร์เว็บเรียกออกไปจริง รวมการลองซ้ำ ไม่นับคำตอบที่ใช้ของเก่าในแคช ไม่รวมตัวส่งราคาสดบน Railway บริการที่ไม่มีตัวเลขหลัง / คือยังไม่รู้เพดานจริง</p>
-    </section>
-  );
-}
 
 function Counts({ view }: { view: OpsLiveView }) {
   const five = opsTotals(lastMinutes(view, 5));
@@ -193,12 +168,14 @@ function Counts({ view }: { view: OpsLiveView }) {
   );
 }
 
-function Verdict({ view, problems, onFix, onLook }: {
-  view: OpsLiveView; problems: OpsServiceState[]; onFix: () => void; onLook: (id: OpsServiceId) => void;
+function Verdict({ view, problems, onTodo, onTools, onLook }: {
+  view: OpsLiveView; problems: OpsServiceState[]; onTodo: () => void; onTools: () => void; onLook: (id: OpsServiceId) => void;
 }) {
   const { score, measured } = view.report;
   const first = problems[0];
-  const fixable = first && (first.id === 'gemini' || first.id === 'news');
+  const wait = first && waitText(first, view);
+  const [label, open]: [string, () => void] = !first ? ['', onTodo] : first.level === 'down' ? ['ดูวิธีแก้', onTodo]
+    : first.id === 'gemini' || first.id === 'news' ? ['ไปที่เครื่องมือ', onTools] : ['ดูรายละเอียด', () => onLook(first.id)];
   return (
     <div className="ops-verdict">
       <div className="ops-score">
@@ -210,7 +187,8 @@ function Verdict({ view, problems, onFix, onLook }: {
         <div>
           <b>{view.names[first.id].name}: {first.headline}</b>
           <small>{first.detail}</small>
-          <button type="button" className="ops-primary" onClick={() => fixable ? onFix() : onLook(first.id)}>{fixable ? 'ไปที่เครื่องมือแก้' : 'ดูรายละเอียด'}</button>
+          {first.fix ? <small>ต้องแก้ที่: {FIX_TEXT[first.fix].label}</small> : wait && <small className="ops-back-at">{wait}</small>}
+          <button type="button" className="ops-primary" onClick={open}>{label}</button>
         </div>
       ) : <small>{measured === 9 ? 'ทั้ง 9 ตัวทำงานปกติ' : `อีก ${9 - measured} ตัวยังไม่มีการใช้งานให้วัด`}</small>}
     </div>
@@ -233,7 +211,7 @@ function Quota({ view }: { view: OpsLiveView }) {
   return (
     <div className="ops-quota">
       <div className="ops-row"><span>โควตา {view.names.gemini.name} วันนี้</span><b className="ops-num">{quota ? `${quota.usedToday}/${quota.limit}` : '—'}</b></div>
-      {quota ? <><Bar share={share} level={share >= 1 ? 'down' : share >= 0.8 ? 'slow' : 'ok'} /><small>{quota.usedToday >= quota.limit ? 'เต็มแล้ว เริ่มใหม่ 07:00 น.' : quota.fullAt ? `อัตรานี้จะเต็มราว ${timeText(quota.fullAt)} น.` : 'เพดานที่เราตั้งเอง'}</small></> : <small>ยังไม่มีข้อมูล</small>}
+      {quota ? <><Bar share={share} level={share >= 0.8 ? 'slow' : 'ok'} /><small>{quota.usedToday >= quota.limit ? `เต็มแล้ว ${backAtText(nextQuotaDay(view.at), view.at)}` : quota.fullAt ? `อัตรานี้จะเต็มราว ${timeText(quota.fullAt)} น.` : 'เพดานที่เราตั้งเอง'}</small></> : <small>ยังไม่มีข้อมูล</small>}
     </div>
   );
 }
@@ -245,7 +223,7 @@ function Services({ view, selected, onSelect }: { view: OpsLiveView; selected: O
         <li key={state.id}>
           <button type="button" aria-pressed={state.id === selected} data-level={state.level} data-service={state.id} onClick={() => onSelect(state.id)}>
             <i className="ops-dot" data-level={state.level} />
-            <span>{view.names[state.id].name}<small>{state.headline} · {state.detail}</small></span>
+            <span>{view.names[state.id].name}<small>{state.headline} · {state.detail}</small>{waitText(state, view) && <small className="ops-back-at">{waitText(state, view)}</small>}</span>
             <em>{stateWord(state, view.names) || (state.level === 'ok' ? 'ปกติ' : 'ไม่มีข้อมูล')}</em>
           </button>
         </li>
@@ -271,6 +249,7 @@ function Problems({ view, problems, onLook }: { view: OpsLiveView; problems: Ops
             <dl>
               <div><dt>เริ่ม</dt><dd>{open ? `${timeText(open.openedAt)} น. · นาน ${lengthText(view.at - open.openedAt)}` : 'ยังไม่ได้บันทึกเวลาเริ่ม'}</dd></div>
               <div><dt>อาการ</dt><dd>{state.detail}</dd></div>
+              <div><dt>{state.fix ? 'แก้ที่' : 'รอ'}</dt><dd>{state.fix ? FIX_TEXT[state.fix].label : waitText(state, view)}</dd></div>
               <div><dt>อาจกระทบ</dt><dd>{IMPACT[state.id]}{followers.length ? ` และทำให้ช้าตาม: ${followers.map((other) => view.names[other.id].name).join(', ')}` : ''}</dd></div>
               {state.because && <div><dt>อาจมาจาก</dt><dd>{view.names[state.because].name}</dd></div>}
               {gap !== null && gap >= 0 && <div><dt>โค้ด</dt><dd className={gap < 30 * 60_000 ? 'ops-warn' : undefined}>ขึ้นก่อนเริ่มพัง {lengthText(gap)}{gap < 30 * 60_000 ? ' เช็กตรงนี้ก่อน' : ''}</dd></div>}
@@ -381,7 +360,6 @@ function DataTab({ view, selected, onSelect }: { view: OpsLiveView; selected: Op
         <Speed view={view} service={selected} />
       </section>
       <OpsWeekCard names={view.names} />
-      <Usage rows={view.usage} />
       <div className="ops-two">
         <section className="ops-card">
           <h2 className="ops-h2">ความสดของข้อมูล</h2>

@@ -52,9 +52,9 @@ export interface World {
 export interface Art { kheaw: HTMLImageElement; round: Record<string, HTMLImageElement>; asleep: Record<string, HTMLImageElement>; walker: Record<string, HTMLImageElement> }
 
 export const LEVEL_RGB: Readonly<Record<OpsLevel, Rgb>> = {
-  ok: [31, 201, 139], slow: [255, 165, 31], down: [255, 82, 82], none: [120, 138, 128],
+  ok: [31, 201, 139], slow: [255, 200, 40], down: [255, 82, 82], none: [120, 138, 128],
 };
-export const LEVEL_HEX: Readonly<Record<OpsLevel, string>> = { ok: '#1fc98b', slow: '#ffa51f', down: '#ff5252', none: '#788a80' };
+export const LEVEL_HEX: Readonly<Record<OpsLevel, string>> = { ok: '#1fc98b', slow: '#ffc828', down: '#ff5252', none: '#788a80' };
 export const SENT: Rgb = [64, 236, 126];
 export const LOST: Rgb = [255, 66, 92];
 export const LIME: Rgb = [212, 255, 0];

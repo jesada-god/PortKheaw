@@ -13,7 +13,7 @@ export function serviceOfProvider(provider: string, operation: string): OpsServi
 }
 
 /** One finished provider call. `ms` null: refused without a request being sent. */
-export function recordProviderHttp(provider: string, operation: string, ms: number | null, errorCode: string | null): void {
+export function recordProviderHttp(provider: string, operation: string, ms: number | null, errorCode: string | null, retryAfterSeconds?: number): void {
   const service = serviceOfProvider(provider, operation);
   if (!service) return;
   /*
@@ -24,5 +24,6 @@ export function recordProviderHttp(provider: string, operation: string, ms: numb
   recordOpsEvent({
     service, stage: operation, provider: provider.split('-')[0], ms: ms ?? undefined, code: errorCode,
     status: errorCode === null ? (ms ?? 0) > 5_000 ? 'slow' : 'ok' : expected ? 'skipped' : 'failed',
+    ...(retryAfterSeconds ? { meta: { retryAfter: retryAfterSeconds } } : {}),
   });
 }

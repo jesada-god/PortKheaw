@@ -104,11 +104,13 @@ export function lightOk(event: Pick<OpsEventRow, 'service' | 'status'>, states: 
 export const hasLight = (event: Pick<OpsEventRow, 'status'>) => event.status !== 'skipped';
 
 const LATE = new Set(['slow', 'late', 'missed']);
+/** A word or two beside the name. The time it comes back is worth more than a word. */
 export function stateWord(state: OpsServiceState, names: OpsLiveView['names'], short = false): string {
-  if (state.level === 'down') return 'ขัดข้อง';
+  if (state.level === 'down') return 'ต้องแก้';
   if (state.level !== 'slow') return '';
   if (state.cause === 'follow' && state.because) return `ช้าตาม${short ? names[state.because].short : names[state.because].name}`;
-  return LATE.has(state.code ?? '') ? 'ช้า' : 'เฝ้าดู';
+  if (state.backAt !== null) return `กลับ ${timeText(state.backAt)}`;
+  return LATE.has(state.code ?? '') ? 'ช้า' : state.code === 'quota_near' ? 'ใกล้เต็ม' : 'รอหายเอง';
 }
 
 const STAGES: Readonly<Record<string, string>> = {

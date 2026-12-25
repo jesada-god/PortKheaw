@@ -23,6 +23,31 @@ message and a few numbers. It never holds an account, a mailbox, a URL or a key.
 A server that is stopped before it writes loses what it held, so the counts are
 for watching, not for accounts. Quota, news and money are read from their own tables.
 
+## What the colours mean
+
+One question decides between yellow and red: will waiting be enough? The rules are
+in `src/lib/ops/colour.ts`.
+
+| Colour | Meaning | The screen says |
+|---|---|---|
+| Green | works | how many calls passed, and when |
+| Yellow | not right, and it clears by itself: a spent allowance, a slow answer, a supplier that is down for a moment, or a service that follows another | when it comes back, or that nobody said |
+| Red | waiting is not enough | where to go: the code, a key, the database, billing or the timer |
+| Grey | no data yet, market closed, or switched off by an operator | which of those |
+
+- The time comes from the supplier's own answer. Our daily Gemini allowance starts
+  again at 07:00 in Bangkok. Any other time is shown as not known, never guessed.
+- "In the code" is the likely place. What was measured is a symptom.
+- Yellow turns red when it was meant to clear and did not: an outage of 30 minutes,
+  no news round for two hours, a spent allowance with no known time after 26 hours,
+  and anything slow or incomplete for 24 hours.
+- A refused key, or a fault in the code, that shows only now and then is red from
+  the third time.
+
+**ต้องแก้** lists the red ones, with a button that copies what somebody fixing it
+needs. **โควตา** lists every supplier: requests today, how full that is where a limit
+is known, and when it comes back. How they are counted is below.
+
 ## What readers' browsers send
 
 - A crash, counted under the web and never deciding its colour.
@@ -55,7 +80,8 @@ rest works as before, nobody is alerted and the week says there is no data yet.
 
 When a service goes down through a fault of its own, every operator gets one
 Inbox item and one push, and one more when it recovers. A slow service is not
-announced. Every scheduled job checks, which is about every 5 minutes, so an alert
+announced, and neither is anything yellow: it is announced if it turns red. Every
+scheduled job checks, which is about every 5 minutes, so an alert
 can be that late and a fault that comes and goes between two checks is not
 announced. The daily snapshot is started by another scheduler, so once a trading
 day it also notices that the usual one has stopped.
@@ -103,7 +129,7 @@ select day, bucket, used from news_quota_usage where bucket like 'use:%' order b
 
 `GET /api/health/ops` answers `200 {"status":"ok"}` or `503 {"status":"problem"}`
 and nothing else. It is a problem when the database cannot be read or a service is
-down through a fault of its own. A service with no data is not a problem.
+red. Yellow is not a problem yet. A service with no data is not a problem.
 
 Point any uptime monitor at it every 5 minutes, with an alert after 2 failures.
 It is the only thing that can report that the whole site is down.

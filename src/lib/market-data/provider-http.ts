@@ -1,4 +1,5 @@
 import { recordProviderHttp } from '@/src/lib/ops/provider-events';
+import { retryAfterOf } from '@/src/lib/ops/retry-after';
 import { MarketDataError, mapProviderFailure } from './errors';
 
 const TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
@@ -14,6 +15,8 @@ export interface ProviderRequestLog {
   cacheStatus: 'provider';
   resultStatus: 'success' | 'error';
   errorCode: string | null;
+  /** Only when the supplier said how long to wait. */
+  retryAfterSeconds?: number;
 }
 
 interface CircuitState {
@@ -76,17 +79,6 @@ export interface ProviderHttpDependencies {
   breaker?: ProviderCircuitBreaker;
 }
 
-function retryAfterSeconds(response: Response): number | undefined {
-  const header = response.headers.get('retry-after');
-  if (!header) return undefined;
-  const seconds = Number(header);
-  if (Number.isFinite(seconds) && seconds > 0) return Math.ceil(seconds);
-  const date = Date.parse(header);
-  return Number.isFinite(date)
-    ? Math.max(1, Math.ceil((date - Date.now()) / 1_000))
-    : undefined;
-}
-
 function providerMessage(payload: unknown): string | null {
   if (typeof payload === 'string') return payload;
   if (!payload || typeof payload !== 'object') return null;
@@ -118,7 +110,7 @@ export class ProviderHttpClient {
     this.random = dependencies.random ?? Math.random;
     this.logger = dependencies.logger ?? ((entry) => {
       console.info(JSON.stringify(entry));
-      recordProviderHttp(entry.provider, entry.operation, entry.durationMs, entry.errorCode);
+      recordProviderHttp(entry.provider, entry.operation, entry.durationMs, entry.errorCode, entry.retryAfterSeconds);
     });
     this.breaker = dependencies.breaker ?? new ProviderCircuitBreaker();
   }
@@ -157,7 +149,7 @@ export class ProviderHttpClient {
         break;
       }
 
-      const retryAfter = retryAfterSeconds(response);
+      const retryAfter = retryAfterOf(response);
       const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
       if (!contentType.includes('json')) {
         finalError = mapProviderFailure({
@@ -213,6 +205,7 @@ export class ProviderHttpClient {
       symbol: input.symbol ?? null, provider: input.provider,
       operation: input.operation, durationMs: this.now() - startedAt,
       cacheStatus: 'provider', resultStatus: 'error', errorCode: error.code,
+      ...(error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
     });
     throw error;
   }

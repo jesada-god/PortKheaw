@@ -63,7 +63,7 @@ export interface ProviderCallEvent {
   durationMs?: number;
   /** For the operations centre only; neither reaches the log line. */
   errorCode?: string;
-  meta?: { tokensIn?: number | null; tokensOut?: number | null };
+  meta?: { tokensIn?: number | null; tokensOut?: number | null; retryAfter?: number };
 }
 
 /**
