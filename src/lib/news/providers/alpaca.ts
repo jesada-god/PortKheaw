@@ -79,6 +79,7 @@ export class AlpacaNewsProvider implements NewsProvider {
   readonly symbolBatchSize = 40;
   /** When the account's allowance refills, once a response says it is nearly gone. */
   private blockedUntil = 0;
+  private remaining: number | null = null;
 
   constructor(
     private readonly credentials: { keyId: string; secretKey: string },
@@ -116,6 +117,7 @@ export class AlpacaNewsProvider implements NewsProvider {
         return value === null || value.trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value);
       };
       const remaining = header('x-ratelimit-remaining');
+      if (remaining !== null) this.remaining = remaining;
       const limit = header('x-ratelimit-limit');
       const resetAt = (header('x-ratelimit-reset') ?? 0) * 1_000;
       // A tiny limit must not make the reserve block the job forever.
@@ -144,6 +146,7 @@ export class AlpacaNewsProvider implements NewsProvider {
     const articles: ProviderArticle[] = [];
     const end = new Date(this.now()).toISOString();
     let pageToken: string | null = null;
+    let received = 0;
     try {
       for (let page = 0; page < ALPACA_MAX_PAGES; page += 1) {
         const url = new URL(NEWS_URL);
@@ -156,16 +159,17 @@ export class AlpacaNewsProvider implements NewsProvider {
         url.searchParams.set('exclude_contentless', 'true');
         if (pageToken) url.searchParams.set('page_token', pageToken);
         const body = await this.request(url, options.deadlineAt);
+        received += body.news?.length ?? 0;
         for (const raw of body.news ?? []) {
           const article = toArticle(raw);
           if (article) articles.push(article);
         }
         pageToken = body.next_page_token || null;
-        if (!pageToken) return { articles, error: null, capped: false };
+        if (!pageToken) return { articles, error: null, capped: false, received, remaining: this.remaining };
       }
-      return { articles, error: null, capped: true };
+      return { articles, error: null, capped: true, received, remaining: this.remaining };
     } catch (cause) {
-      return { articles, error: asNewsProviderError(cause), capped: false };
+      return { articles, error: asNewsProviderError(cause), capped: false, received, remaining: this.remaining };
     }
   }
 
@@ -180,6 +184,8 @@ export class AlpacaNewsProvider implements NewsProvider {
       articles: mergeProviderArticles(tagged.articles, latest.articles),
       error: tagged.error ?? latest.error,
       capped: tagged.capped || latest.capped,
+      received: (tagged.received ?? 0) + (latest.received ?? 0),
+      remaining: latest.remaining,
     };
   }
 

@@ -1,5 +1,6 @@
 import 'server-only';
 import { recordProviderCall } from '@/src/lib/monitoring/provider-call-meter';
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import { isMarketWideNews } from '../market-wide';
 import type { NewsFetchResult, NewsProvider } from '../providers/contract';
 import { loadMarketStories } from '../market-list';
@@ -39,6 +40,8 @@ export interface NewsIngestDependencies {
   getProvider: () => NewsProvider;
   /** `null` when there is no Gemini key: stories are stored and wait. */
   callModel: NewsModelCall | null;
+  /** An operator paused the model: stories are stored and wait, and that is not an error. */
+  aiPaused?: boolean;
   /** Writes the market overview; without it none is written. */
   callOverview?: NewsModelCall | null;
   /** Collected whether or not anybody follows them. */
@@ -50,6 +53,7 @@ export interface NewsIngestDependencies {
 }
 
 export interface NewsIngestReport {
+  aiPaused: boolean;
   provider: string | null;
   fetched: number;
   created: number;
@@ -64,6 +68,13 @@ export interface NewsIngestReport {
 function chunk<T>(values: readonly T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
 }
+
+/** A fixed word for the operations centre. A provider's own text is never one. */
+const errorCode = (cause: unknown): string => {
+  const status = (cause as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') return `http_${status}`;
+  return cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError') ? 'timeout' : 'request_failed';
+};
 
 const errorName = (cause: unknown): string => {
   const status = (cause as { status?: unknown } | null)?.status;
@@ -85,26 +96,46 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
   const log = dependencies.log ?? ((level, entry) => console[level](JSON.stringify(entry)));
   const startedAt = now();
   const report: NewsIngestReport = {
-    provider: null, fetched: 0, created: 0, changed: 0, summarized: 0, failed: 0, released: 0, overview: false, errors: [],
+    aiPaused: dependencies.aiPaused === true, provider: null, fetched: 0, created: 0, changed: 0, summarized: 0, failed: 0, released: 0, overview: false, errors: [],
   };
   const problem = (stage: string, detail: string) => {
     report.errors.push(`${stage}: ${detail}`);
     log('error', { event: 'news_ingest_error', stage, detail });
   };
 
+  /** What the provider sent this round, for telling "nothing" from "nothing new". */
+  let received = 0;
+  let remaining: number | null = null;
+  let fetchCode: string | null = null;
+  const fetchStartedAt = now();
   try {
     await fetchNews();
   } catch (cause) {
+    fetchCode = (cause as { code?: unknown } | null)?.code === 'NEWS_PROVIDER_NOT_CONFIGURED' ? 'NEWS_PROVIDER_NOT_CONFIGURED' : 'store_error';
     problem('fetch', cause instanceof Error ? cause.message : 'unknown error');
   }
+  const provider = report.provider;
+  recordOpsEvent({
+    service: 'news', stage: 'fetch', provider, ms: now() - fetchStartedAt,
+    status: fetchCode ? 'failed' : report.fetched > 0 ? 'ok' : 'empty',
+    code: fetchCode ?? (report.fetched > 0 ? null : received > 0 ? 'unreadable' : 'empty'),
+    meta: { fetched: report.fetched, raw: received, remaining },
+  });
+  if (report.fetched > 0) {
+    recordOpsEvent({
+      service: 'news', stage: 'dedupe', status: 'ok',
+      meta: { created: report.created, changed: report.changed, repeated: Math.max(0, report.fetched - report.created - report.changed) },
+    });
+  }
   try {
-    if (callModel) await summarizeNews(callModel);
+    if (report.aiPaused) recordOpsEvent({ service: 'gemini', stage: 'news-summary', status: 'skipped', code: 'paused' });
+    else if (callModel) await summarizeNews(callModel);
     else problem('summarize', 'GEMINI_API_KEY is not set');
   } catch (cause) {
     problem('summarize', cause instanceof Error ? cause.message : 'unknown error');
   }
   try {
-    if (dependencies.callOverview) await writeOverview(dependencies.callOverview);
+    if (dependencies.callOverview && !report.aiPaused) await writeOverview(dependencies.callOverview);
   } catch (cause) {
     problem('overview', cause instanceof Error ? cause.message : 'unknown error');
   }
@@ -122,6 +153,8 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
     /** Returns false when asking this provider anything else is pointless. */
     const take = async (scopes: string[], query: string, result: NewsFetchResult, isMarketQuery: boolean) => {
       report.fetched += result.articles.length;
+      received += result.received ?? result.articles.length;
+      remaining = result.remaining ?? remaining;
       const items: NewsUpsertItem[] = result.articles.map((article) => {
         const isMarket = isMarketWideNews(article);
         // A story outside the market filter may still be stored already, and
@@ -139,6 +172,7 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
         await store.setIngestState(provider.id, scopes, new Date(startedAt));
         return true;
       }
+      fetchCode ??= result.error.code;
       problem(`fetch ${query}`, result.error.code);
       return !['NEWS_PROVIDER_INVALID_KEY', 'NEWS_PROVIDER_RATE_LIMITED'].includes(result.error.code) && now() < deadlineAt;
     };
@@ -199,14 +233,15 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
     });
     if (!token) return;
     const callStartedAt = now();
-    const metered = (outcome: 'success' | 'error') => recordProviderCall({
+    const metered = (outcome: 'success' | 'error', cause?: unknown) => recordProviderCall({
       provider: 'gemini', operation: 'news-overview', source: 'provider', outcome, durationMs: now() - callStartedAt,
+      ...(outcome === 'error' ? { errorCode: errorCode(cause) } : {}),
     });
     let answer;
     try {
       answer = await call(buildOverviewPrompt(stories));
     } catch (cause) {
-      metered('error');
+      metered('error', cause);
       return problem('overview', `gemini: ${errorName(cause)}`);
     }
     metered('success');
@@ -229,22 +264,28 @@ export async function runNewsIngest(dependencies: NewsIngestDependencies): Promi
         content: claim.content, sourceDepth: claim.source_depth,
       }));
     } catch (cause) {
-      recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'error', durationMs: now() - callStartedAt });
+      recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'error', durationMs: now() - callStartedAt, errorCode: errorCode(cause) });
       return fail(`gemini: ${errorName(cause)}`);
     }
-    recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'success', durationMs: now() - callStartedAt });
+    recordProviderCall({ provider: 'gemini', operation: 'news-summary', source: 'provider', outcome: 'success', durationMs: now() - callStartedAt, meta: { tokensIn: answer.inputTokens, tokensOut: answer.outputTokens } });
 
     const checked = checkNewsSummary(answer.text, {
       title: claim.title, content: claim.content, symbols: claim.symbols,
       publishedAt: claim.published_at, sourceDepth: claim.source_depth,
     });
-    if (!checked.ok) return fail(checked.reason);
+    if (!checked.ok) {
+      recordOpsEvent({ service: 'news', stage: 'save', status: 'failed', code: 'check_failed', message: checked.reason });
+      return fail(checked.reason);
+    }
     if (checked.removed.length) log('warn', { event: 'news_summary_unsourced_removed', article: claim.id, removed: checked.removed });
     const saved = await store.complete(claim, {
       summary: checked.summary, model, promptVersion: NEWS_PROMPT_VERSION,
       inputTokens: answer.inputTokens, outputTokens: answer.outputTokens,
     });
-    if (saved) report.summarized += 1;
+    if (saved) {
+      report.summarized += 1;
+      recordOpsEvent({ service: 'news', stage: 'save', status: 'ok' });
+    }
     // Otherwise the text changed while the model was writing; the new text is queued.
     else log('info', { event: 'news_summary_superseded', article: claim.id });
   }

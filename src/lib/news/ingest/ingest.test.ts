@@ -344,3 +344,15 @@ it('the migration can be applied twice', async () => {
   await database.db.exec(readMigration(NEWS_MIGRATION));
   expect(await store.listMarket(10)).toHaveLength(1);
 });
+
+describe('while an operator has paused the model', () => {
+  it('stores the stories, asks nothing and reports no error', async () => {
+    const report = await runNewsIngest({
+      store, getProvider: () => ofSymbols(providerArticle('1')), callModel: model, callOverview: model,
+      aiPaused: true, model: 'test-model', dailyLimit: 200, log,
+    });
+    expect(model).not.toHaveBeenCalled();
+    expect(report).toMatchObject({ aiPaused: true, created: 1, summarized: 0, errors: [] });
+    expect(await rows('select status, attempts from public.news_articles')).toEqual([{ status: 'pending', attempts: 0 }]);
+  });
+});

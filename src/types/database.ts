@@ -2170,6 +2170,15 @@ export interface Database {
         Args: { input_bucket_key: string; input_limit: number; input_window_seconds: number };
         Returns: Array<{ allowed: boolean; remaining: number; retry_after_seconds: number }>;
       };
+      /* The operations centre (202612250003). Its JSON is parsed in `src/lib/ops`. */
+      ops_record: { Args: { p_events: Json; p_minutes: Json; p_jobs: Json }; Returns: undefined };
+      ops_snapshot: { Args: { p_after: number | null }; Returns: Json };
+      ops_sync_incidents: { Args: { p_open: Json; p_measured: string[] }; Returns: undefined };
+      ops_ai_paused_until: { Args: Record<PropertyKey, never>; Returns: string | null };
+      admin_ops_snapshot: { Args: { p_after: number | null }; Returns: Json };
+      admin_ops_retry_news: { Args: { p_action_id: string; p_request_id: string }; Returns: Json };
+      admin_ops_pause_ai: { Args: { p_action_id: string; p_minutes: number; p_request_id: string }; Returns: Json };
+
       /** Coarse by design: a word, never a timestamp, a count or an error. */
       platform_readiness: {
         Args: Record<PropertyKey, never>;

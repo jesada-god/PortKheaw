@@ -7,6 +7,8 @@ import { runNewsIngest } from '@/src/lib/news/ingest/run';
 import { createGeminiNewsCall, newsSummaryModel } from '@/src/lib/news/ingest/summarize';
 import { MARKET_LEADERS } from '@/src/lib/news/market-list';
 import { getNewsProvider } from '@/src/lib/news/provider';
+import { observeJob } from '@/src/lib/ops/job';
+import { readAiPausedUntil } from '@/src/lib/ops/store';
 import { NEWSAPI_DAILY_LIMIT } from '@/src/lib/news/providers/newsapi';
 import { getNewsStore } from '@/src/lib/news/store';
 
@@ -29,18 +31,22 @@ function authorized(request: NextRequest): boolean {
 export async function GET(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   if (!newsIngestEnabled()) return NextResponse.json({ data: { status: 'disabled' } });
-  const store = getNewsStore();
-  if (!store) return NextResponse.json({ error: 'News ingest is not configured' }, { status: 503 });
-  const model = newsSummaryModel();
-  const report = await runNewsIngest({
-    store,
-    getProvider: () => getNewsProvider(async () => await store.reserveQuota('newsapi', NEWSAPI_DAILY_LIMIT, 1) === 1),
-    callModel: serverEnv.GEMINI_API_KEY ? createGeminiNewsCall(serverEnv.GEMINI_API_KEY, model) : null,
-    callOverview: serverEnv.GEMINI_API_KEY
-      ? createGeminiNewsCall(serverEnv.GEMINI_API_KEY, model, OVERVIEW_SYSTEM_INSTRUCTION, OVERVIEW_RESPONSE_SCHEMA) : null,
-    alwaysFollow: MARKET_LEADERS,
-    model,
-    dailyLimit: serverEnv.GEMINI_NEWS_DAILY_LIMIT,
+  return observeJob('news', async (outcome) => {
+    const store = getNewsStore();
+    if (!store) return NextResponse.json({ error: 'News ingest is not configured' }, { status: 503 });
+    const model = newsSummaryModel();
+    const report = await runNewsIngest({
+      store,
+      getProvider: () => getNewsProvider(async () => await store.reserveQuota('newsapi', NEWSAPI_DAILY_LIMIT, 1) === 1),
+      aiPaused: await readAiPausedUntil() !== null,
+      callModel: serverEnv.GEMINI_API_KEY ? createGeminiNewsCall(serverEnv.GEMINI_API_KEY, model) : null,
+      callOverview: serverEnv.GEMINI_API_KEY
+        ? createGeminiNewsCall(serverEnv.GEMINI_API_KEY, model, OVERVIEW_SYSTEM_INSTRUCTION, OVERVIEW_RESPONSE_SCHEMA) : null,
+      alwaysFollow: MARKET_LEADERS,
+      model,
+      dailyLimit: serverEnv.GEMINI_NEWS_DAILY_LIMIT,
+    });
+    if (report.errors.length) outcome({ status: report.fetched + report.summarized > 0 ? 'partial' : 'failed', code: 'step_failed' });
+    return NextResponse.json({ data: { status: 'ran', ...report } });
   });
-  return NextResponse.json({ data: { status: 'ran', ...report } });
 }

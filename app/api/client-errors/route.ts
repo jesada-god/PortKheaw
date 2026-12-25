@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { checkMarketDataRateLimit } from '@/src/lib/market-data/api-rate-limit';
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import { buildErrorReport, CLIENT_ERROR_MAX_BYTES, writeErrorReport } from '@/src/lib/observability/error-report';
 
 /*
@@ -37,5 +38,7 @@ export async function POST(request: NextRequest): Promise<Response> {
     digest: body.digest,
     stack: body.stack,
   }));
+  // Counted only. What the browser wrote stays in the log line above.
+  recordOpsEvent({ service: 'web', stage: 'browser', status: 'failed', code: body.kind === 'uncaught' ? 'uncaught' : 'render' });
   return new Response(null, { status: 204 });
 }

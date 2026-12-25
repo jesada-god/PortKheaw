@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { serverEnv } from '@/src/config/env/server';
 import { createAdminClient } from '@/src/lib/supabase/admin';
+import { observeJob } from '@/src/lib/ops/job';
 import { runDailySnapshotCapture } from '@/src/lib/market-data/daily-snapshot-run';
 
 export const runtime = 'nodejs';
@@ -104,34 +105,36 @@ export async function GET(request: NextRequest) {
     record('daily_snapshot_rejected', { reason: 'unauthorized' });
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  const client = createAdminClient();
-  if (!client) {
-    record('daily_snapshot_failed', { reason: 'not_configured' });
-    return NextResponse.json({ error: 'Daily snapshot capture is not configured' }, { status: 503 });
-  }
-  try {
-    const data = await runDailySnapshotCapture(client);
-    if (data.refused) {
-      /*
-        A refusal is an ordinary outcome and is logged as one. `market-open`
-        means the schedule drifted or somebody triggered it by hand;
-        `no-completed-session` and `not-a-trading-day` mean the calendar had
-        nothing to offer. None of the three is an error.
-      */
-      record('daily_snapshot_refused', { refused: data.refused, date: data.date });
-    } else {
-      record('daily_snapshot_written', {
-        date: data.date,
-        written: data.written,
-        skipped: data.skipped,
-        symbols: data.symbols,
-        contracts: data.contracts,
-        unpriced: data.unpriced,
-      });
+  return observeJob('daily-snapshot', async () => {
+    const client = createAdminClient();
+    if (!client) {
+      record('daily_snapshot_failed', { reason: 'not_configured' });
+      return NextResponse.json({ error: 'Daily snapshot capture is not configured' }, { status: 503 });
     }
-    return NextResponse.json({ data });
-  } catch {
-    record('daily_snapshot_failed', { reason: 'capture_threw' });
-    return NextResponse.json({ error: 'Daily snapshot capture failed' }, { status: 503 });
-  }
+    try {
+      const data = await runDailySnapshotCapture(client);
+      if (data.refused) {
+        /*
+          A refusal is an ordinary outcome and is logged as one. `market-open`
+          means the schedule drifted or somebody triggered it by hand;
+          `no-completed-session` and `not-a-trading-day` mean the calendar had
+          nothing to offer. None of the three is an error.
+        */
+        record('daily_snapshot_refused', { refused: data.refused, date: data.date });
+      } else {
+        record('daily_snapshot_written', {
+          date: data.date,
+          written: data.written,
+          skipped: data.skipped,
+          symbols: data.symbols,
+          contracts: data.contracts,
+          unpriced: data.unpriced,
+        });
+      }
+      return NextResponse.json({ data });
+    } catch {
+      record('daily_snapshot_failed', { reason: 'capture_threw' });
+      return NextResponse.json({ error: 'Daily snapshot capture failed' }, { status: 503 });
+    }
+  });
 }

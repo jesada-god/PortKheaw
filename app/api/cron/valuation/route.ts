@@ -4,6 +4,7 @@ import { serverEnv } from '@/src/config/env/server';
 import { SecNotConfiguredError, SecNotFoundError, secJson } from '@/src/lib/financials/sec-client';
 import { lastCompletedSessionDate } from '@/src/lib/market-data/market-session';
 import { loadShareSplits } from '@/src/lib/market-data/providers/yahoo/splits';
+import { observeJob } from '@/src/lib/ops/job';
 import { runValuationJob } from '@/src/lib/valuation/job';
 import { loadMonthlyCloses, PRICE_DELAY_MS } from '@/src/lib/valuation/sources/bars';
 import { createHttp } from '@/src/lib/valuation/sources/http';
@@ -42,35 +43,37 @@ async function sec(url: string): Promise<unknown> {
 
 export async function GET(request: NextRequest) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const store = getValuationStore();
-  const keyId = serverEnv.ALPACA_API_KEY_ID;
-  const secretKey = serverEnv.ALPACA_API_SECRET_KEY;
-  // A day counts as finished once its closing trade may be read.
-  const session = lastCompletedSessionDate(new Date(Date.now() - PRICE_DELAY_MS - 5 * 60_000));
-  if (!store || !keyId || !secretKey || !serverEnv.SEC_USER_AGENT || !session) {
-    console.warn(JSON.stringify({
-      event: 'valuation_not_configured', database: Boolean(store), prices: Boolean(keyId && secretKey), accounts: Boolean(serverEnv.SEC_USER_AGENT), session,
-    }));
-    return NextResponse.json({ error: 'Valuation is not configured' }, { status: 503 });
-  }
-  const http = createHttp();
-  try {
-    const report = await runValuationJob({
-      store, session, calibration: CALIBRATION, universe: VALUATION_UNIVERSE,
-      universeVersion: createHash('sha256').update(JSON.stringify(VALUATION_UNIVERSE)).digest('hex').slice(0, 16),
-      sources: {
-        sec, splits: (symbol) => loadShareSplits(symbol), yields: () => loadTreasuryYields(http, loadMarketYields),
-        closes: (symbols, day, from) => loadMonthlyCloses(symbols, { http, keyId, secretKey, session: day, from }),
-      },
-    });
-    console.info(JSON.stringify({ event: 'valuation_run', ...report }));
-    return NextResponse.json({ data: report });
-  } catch (error) {
-    // Whatever was stored before stays, with its own date.
-    console.error(JSON.stringify({
-      event: 'valuation_run_failed', session, missingSchema: error instanceof ValuationStoreError && error.missingSchema,
-      reason: error instanceof Error ? error.message : String(error),
-    }));
-    return NextResponse.json({ error: 'Valuation run failed' }, { status: 503 });
-  }
+  return observeJob('valuation', async () => {
+    const store = getValuationStore();
+    const keyId = serverEnv.ALPACA_API_KEY_ID;
+    const secretKey = serverEnv.ALPACA_API_SECRET_KEY;
+    // A day counts as finished once its closing trade may be read.
+    const session = lastCompletedSessionDate(new Date(Date.now() - PRICE_DELAY_MS - 5 * 60_000));
+    if (!store || !keyId || !secretKey || !serverEnv.SEC_USER_AGENT || !session) {
+      console.warn(JSON.stringify({
+        event: 'valuation_not_configured', database: Boolean(store), prices: Boolean(keyId && secretKey), accounts: Boolean(serverEnv.SEC_USER_AGENT), session,
+      }));
+      return NextResponse.json({ error: 'Valuation is not configured' }, { status: 503 });
+    }
+    const http = createHttp();
+    try {
+      const report = await runValuationJob({
+        store, session, calibration: CALIBRATION, universe: VALUATION_UNIVERSE,
+        universeVersion: createHash('sha256').update(JSON.stringify(VALUATION_UNIVERSE)).digest('hex').slice(0, 16),
+        sources: {
+          sec, splits: (symbol) => loadShareSplits(symbol), yields: () => loadTreasuryYields(http, loadMarketYields),
+          closes: (symbols, day, from) => loadMonthlyCloses(symbols, { http, keyId, secretKey, session: day, from }),
+        },
+      });
+      console.info(JSON.stringify({ event: 'valuation_run', ...report }));
+      return NextResponse.json({ data: report });
+    } catch (error) {
+      // Whatever was stored before stays, with its own date.
+      console.error(JSON.stringify({
+        event: 'valuation_run_failed', session, missingSchema: error instanceof ValuationStoreError && error.missingSchema,
+        reason: error instanceof Error ? error.message : String(error),
+      }));
+      return NextResponse.json({ error: 'Valuation run failed' }, { status: 503 });
+    }
+  });
 }

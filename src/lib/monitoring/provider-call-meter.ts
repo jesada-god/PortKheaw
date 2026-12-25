@@ -1,3 +1,5 @@
+import { recordOpsEvent } from '@/src/lib/ops/record';
+
 /**
  * How many times this product actually called a paid provider, and why.
  *
@@ -59,6 +61,9 @@ export interface ProviderCallEvent {
   outcome: ProviderCallOutcome;
   /** Wall time for the upstream call, when one happened. */
   durationMs?: number;
+  /** For the operations centre only; neither reaches the log line. */
+  errorCode?: string;
+  meta?: { tokensIn?: number | null; tokensOut?: number | null };
 }
 
 /**
@@ -140,6 +145,13 @@ export function recordProviderCall(event: ProviderCallEvent): void {
       ...(event.durationMs === undefined ? {} : { durationMs: Math.round(event.durationMs) }),
       timestamp: new Date(now).toISOString(),
     }));
+
+    if (event.provider === 'gemini' && event.source === 'provider') {
+      recordOpsEvent({
+        service: 'gemini', stage: event.operation, provider: 'gemini', ms: event.durationMs,
+        status: event.outcome === 'success' ? 'ok' : 'failed', code: event.errorCode ?? null, meta: event.meta,
+      });
+    }
 
     const key = counterKey(event);
     let counter = counters.get(key);

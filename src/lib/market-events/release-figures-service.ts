@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import { unstable_cache } from 'next/cache';
 import { MARKET_EVENTS } from './calendar';
 import { CONSENSUS_ENTRIES, CONSENSUS_FORMAT, findConsensusEntry, type ConsensusEntry } from './consensus';
@@ -194,6 +195,7 @@ export function createReleaseFigureLoader({
       if (snapshotExpiry(best, events) <= clock()) best = await fetchSnapshot();
     } catch (error) {
       retryAt.set(utcDay, clock() + ERROR_MS);
+      recordOpsEvent({ service: 'web', stage: 'release-figures', status: best ? 'slow' : 'failed', code: 'figures_unavailable' });
       console.warn('[market-events] release figures unavailable', {
         utcDay,
         reason: error instanceof Error ? error.name : 'unknown',

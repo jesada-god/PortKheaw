@@ -1,4 +1,6 @@
 import 'server-only';
+import { READER_ERRORS } from '@/src/lib/ops/provider-events';
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import { NextResponse, type NextRequest } from 'next/server';
 import { ZodError } from 'zod';
 import { MARKET_DATA_PROVIDER_ID } from './index';
@@ -79,6 +81,13 @@ export interface MarketResponseOptions {
   sharedCache?: boolean;
 }
 
+/** What the reader was finally given. A mistyped symbol is an answer, not a fault. */
+function recordRouteFailure(code: string): void {
+  recordOpsEvent({ service: 'web', stage: 'market-api', status: READER_ERRORS.has(code) ? 'skipped' : 'failed', code });
+}
+
+const stageOfRoute = (route: string) => route.replace(/^\/api\//, '').replace(/\/?\[[^\]]*\]/g, '');
+
 export async function marketDataResponse<T>(
   operation: () => Promise<ProviderResult<T>>,
   options: MarketResponseOptions = {},
@@ -103,6 +112,7 @@ export async function marketDataResponse<T>(
         : new MarketDataError('internal-error', 'Unexpected market data error');
     // Sanitized structured log: identifies the classified error source and HTTP
     // status without ever emitting the API key, upstream URL or raw provider text.
+    recordRouteFailure(error.code);
     console.warn(JSON.stringify({
       event: 'market_data_error',
       source: 'market-data-gateway',
@@ -148,6 +158,8 @@ export async function observedMarketDataResponse<T>(
   const cacheStatus = freshnessStatus === 'cached' || freshnessStatus === 'stale'
     ? freshnessStatus
     : result ? 'provider-or-fresh-cache' : 'none';
+  // A failure was recorded where it was caught, with its real code.
+  if (response.ok) recordOpsEvent({ service: 'web', stage: stageOfRoute(context.route), status: 'ok', ms: Date.now() - startedAt });
   console.info(JSON.stringify({
     event: 'market_data_request', requestId, route: context.route,
     symbol: context.symbol, provider: result?.provider ?? null,
@@ -194,6 +206,7 @@ export async function companyProfileMarketDataResponse(
           'internal-error',
           'Unexpected company profile error',
         );
+    recordRouteFailure(error.code);
     const preservesOwnStatus = new Set([
       'invalid-request',
       'invalid-symbol',
@@ -248,6 +261,7 @@ export async function historicalMarketDataResponse(
       : cause instanceof MarketDataError
         ? cause
         : new MarketDataError('internal-error', 'Unexpected historical market data error');
+    recordRouteFailure(error.code);
     const unavailable: HistoricalUnavailableData = {
       status: 'unavailable',
       reason: error.context?.reason ?? error.code,

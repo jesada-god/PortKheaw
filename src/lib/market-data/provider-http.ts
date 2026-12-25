@@ -1,3 +1,4 @@
+import { recordProviderHttp } from '@/src/lib/ops/provider-events';
 import { MarketDataError, mapProviderFailure } from './errors';
 
 const TRANSIENT_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
@@ -115,7 +116,10 @@ export class ProviderHttpClient {
     this.sleep = dependencies.sleep ?? ((milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)));
     this.now = dependencies.now ?? Date.now;
     this.random = dependencies.random ?? Math.random;
-    this.logger = dependencies.logger ?? ((entry) => console.info(JSON.stringify(entry)));
+    this.logger = dependencies.logger ?? ((entry) => {
+      console.info(JSON.stringify(entry));
+      recordProviderHttp(entry.provider, entry.operation, entry.durationMs, entry.errorCode);
+    });
     this.breaker = dependencies.breaker ?? new ProviderCircuitBreaker();
   }
 
@@ -124,7 +128,12 @@ export class ProviderHttpClient {
     const startedAt = this.now();
     const circuitKey = `${input.provider}:${input.operation}`;
     const maxAttempts = Math.max(1, Math.min(3, input.maxAttempts ?? 3));
-    this.breaker.assertAvailable(circuitKey);
+    try {
+      this.breaker.assertAvailable(circuitKey);
+    } catch (cause) {
+      recordProviderHttp(input.provider, input.operation, null, 'circuit_open');
+      throw cause;
+    }
 
     let finalError: MarketDataError | null = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {

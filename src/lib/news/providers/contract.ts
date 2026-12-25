@@ -33,6 +33,10 @@ export interface NewsFetchResult {
   error: NewsProviderError | null;
   /** The page limit was reached with more stories left. */
   capped: boolean;
+  /** Stories the provider sent, readable or not. Tells an empty answer from an unreadable one. */
+  received?: number;
+  /** Requests left in the provider's window, when it says. */
+  remaining?: number | null;
 }
 
 export interface NewsProvider {

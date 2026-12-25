@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { recordOpsEvent } from '@/src/lib/ops/record';
 import { z } from 'zod';
 import { serverEnv } from '@/src/config/env/server';
 import { canonicalRegularTradingDateAt } from '@/src/lib/market-data/current-session';
@@ -227,7 +228,27 @@ function snapshotKey(now: Date): string {
     ?? 'unknown'}`;
 }
 
+/** One event a refresh, not one for each of its 22 requests. */
 async function calculateMarketBreadthSnapshot(now: Date): Promise<MarketBreadth> {
+  const startedAt = Date.now();
+  try {
+    const breadth = await calculateBreadth(now);
+    const complete = breadth.status === 'ready';
+    recordOpsEvent({
+      service: 'alpaca', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt,
+      status: complete ? 'ok' : 'slow', code: complete ? null : 'incomplete',
+      meta: { usable: breadth.validCount, universe: breadth.universeCount },
+    });
+    return breadth;
+  } catch (cause) {
+    recordOpsEvent({
+      service: 'alpaca', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt, status: 'failed', code: 'no_usable_data',
+    });
+    throw cause;
+  }
+}
+
+async function calculateBreadth(now: Date): Promise<MarketBreadth> {
   if (!serverEnv.ALPACA_API_KEY_ID || !serverEnv.ALPACA_API_SECRET_KEY) {
     throw new Error('Alpaca batch snapshot credentials are not configured');
   }
