@@ -160,6 +160,8 @@ export const calculationPortfolioInputSchema = z.object({
 
 export const whatIfCalculationInputSchema = calculationPortfolioInputSchema;
 export const whatIfCalculationRequestSchema = z.object({ input: whatIfCalculationInputSchema }).strict();
+export const MAX_COMPARED_CONTRACTS = 3;
+export const whatIfComparisonRequestSchema = z.object({ inputs: z.array(whatIfCalculationInputSchema).min(1).max(MAX_COMPARED_CONTRACTS) }).strict();
 
 const monteCarloQualityLegSchema = z.object({
   id: z.string().min(1).max(80),

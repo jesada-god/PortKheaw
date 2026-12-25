@@ -149,13 +149,13 @@ export function convertUsdForDisplay(valueUsd: number, currency: ResultCurrency,
   return Object.is(converted, -0) ? 0 : converted;
 }
 
-export function formatResultMoney(valueUsd: number, currency: ResultCurrency, usdThbRate: number | null, showPlus = false): string {
+export function formatResultMoney(valueUsd: number, currency: ResultCurrency, usdThbRate: number | null, showPlus = false, fractionDigits = 2): string {
   const converted = convertUsdForDisplay(valueUsd, currency, usdThbRate);
   if (converted === null) return 'ไม่มีข้อมูล';
   const normalized = Object.is(converted, -0) ? 0 : converted;
   const sign = normalized < 0 ? '-' : showPlus && normalized > 0 ? '+' : '';
   const symbol = currency === 'USD' ? '$' : '฿';
-  const amount = Math.abs(normalized).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const amount = Math.abs(normalized).toLocaleString('en-US', { minimumFractionDigits: fractionDigits, maximumFractionDigits: fractionDigits });
   return `${sign}${symbol}${amount}`;
 }
 

@@ -15,6 +15,7 @@ import { fetchFxRate } from '@/src/lib/market-data/fx/client';
 import type { FxQuote } from '@/src/lib/market-data/fx/types';
 import { gatedOptionsChainSchema, normalizeGatedOptionsChain, type OptionsChain } from '@/src/lib/market-data/options/contracts';
 import { findChainContract, importOptionContract, providerContractGaps } from '@/src/lib/options-simulator/contract-import';
+import { heldOptionContext, type HeldOption } from '@/src/lib/options-simulator/held-options';
 import { applyPortfolioOptionHandoff } from '@/src/lib/options-simulator/portfolio-handoff';
 import { hasToolHandoff, parseOptionToolHandoff } from '@/src/lib/tools/handoff';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
@@ -24,12 +25,14 @@ import type { CallPutScenarioScore } from '@/src/lib/options-simulator/scenario-
 import type { DataStatus, MonteCarloResult, OptionLeg, ScenarioInput, SimulationType, SimulationWorkspace, WhatIfResult } from '@/src/lib/options-simulator/types';
 import { isMonteCarloDisplayResult, isWhatIfResult, normalizeStoredMonteCarloResult, normalizeStoredWhatIfResult } from '@/src/lib/options-simulator/stored-result-contract';
 import { calculationValidationMessages, prepareMonteCarloCalculationInput, prepareWhatIfCalculationInput } from '@/src/lib/options-simulator/validation';
+import { CompareContracts } from './CompareContracts';
+import { HeldOptions } from './HeldOptions';
 import { ContractPicker, dataStatusLabels, type PickedAsset, type PickedQuote } from './ContractPicker';
 import { presentError } from './error-presentation';
 import { runExclusiveSave, type SaveFeedbackStatus } from './save-feedback';
 import { MetricDisclosure } from './MetricDisclosure';
 import { Choice, Field, FieldLabel, GreekInput, Numeric, PercentInput, PremiumInput, select } from './SimulatorFields';
-import { chip, chipOff, chipOn, outlineButton, panel, primaryButton, RangeSlider } from './SimulatorParts';
+import { chip, chipOff, chipOn, Fold, outlineButton, panel, primaryButton, RangeSlider } from './SimulatorParts';
 import { driftModeHelp, MonteCarloResults, PayoffChart, WhatIfAnswer, WhatIfDetails } from './SimulatorResults';
 import { acceptTargetDate, addCalendarDays, aggregatePortfolioSensitivity, BASIC_PATH_OPTIONS, calendarDaysBetween, clampTargetDate, displayValidationMessage, engineVolatilityToPercent, formatResultMoney, formatTimestamp, isBasicPathOption, percentVolatilityToEngine, targetDateBounds, targetDateError, validationMessageParts, validationPathUnit, type ResultCurrency } from './simulator-ux';
 
@@ -49,6 +52,11 @@ function calculationPayloadData(payload: unknown): unknown {
 function calculationPayloadMessage(payload: unknown, fallback: string): string {
   const error = recordValue(payload) && recordValue(payload.error) ? payload.error : null;
   return error && typeof error.message === 'string' ? error.message : fallback;
+}
+
+function retryAfterSeconds(payload: unknown): number {
+  const error = recordValue(payload) && recordValue(payload.error) ? payload.error : null;
+  return error && typeof error.retryAfterSeconds === 'number' && error.retryAfterSeconds > 0 ? Math.min(60, error.retryAfterSeconds) : DEFAULT_RETRY_SECONDS;
 }
 
 function calculationPayloadIssues(payload: unknown): string[] {
@@ -84,6 +92,9 @@ const tabLabels: Record<Exclude<View, 'Inputs'>, string> = { 'What-If Analysis':
 const viewKeys = Object.keys(tabLabels) as Array<Exclude<View, 'Inputs'>>;
 /** Long enough that dragging a slider asks once, short enough to feel immediate. */
 const AUTO_CALCULATE_DELAY_MS = 300;
+/** How long to wait when the server says calculations are arriving too fast but not for how long. */
+const DEFAULT_RETRY_SECONDS = 5;
+const REMEMBERED_RESULTS = 60;
 
 const simulationTypeLabels: Record<string, string> = { 'what-if': 'ทดลองสถานการณ์', 'monte-carlo': 'จำลองความเป็นไปได้' };
 /* Display names for the engine's stress-scenario ids; the ids themselves never change. */
@@ -297,6 +308,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const contractImportHandled = useRef(false);
   const pendingSavedScoreRefresh = useRef<string | null>(null);
   const requestedSavedId = useRef<string | null>(null);
+  /** Results already received, so going back to a number does not ask for it again. */
+  const whatIfResults = useRef(new Map<string, { valuation: WhatIfResult; decomposition: WhatIfDecomposition }>());
+  const [retryAt, setRetryAt] = useState(0);
   const analyzeLatest = useRef<(automatic?: boolean) => void>(() => undefined);
   const openSavedLatest = useRef<(item: Saved, asked?: boolean) => void>(() => undefined);
   const analysisWorkspaceValue = useMemo(() => (
@@ -520,10 +534,19 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     // The same stock keeps the scenario being tried, so contracts can be compared on it.
     const current = workspace.scenarios[0];
     const keepScenario = workspace.symbol === asset.symbol && hasChosenContract(workspace) && current.targetPrice > 0;
-    clearResults();
-    setWorkspace(normalizeUiWorkspace(keepScenario ? { ...next, scenarios: next.scenarios.map((scenario, index) => index === 0
+    openContract(normalizeUiWorkspace(keepScenario ? { ...next, scenarios: next.scenarios.map((scenario, index) => index === 0
       ? { ...scenario, targetPrice: current.targetPrice, valuationDate: clampTargetDate(current.valuationDate, next.valuationDate, next.legs[0].expiration, today) }
       : scenario) } : next, today));
+  }
+  /** A contract the reader owns, at the cost they paid; today's chain only fills in the market side. */
+  function pickHeld(held: HeldOption, chain: OptionsChain | null) {
+    const next = applyPortfolioOptionHandoff(fresh(initialType), heldOptionContext(held, chain), today);
+    if (!next) { addToast({ title: 'สัญญานี้หมดอายุแล้ว เลือกสัญญาอื่น', type: 'error' }); return; }
+    openContract(normalizeUiWorkspace(chain ? { ...next, dataTimestamp: chain.asOf, dataStatus: chain.status === 'live' ? 'live' : chain.status === 'stale' ? 'stale' : 'delayed' } : next, today));
+  }
+  function openContract(next: SimulationWorkspace) {
+    clearResults();
+    setWorkspace(next);
     setSelectedLegId('portfolio'); setSaveStatus('Unsaved'); setPicking(false);
     window.scrollTo?.({ top: 0 });
   }
@@ -685,6 +708,14 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           if (!automatic) { setValidationErrors(prepared.issues); focusFirstValidationField(prepared.issues); }
           return;
         }
+        const key = JSON.stringify(prepared.data);
+        const show = (result: WhatIfResult, decomposition: WhatIfDecomposition) => {
+          setWhatIfResultKey(key); setValuation(result); setWhatIfDecomposition(decomposition); setWorkspace((current) => ({ ...current, resultSnapshot: { ...current.resultSnapshot, whatIf: result } }));
+          // Recalculating what was saved is not an edit.
+          setSaveStatus((current) => automatic && (current === 'Saved' || current === 'Saving') ? current : 'Unsaved');
+        };
+        const known = whatIfResults.current.get(key);
+        if (known) { show(known.valuation, known.decomposition); return; }
         const response = await fetch('/api/option-simulations/compute/what-if', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
@@ -692,6 +723,11 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           signal: controller.signal,
         });
         const payload: unknown = await response.json();
+        if (response.status === 429 && automatic) {
+          // The page asked too often, not the reader. Wait as told and ask again.
+          if (runId === calculationRunId.current) setRetryAt(Date.now() + retryAfterSeconds(payload) * 1_000);
+          return;
+        }
         if (!response.ok) {
           const issues = calculationPayloadIssues(payload);
           if (issues.length > 0) {
@@ -707,9 +743,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         const result = data.valuation;
         const decomposition = data.decomposition;
         if (runId !== calculationRunId.current) return;
-        setWhatIfResultKey(JSON.stringify(prepared.data)); setValuation(result); setWhatIfDecomposition(decomposition); setWorkspace((current) => ({ ...current, resultSnapshot: { ...current.resultSnapshot, whatIf: result } }));
-        // Recalculating what was saved is not an edit.
-        setSaveStatus((current) => automatic && (current === 'Saved' || current === 'Saving') ? current : 'Unsaved');
+        if (whatIfResults.current.size >= REMEMBERED_RESULTS) whatIfResults.current.clear();
+        whatIfResults.current.set(key, { valuation: result, decomposition });
+        show(result, decomposition);
       }
     } catch (cause) {
       if (!controller.signal.aborted && runId === calculationRunId.current) setOperationError(presentError(cause).message);
@@ -735,9 +771,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const autoKey = ready && whatIfEntitled && !picking && (tab === 'What-If Analysis' || tab === 'Details') ? whatIfInput.key : null;
   useEffect(() => {
     if (autoKey === null || autoKey === whatIfResultKey) return;
-    const timer = window.setTimeout(() => analyzeLatest.current(true), AUTO_CALCULATE_DELAY_MS);
+    const timer = window.setTimeout(() => analyzeLatest.current(true), Math.max(AUTO_CALCULATE_DELAY_MS, retryAt - Date.now()));
     return () => window.clearTimeout(timer);
-  }, [autoKey, whatIfResultKey]);
+  }, [autoKey, retryAt, whatIfResultKey]);
   useEffect(() => {
     const pendingId = pendingSavedScoreRefresh.current;
     if (!pendingId || workspace.id !== pendingId || tab !== 'Monte Carlo Simulation') return;
@@ -904,6 +940,8 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     ...(contractGaps.length > 0 ? missingContractNumbers(workspace) : []),
   ];
   const choosing = picking || !contractChosen;
+  // Comparing strikes only means something for one contract on its own.
+  const comparable = workspace.legs.length === 1 && workspace.stockQuantity === 0 && workspace.cashPosition === 0;
   const view = tab === 'Inputs' ? returnView : tab;
   const targetPercent = workspace.underlyingPrice ? (scenario.targetPrice / workspace.underlyingPrice - 1) * 100 : 0;
   const targetDays = Math.max(0, calendarDaysBetween(workspace.valuationDate, scenario.valuationDate));
@@ -963,6 +1001,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       {choosing && tab !== 'Inputs' && <>
         {errorNotice}
         <ContractPicker initialAsset={workspace.symbol ? { symbol: workspace.symbol, name: workspace.companyName, exchange: workspace.exchange ?? '' } : null} today={today} onPick={pickContract} onManual={enterManually} onCancel={contractChosen ? () => setPicking(false) : undefined} />
+        <HeldOptions today={today} onPick={pickHeld} />
         {!contractChosen && <section className={panel} data-testid="saved-simulations">
           <div className="flex min-w-0 items-center justify-between gap-3"><h2 className="text-base font-bold text-[var(--text)]">แบบจำลองของฉัน</h2>{saved.length > 3 && <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setSavedOpen(true)}>ดูทั้งหมด</Button>}</div>
           {savedState === 'loading' ? <div className="mt-2 h-14 rounded bg-[var(--surface-elevated)] motion-safe:animate-pulse" /> : savedState === 'error' ? <Button variant="outline" className="mt-2 min-h-11" onClick={() => void loadSaved()}>โหลดไม่สำเร็จ ลองใหม่</Button> : saved.length === 0 ? <p className="mt-1 text-sm text-[var(--text-muted)]">เมื่อกดบันทึก แบบจำลองจะมาอยู่ที่นี่</p> : savedList(saved.slice(0, 3))}
@@ -1014,6 +1053,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
             </div>
           </section>
           {valuation && <div className="lg:col-start-2 lg:row-start-2"><PayoffChart valuation={valuation} strikes={workspace.legs.map((leg) => leg.strike)} spot={workspace.underlyingPrice} target={scenario.targetPrice} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} /></div>}
+          {valuation && comparable && <div className="lg:col-span-2"><Fold title="เทียบกับราคาใช้สิทธิอื่น" testId="compare-contracts"><CompareContracts key={`${workspace.symbol}:${workspace.legs[0].expiration}:${workspace.legs[0].kind}:${workspace.legs[0].strike}`} workspace={workspace} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} onUse={(next) => openContract(normalizeUiWorkspace(next, today))} /></Fold></div>}
         </div>}
 
         {tab === 'Monte Carlo Simulation' && (!monteCarloEntitled ? <section className={panel}><h2 className="mb-3 text-base font-bold text-[var(--text)]">ออปชันนี้มีโอกาสกำไรแค่ไหน</h2><LockedNotice capability="simulator.monte_carlo" source="simulator.monte-carlo-preview" /></section> : <div className="grid min-w-0 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">

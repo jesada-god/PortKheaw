@@ -41,6 +41,9 @@ let container: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let computes: Array<{ url: string; input: Parameters<typeof computeWhatIf>[0] }>;
 let saved: unknown[];
+let held: unknown[];
+let compared: number;
+let refuse: number;
 const json = (body: unknown, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 function serve(iv: number | null = 0.4) {
@@ -51,7 +54,14 @@ function serve(iv: number | null = 0.4) {
     const envelope = { underlyingSymbol: 'AAPL', provider: 'x', asOf: NOW.toISOString(), timestampKind: 'receipt', status: 'delayed', delayedMinutes: 15, warnings: [], expirations: [EXPIRATION] };
     if (url.includes('/options/expirations')) return json({ data: envelope });
     if (url.includes('/options/chain')) return json({ data: { ...envelope, spot: SPOT, expiration: EXPIRATION, completeness: 1, calls: [90, 95, 100, 105, 110].map((strike) => contract(strike, iv)), puts: [] } });
+    if (url.includes('/compute/compare')) {
+      compared += 1;
+      const { inputs } = JSON.parse(String(init?.body)) as { inputs: Array<Parameters<typeof computeWhatIf>[0]> };
+      return json({ data: { valuations: inputs.map((input) => computeWhatIf(input).valuation) }, error: null });
+    }
+    if (url.includes('/api/option-simulations/positions')) return json({ data: { items: held } });
     if (url.includes('/compute/what-if')) {
+      if (refuse > 0) { refuse -= 1; return json({ data: null, error: { code: 'rate-limited', message: 'คุณส่งคำขอถี่เกินไป', retryable: true, retryAfterSeconds: 3 } }, 429); }
       const { input } = JSON.parse(String(init?.body)) as { input: Parameters<typeof computeWhatIf>[0] };
       computes.push({ url, input });
       return json({ data: computeWhatIf(input), error: null });
@@ -95,7 +105,7 @@ beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   vi.stubGlobal('confirm', vi.fn(() => true));
   localStorage.clear();
-  computes = []; saved = [];
+  computes = []; saved = []; held = []; compared = 0; refuse = 0;
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -152,6 +162,98 @@ describe('choosing a contract and reading the answer', () => {
     await press(button('ดูผล'), 1_000);
     expect(computes[0].input.legs[0].impliedVolatility).toBeCloseTo(0.4);
     expect(one('what-if-results')).not.toBeNull();
+  });
+});
+
+describe('contracts the reader already holds', () => {
+  const HELD = { id: 'p:1', portfolioName: 'หลัก', symbol: 'AAPL', optionKind: 'call', side: 'long', strike: 105, expiration: EXPIRATION, contracts: 3, multiplier: 100, premium: 2.5 };
+
+  it('simulates at the price they paid, not at the price quoted now', async () => {
+    held = [HELD];
+    serve();
+    await open();
+    await press(button(/^AAPL Call \$105/), 1_000);
+    expect(one('contract-summary')?.textContent).toContain('ซื้อ Call $105');
+    expect(computes[0].input.legs[0]).toMatchObject({ entryPremium: 2.5, quantity: 3, side: 'buy', impliedVolatility: 0.4 });
+    expect(computes[0].input.spot).toBe(SPOT);
+  });
+
+  it('says that its own column uses the price paid when other strikes are compared', async () => {
+    held = [HELD];
+    serve();
+    await open();
+    await press(button(/^AAPL Call \$105/), 1_000);
+    await press(button('เทียบกับราคาใช้สิทธิอื่น'), 1_500);
+    expect(one('compare-contracts')?.textContent).toContain('คิดจากต้นทุนของคุณ');
+  });
+
+  it('keeps a sold contract sold', async () => {
+    held = [{ ...HELD, side: 'short' }];
+    serve();
+    await open();
+    await press(button(/^AAPL Call \$105/), 1_000);
+    expect(computes[0].input.legs[0].side).toBe('sell');
+  });
+
+  it('shows nothing when nothing is held', async () => {
+    serve();
+    await open();
+    expect(one('held-options')).toBeNull();
+  });
+});
+
+describe('comparing strikes', () => {
+  it('answers for every column in one request and matches the single calculation', async () => {
+    serve();
+    await open();
+    await chooseContract();
+    await wait(1_000);
+    await press(button('เทียบกับราคาใช้สิทธิอื่น'), 1_500);
+    expect(compared).toBe(1);
+    expect([...one('compare-table')!.querySelectorAll('thead th')].map((cell) => cell.textContent)).toEqual(['$100', '$105ที่เลือกไว้', '$110']);
+    const shown = one('compare-table')!.querySelector('tbody tr td')!.textContent;
+    await press([...container.querySelectorAll('button')].find((item) => item.getAttribute('aria-label')?.endsWith('$100'))!, 1_500);
+    expect(one('contract-summary')?.textContent).toContain('ซื้อ Call $100');
+    // The number promised in the table is the number the reader gets.
+    const single = Number(one('what-if-results')?.dataset.projectedPnl);
+    expect(shown).toContain(Math.abs(single).toLocaleString('en-US', { maximumFractionDigits: Math.abs(single) >= 100 ? 0 : 2 }));
+  });
+
+  it('says so when it borrows the volatility the reader typed', async () => {
+    serve(null);
+    await open('pro');
+    await chooseContract();
+    await type(container.querySelector<HTMLInputElement>('[data-validation-path="legs.0.impliedVolatility"]')!, '40');
+    await press(button('ดูผล'), 1_000);
+    await press(button('เทียบกับราคาใช้สิทธิอื่น'), 1_500);
+    expect(one('compare-contracts')?.textContent).toContain('ใช้ IV ที่คุณกรอกไว้กับทุกสัญญา');
+  });
+});
+
+describe('when calculations arrive too fast', () => {
+  it('waits and asks again without showing the reader an error', async () => {
+    serve();
+    refuse = 1;
+    await open();
+    await chooseContract();
+    await wait(1_000);
+    expect(one('what-if-results')).toBeNull();
+    expect(container.textContent).not.toContain('ถี่เกินไป');
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    await wait(3_000);
+    expect(one('what-if-results')).not.toBeNull();
+  });
+
+  it('does not ask twice for a number it already has', async () => {
+    serve();
+    await open();
+    await chooseContract();
+    await wait(1_000);
+    const slider = container.querySelector<HTMLInputElement>('input[type="range"]')!;
+    await type(slider, '8'); await wait(1_000);
+    await type(slider, '0'); await wait(1_000);
+    expect(computes).toHaveLength(2);
+    expect(one('what-if-results')?.getAttribute('aria-busy')).toBe('false');
   });
 });
 

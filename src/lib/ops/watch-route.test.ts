@@ -26,7 +26,7 @@ describe('watching a route', () => {
     'analytics/financials/[symbol]', 'analytics/key-statistics/[symbol]', 'analytics/options-signal/[symbol]', 'analytics/valuation/[symbol]',
     'market/chart-levels', 'market/fx', 'market/industry/[slug]/chart', 'market/overview/section', 'market/session/[symbol]',
     'stock-context/[symbol]', 'stock-plans', 'stock-plans/[id]', 'tools/planner-price/[symbol]', 'option-simulations',
-    'option-simulations/[id]', 'option-simulations/compute/what-if', 'option-simulations/compute/monte-carlo', 'translate/company-profile',
+    'option-simulations/[id]', 'option-simulations/compute/what-if', 'option-simulations/compute/compare', 'option-simulations/positions', 'option-simulations/compute/monte-carlo', 'translate/company-profile',
   ])('%s is watched', (route) => {
     const source = readFileSync(`app/api/${route}/route.ts`, 'utf8');
     expect(source).toContain('watchRoute(');
