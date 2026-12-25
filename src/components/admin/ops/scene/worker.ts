@@ -17,7 +17,7 @@ type Mood = 'walk' | 'work' | 'eat' | 'dance' | 'gasp' | 'run' | 'fix' | 'cheer'
 export const LIFE: Readonly<Record<OpsServiceId, readonly [Point, Point, readonly [number, number, number], Job, Food]>> = {
   price: [[0.42, -0.26], [0.42, 0.4], [196, 190, 40], 'chart', 'onigiri'],
   chart: [[0.42, -0.04], [0.42, 0.42], [62, 196, 180], 'hammer', 'boba'],
-  alpaca: [[-0.3, 0.42], [0.36, 0.42], [96, 176, 208], 'chart', 'donut'],
+  options: [[-0.3, 0.42], [0.36, 0.42], [96, 176, 208], 'chart', 'donut'],
   news: [[0.42, -0.26], [0.42, 0.32], [226, 140, 50], 'paper', 'ramen'],
   gemini: [[0.42, -0.02], [0.42, -0.4], [164, 92, 216], 'laptop', 'donut'],
   pay: [[-0.08, 0.42], [0.4, 0.42], [222, 92, 150], 'coin', 'onigiri'],

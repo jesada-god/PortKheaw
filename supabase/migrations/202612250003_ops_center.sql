@@ -19,7 +19,7 @@ begin;
 create table if not exists public.ops_events (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(),
-  service text not null check (service in ('price', 'chart', 'alpaca', 'news', 'gemini', 'pay', 'db', 'cron', 'web')),
+  service text not null check (service in ('price', 'chart', 'options', 'news', 'gemini', 'pay', 'db', 'cron', 'web')),
   stage text not null check (stage ~ '^[a-z0-9-]{1,40}$'),
   status text not null check (status in ('ok', 'slow', 'failed', 'empty', 'skipped')),
   ms integer check (ms >= 0),
@@ -37,7 +37,7 @@ create index if not exists ops_events_at_idx on public.ops_events (at);
 -- Every call is counted here, including those whose detail row was not kept.
 create table if not exists public.ops_minute (
   minute timestamptz not null,
-  service text not null check (service in ('price', 'chart', 'alpaca', 'news', 'gemini', 'pay', 'db', 'cron', 'web')),
+  service text not null check (service in ('price', 'chart', 'options', 'news', 'gemini', 'pay', 'db', 'cron', 'web')),
   stage text not null check (stage ~ '^[a-z0-9-]{1,40}$'),
   ok integer not null default 0,
   slow integer not null default 0,
@@ -62,7 +62,7 @@ create index if not exists ops_job_runs_job_idx on public.ops_job_runs (job, sta
 
 create table if not exists public.ops_incidents (
   id bigint generated always as identity primary key,
-  service text not null check (service in ('price', 'chart', 'alpaca', 'news', 'gemini', 'pay', 'db', 'cron', 'web')),
+  service text not null check (service in ('price', 'chart', 'options', 'news', 'gemini', 'pay', 'db', 'cron', 'web')),
   code text not null check (code ~ '^[A-Za-z0-9_-]{1,60}$'),
   level text not null check (level in ('slow', 'down')),
   headline text not null check (char_length(headline) between 1 and 120),
@@ -236,7 +236,7 @@ returns jsonb language sql stable security definer set search_path = '' as $$
       from public.ops_minute m
       where m.minute > now() - case when p_after is null then interval '60 minutes' else interval '10 minutes' end),
     'recent', (select coalesce(jsonb_agg(public.ops_event_view(r) order by r.id desc), '[]'::jsonb)
-      from unnest(array['price', 'chart', 'alpaca', 'news', 'gemini', 'pay', 'db', 'cron', 'web']) as s(service)
+      from unnest(array['price', 'chart', 'options', 'news', 'gemini', 'pay', 'db', 'cron', 'web']) as s(service)
       cross join lateral (
         select * from public.ops_events e
         where e.service = s.service and e.at > now() - case when s.service = 'news' then interval '3 hours' else interval '1 hour' end

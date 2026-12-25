@@ -5,20 +5,9 @@ import { usePathname } from 'next/navigation';
 import FloatingDock from './FloatingDock';
 import { OfflineNotice } from '@/src/components/ui/OfflineNotice';
 import { AppRuntime } from './AppRuntime';
+import { ServerSlot } from './ServerSlot';
 import { isAdminConsolePath, isAuthShellPath, withoutConsoleCode } from '@/src/lib/auth/paths';
 import { MAINTENANCE_PATH } from '@/src/lib/maintenance/maintenance-gate';
-
-/**
- * Holds something the server rendered. Never put it straight inside an HTML element.
- *
- * It reaches the browser as a stream and can still be loading when React starts
- * hydrating. An element that has to wait for its own child is started again, but
- * React does not go back to that element in the server's HTML, so it reports a
- * mismatch (error #418) and redraws the whole page. A component can wait safely.
- */
-function ServerSlot({ children }: { children: ReactNode }) {
-  return children;
-}
 
 /**
  * `banner` is a server-rendered global notice — today, the admin access-preview
@@ -84,10 +73,10 @@ export default function MainLayout({ children, banner, announcement, authenticat
     return (
       <div className="min-h-dvh w-full max-w-full overflow-x-clip bg-[var(--bg)] font-sans text-[var(--text)]">
         <AppRuntime />
-        {banner}
+        <ServerSlot>{banner}</ServerSlot>
         <OfflineNotice />
-        {children}
-        {announcement}
+        <ServerSlot>{children}</ServerSlot>
+        <ServerSlot>{announcement}</ServerSlot>
       </div>
     );
   }

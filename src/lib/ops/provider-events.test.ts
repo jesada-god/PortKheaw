@@ -10,7 +10,7 @@ it('sorts providers into services', () => {
   expect(serviceOfProvider('polygon', 'quote')).toBe('price');
   expect(serviceOfProvider('yahoo-finance-chart', 'quote-fallback')).toBe('price');
   expect(serviceOfProvider('yahoo-finance-chart', 'candles-1d')).toBe('chart');
-  expect(serviceOfProvider('alpaca-options-data', 'options-snapshots')).toBe('alpaca');
+  expect(serviceOfProvider('alpaca-options-data', 'options-snapshots')).toBe('options');
   expect(serviceOfProvider('finnhub', 'quote')).toBeNull();
 });
 it('does not call a mistyped symbol or a missing plan feature a failure', async () => {

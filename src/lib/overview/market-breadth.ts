@@ -235,14 +235,14 @@ async function calculateMarketBreadthSnapshot(now: Date): Promise<MarketBreadth>
     const breadth = await calculateBreadth(now);
     const complete = breadth.status === 'ready';
     recordOpsEvent({
-      service: 'alpaca', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt,
+      service: 'options', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt,
       status: complete ? 'ok' : 'slow', code: complete ? null : 'incomplete',
       meta: { usable: breadth.validCount, universe: breadth.universeCount },
     });
     return breadth;
   } catch (cause) {
     recordOpsEvent({
-      service: 'alpaca', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt, status: 'failed', code: 'no_usable_data',
+      service: 'options', stage: 'breadth', provider: 'alpaca', ms: Date.now() - startedAt, status: 'failed', code: 'no_usable_data',
     });
     throw cause;
   }

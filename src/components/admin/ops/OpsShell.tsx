@@ -7,6 +7,7 @@ import { Suspense, use, useEffect, useRef, useState, type ReactNode } from 'reac
 import {
   Activity, FlaskConical, Home, LifeBuoy, LogOut, Megaphone, MoreHorizontal, ReceiptText, ScrollText, Search, ShieldCheck, Wallet, type LucideIcon,
 } from 'lucide-react';
+import { ServerSlot } from '@/src/components/layout/ServerSlot';
 import { isNavItemActive } from '@/src/config/navigation';
 import { marketSession } from '@/src/lib/market-data/market-session';
 
@@ -79,7 +80,7 @@ export function OpsShell({ counts, children }: { counts: Promise<OpsCounts | nul
             </button>
             <Clock />
           </div>
-          <main className="ops-main">{children}</main>
+          <main className="ops-main"><ServerSlot>{children}</ServerSlot></main>
         </div>
       </div>
       <nav className="ops-dock" aria-label="เมนูผู้ดูแล (มือถือ)">

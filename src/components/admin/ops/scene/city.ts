@@ -15,13 +15,13 @@ type P2 = readonly [number, number];
 type Project = (X: number, Y: number, Z?: number) => P2;
 
 const AT: Readonly<Record<OpsServiceId, P2>> = {
-  gemini: [-1, -1], pay: [0, -1], cron: [1, -1], chart: [-1, 0], db: [1, 0], price: [-1, 1], news: [0, 1], web: [1, 1], alpaca: [2, 0],
+  gemini: [-1, -1], pay: [0, -1], cron: [1, -1], chart: [-1, 0], db: [1, 0], price: [-1, 1], news: [0, 1], web: [1, 1], options: [2, 0],
 };
 const TOP: Readonly<Record<OpsServiceId, number>> = {
-  gemini: 0.92, pay: 0.56, cron: 0.74, chart: 0.66, db: 0.6, price: 0.62, news: 0.42, web: 0.66, alpaca: 0.6,
+  gemini: 0.92, pay: 0.56, cron: 0.74, chart: 0.66, db: 0.6, price: 0.62, news: 0.42, web: 0.66, options: 0.6,
 };
 /** The annex is behind the database, so its road goes round by the street. */
-const ROAD: Partial<Record<OpsServiceId, readonly P2[]>> = { alpaca: [[0.36, 0.36], [0.5, 0.5], [1.5, 0.5], [1.86, 0.14]] };
+const ROAD: Partial<Record<OpsServiceId, readonly P2[]>> = { options: [[0.36, 0.36], [0.5, 0.5], [1.5, 0.5], [1.86, 0.14]] };
 const K = 0.56;
 
 const roadOf = (id: OpsServiceId): readonly P2[] => ROAD[id] ?? [[AT[id][0] * 0.3, AT[id][1] * 0.3], [AT[id][0] * 0.74, AT[id][1] * 0.74]];
@@ -193,7 +193,7 @@ const BUILDING: Readonly<Record<OpsServiceId, (kit: Kit, X: number, Y: number, w
     box(A, Q, 0.07, 0.022, 0.022, z + H + 0.12 + m, PALE);
     box(A, Q, z + m, 0.12, 0.12, H, up ? GREEN : [236, 160, 88]);
   }),
-  alpaca: ({ box, poly, shade, I, t }, X, Y, well) => {
+  options: ({ box, poly, shade, I, t }, X, Y, well) => {
     // The whole market at a glance: a board of tiles.
     box(X, Y, 0.07, 0.44, 0.07, 0.42, [38, 58, 70]);
     const F = (u: number, v: number) => I(X - 0.22 + u * 0.44, Y + 0.035, 0.07 + v * 0.42);

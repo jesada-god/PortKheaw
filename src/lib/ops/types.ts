@@ -1,6 +1,6 @@
 /** The nine services the operations centre watches. The order is the drawing order. */
 export const OPS_SERVICES = [
-  'price', 'chart', 'alpaca', 'news', 'gemini', 'pay', 'db', 'cron', 'web',
+  'price', 'chart', 'options', 'news', 'gemini', 'pay', 'db', 'cron', 'web',
 ] as const;
 export type OpsServiceId = typeof OPS_SERVICES[number];
 

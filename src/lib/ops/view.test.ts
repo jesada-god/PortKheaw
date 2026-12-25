@@ -74,6 +74,6 @@ it('says what happened in words', () => {
 
 it('names no supplier in a file the browser loads', () => {
   for (const file of ['view.ts', 'failure-text.ts']) {
-    expect(readFileSync(`src/lib/ops/${file}`, 'utf8')).not.toMatch(/polygon|yahoo|alpaca (?!')|stripe|supabase|vercel|google/i);
+    expect(readFileSync(`src/lib/ops/${file}`, 'utf8')).not.toMatch(/polygon|yahoo|alpaca|stripe|supabase|vercel|google/i);
   }
 });

@@ -32,7 +32,7 @@ export const OPS_JOB_RULES: Readonly<Record<OpsJobId, OpsJobRule>> = {
 
 /** Whose failure can explain whose. */
 const UPSTREAM: Readonly<Record<OpsServiceId, readonly OpsServiceId[]>> = {
-  price: [], chart: [], alpaca: [], db: [],
+  price: [], chart: [], options: [], db: [],
   cron: ['db'],
   news: ['db', 'cron'],
   gemini: ['db', 'cron', 'news'],
@@ -176,19 +176,19 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
     return general('chart', rows, near, 0.95, 4_000);
   }
 
-  function alpaca(): Draft {
-    const rows = rowsOf('alpaca');
-    const near = windowOf('alpaca', 10);
-    if (!rows.length && !near.total) return noData('alpaca');
+  function options(): Draft {
+    const rows = rowsOf('options');
+    const near = windowOf('options', 10);
+    if (!rows.length && !near.total) return noData('options');
     const latest = rows[0];
     const limited = rows.slice(0, 10).filter((row) => row.code === 'rate-limited' || row.code === 'http_429').length;
     const refused = latest?.status === 'failed'
       && ['provider-unauthorized', 'forbidden', 'http_401', 'http_403', 'no_usable_data', 'circuit_open'].includes(latest.code ?? '');
     if (refused || limited >= 2 || leading(rows, (row) => row.status === 'failed') >= 3) {
-      return failing('alpaca', rows, 'ข้อมูลออปชันและภาพรวมตลาดอาจไม่อัปเดต');
+      return failing('options', rows, 'ข้อมูลออปชันและภาพรวมตลาดอาจไม่อัปเดต');
     }
-    if (latest?.code === 'incomplete') return draft('alpaca', 'slow', 'ได้หุ้นไม่ครบ', 'ภาพรวมตลาดคิดจากหุ้นบางส่วน', { code: 'incomplete' });
-    return general('alpaca', rows, near, 0.95, 8_000);
+    if (latest?.code === 'incomplete') return draft('options', 'slow', 'ได้หุ้นไม่ครบ', 'ภาพรวมตลาดคิดจากหุ้นบางส่วน', { code: 'incomplete' });
+    return general('options', rows, near, 0.95, 8_000);
   }
 
   function news(): Draft {
@@ -317,7 +317,7 @@ export function evaluateOps(input: { evidence: OpsEvidence; store: OpsStoreData;
     return general('web', rows, near, 0.99, 5_000);
   }
 
-  const drafts = [price(), chart(), alpaca(), news(), gemini(), pay(), db(), cron(), web()];
+  const drafts = [price(), chart(), options(), news(), gemini(), pay(), db(), cron(), web()];
   const byId = new Map(drafts.map((entry) => [entry.id, entry]));
   const services = OPS_SERVICES.map((id): OpsServiceState => {
     const { own, ...state } = byId.get(id)!;

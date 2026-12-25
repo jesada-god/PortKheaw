@@ -18,7 +18,7 @@ describe('nothing observed is never healthy', () => {
     });
     const levels = Object.fromEntries(report.services.map((state) => [state.id, state.level]));
     expect(levels).toEqual({
-      price: 'none', chart: 'none', alpaca: 'none', news: 'none', gemini: 'none', pay: 'none', cron: 'none', web: 'none', db: 'ok',
+      price: 'none', chart: 'none', options: 'none', news: 'none', gemini: 'none', pay: 'none', cron: 'none', web: 'none', db: 'ok',
     });
     expect(report.services.find((state) => state.id === 'price')!.headline).toBe('ยังไม่มีข้อมูล');
     expect(report.measured).toBe(1);

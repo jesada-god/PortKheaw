@@ -12,11 +12,11 @@ import type {
 export interface OpsName { name: string; short: string; provider: string }
 /** Sent with the data, so no supplier's name is in a script a reader could load. */
 const PROVIDERS: Readonly<Record<OpsServiceId, string>> = {
-  price: 'Polygon · สำรอง Yahoo', chart: 'Yahoo', alpaca: 'Alpaca', news: 'Alpaca News', gemini: 'Google Gemini',
+  price: 'Polygon · สำรอง Yahoo', chart: 'Yahoo', options: 'Alpaca', news: 'Alpaca News', gemini: 'Google Gemini',
   pay: 'Stripe', db: 'Supabase', cron: 'Supabase cron · Vercel cron', web: 'Vercel',
 };
 const LABELS: Readonly<Record<OpsServiceId, readonly [name: string, short: string]>> = {
-  price: ['ราคาหุ้น', 'ราคา'], chart: ['กราฟ', 'กราฟ'], alpaca: ['ออปชัน+ภาพตลาด', 'ออปชัน'], news: ['แหล่งข่าว', 'ข่าว'],
+  price: ['ราคาหุ้น', 'ราคา'], chart: ['กราฟ', 'กราฟ'], options: ['ออปชัน+ภาพตลาด', 'ออปชัน'], news: ['แหล่งข่าว', 'ข่าว'],
   gemini: ['Gemini', 'Gemini'], pay: ['การชำระเงิน', 'ชำระเงิน'], db: ['ฐานข้อมูล', 'ฐานข้อมูล'], cron: ['งานตั้งเวลา', 'ตั้งเวลา'], web: ['หน้าเว็บ', 'เว็บ'],
 };
 const NAMES = Object.fromEntries(OPS_SERVICES.map((id) => [id, {

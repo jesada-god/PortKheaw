@@ -8,7 +8,7 @@ export const READER_ERRORS: ReadonlySet<string> = new Set(['invalid-request', 'i
 export function serviceOfProvider(provider: string, operation: string): OpsServiceId | null {
   if (provider === 'polygon') return 'price';
   if (provider.startsWith('yahoo')) return operation.includes('quote') ? 'price' : 'chart';
-  if (provider.startsWith('alpaca')) return 'alpaca';
+  if (provider.startsWith('alpaca')) return 'options';
   return null;
 }
 

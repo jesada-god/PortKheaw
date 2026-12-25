@@ -86,7 +86,7 @@ export function lightPath(event: Pick<OpsEventRow, 'service' | 'stage' | 'status
   const { service, stage } = event;
   if (event.status === 'failed') return ['core', service, 'core'];
   switch (service) {
-    case 'price': case 'chart': case 'alpaca': return [service, 'core', 'web'];
+    case 'price': case 'chart': case 'options': return [service, 'core', 'web'];
     case 'news': return stage === 'fetch' ? ['news', 'core', 'gemini'] : stage === 'dedupe' ? ['news', 'core', 'db'] : ['gemini', 'core', 'db'];
     case 'gemini': case 'pay': return [service, 'core', 'db'];
     case 'cron': return ['cron', 'core', JOB_TARGET[stage] ?? 'db'];
