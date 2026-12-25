@@ -143,7 +143,7 @@ function Notices({ view, lost }: { view: OpsLiveView; lost: OpsLost | null }) {
     <>
       {lost && <p className="ops-notice" role="status" data-testid="ops-lost">อ่านข้อมูลไม่ได้ตั้งแต่ {timeText(lost.since)} น. ภาพด้านล่างเป็นของเดิม · {TROUBLE_TEXT[lost.why]}</p>}
       {!lost && view.store === 'missing' && <p className="ops-notice" data-testid="ops-missing">ยังไม่ได้เปิดที่เก็บเหตุการณ์ (ต้องรัน SQL ก่อน) บริการที่ไม่มีหลักฐานอื่นจึงขึ้นว่า “ยังไม่มีข้อมูล”</p>}
-      {!lost && tight.length > 0 && <p className="ops-notice" data-testid="ops-tight">โควตาวันนี้ใกล้หมดหรือหมดแล้ว: {tight.map((row) => `${row.name} ${whole(row.today)}/${whole(row.limit!)}`).join(' · ')} · เริ่มนับใหม่ 07:00 น.</p>}
+      {!lost && tight.length > 0 && <p className="ops-notice" data-testid="ops-tight">โควตาวันนี้ใกล้หมดหรือหมดแล้ว: {tight.map((row) => `${row.name} ${whole(row.today)}/${whole(row.limit!)}`).join(' · ')} · ดูเวลากลับมาที่แท็บโควตา</p>}
       {!lost && view.store === 'unavailable' && <p className="ops-notice">อ่านที่เก็บเหตุการณ์ไม่ได้ตอนนี้ สถานะด้านล่างมาจากข้อมูลส่วนอื่นที่ยังอ่านได้</p>}
     </>
   );

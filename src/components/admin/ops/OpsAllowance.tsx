@@ -12,7 +12,7 @@ export function OpsAllowance({ view }: { view: OpsLiveView }) {
   const rows = allowances(view);
   return (
     <section className="ops-card ops-gap" data-testid="ops-usage">
-      <div className="ops-row"><h2 className="ops-h2">โควตาและการเรียกวันนี้</h2><span className="ops-dim">เริ่มนับใหม่ 07:00 น.</span></div>
+      <div className="ops-row"><h2 className="ops-h2">โควตาและการเรียกวันนี้</h2><span className="ops-dim">ตัวนับของเราเริ่มใหม่ 07:00 น.</span></div>
       {rows.length > 0 && <ul className="ops-allowance">{rows.map((row) => <Supplier key={row.id} row={row} now={view.at} />)}</ul>}
       {!view.usage?.length && <p className="ops-dim">{view.usage ? 'ยังไม่มีข้อมูล ตัวเลขจะขึ้นเมื่อเว็บเรียกบริการภายนอกครั้งแรก' : 'อ่านจำนวนการเรียกไม่ได้ตอนนี้'}</p>}
       <p className="ops-dim">นับทุกครั้งที่เซิร์ฟเวอร์เว็บเรียกออกไปจริง รวมการลองซ้ำ ไม่นับคำตอบที่ใช้ของเก่าในแคช ไม่รวมตัวส่งราคาสด และอาจขาดไปเล็กน้อยถ้าเซิร์ฟเวอร์ถูกปิดกลางทาง ส่วน {view.names.gemini.name} นับตามเพดานที่เราตั้งเอง เจ้าที่ไม่ทราบเพดาน ใส่เองได้ที่ค่า PROVIDER_DAILY_LIMITS</p>
