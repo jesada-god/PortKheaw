@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useTransition, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -84,6 +84,7 @@ import { HoldingCard } from './tracker/HoldingCard';
 import { OptionPositionCard } from './tracker/OptionPositionCard';
 import { PositionToolAction } from './PositionToolAction';
 import { PortfolioSummaryCard } from './tracker/PortfolioSummaryCard';
+import { usePanelContinuity } from './tracker/usePanelContinuity';
 import { PortfolioValueHistory } from './tracker/PortfolioValueHistory';
 import { PortfolioMoodKheaw } from './PortfolioMoodKheaw';
 import {
@@ -141,6 +142,8 @@ function transactionDate(value: string, timezone: string) {
   return new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })
     .format(parsed);
 }
+
+const HERO_SELECTOR = '[data-testid="portfolio-hero"]';
 
 /** One colour per asset class, all theme tokens, none of them a market direction. */
 const allocationColor: Record<AssetCategoryKey, string> = {
@@ -253,6 +256,7 @@ export function PortfolioClient({
   const [accountingOpen, setAccountingOpen] = useEntryState('portfolio-accounting', false);
   const [insightOpen, setInsightOpen] = useEntryState('portfolio-insight', false);
   const [overflowOpen, setOverflowOpen] = useState(false);
+  const { rootRef, depart, arrive } = usePanelContinuity();
 
   const prices = useMemo(
     () => Object.fromEntries(Object.entries(marketPrices).filter((entry): entry is [string, MarketPriceInput] => entry[1] != null)),
@@ -656,7 +660,10 @@ export function PortfolioClient({
     });
   }
 
+  const cardSelector = (portfolioId: string) => `[data-testid="portfolio-card-${portfolioId}"]`;
+
   function openPortfolio(portfolioId: string) {
+    if (screen.kind === 'home') depart(cardSelector(portfolioId));
     setSelectedPortfolioId(portfolioId);
     setExpandedKey(null);
     closeForm();
@@ -670,10 +677,15 @@ export function PortfolioClient({
   }
 
   function goHome() {
+    if (screen.kind === 'portfolio') depart(HERO_SELECTOR);
     setScreen({ kind: 'home' });
     setExpandedKey(null);
     // Once the overview is back on screen and tall enough to scroll.
-    window.requestAnimationFrame(() => window.scrollTo({ top: overviewScroll }));
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: overviewScroll });
+      // After the scroll: where the card is on screen is where the hero goes back to.
+      if (screen.kind === 'portfolio') arrive(cardSelector(screen.id));
+    });
   }
 
   function requestManager(kind: PortfolioManagerRequest['kind'], portfolioId?: string) {
@@ -825,6 +837,8 @@ export function PortfolioClient({
     : screen;
   // One level inside this page, so the arrow and the browser's Back close it alike.
   useBackLayer(activeScreen.kind !== 'home', goHome);
+  // Before paint, and only when a card has just been opened: see `openPortfolio`.
+  useLayoutEffect(() => { if (activeScreen.kind === 'portfolio') arrive(HERO_SELECTOR); }, [activeScreen.kind, arrive]);
   const detailPortfolio = activeScreen.kind === 'portfolio'
     ? portfolios.find((item) => item.id === activeScreen.id) ?? portfolio
     : portfolio;
@@ -891,7 +905,7 @@ export function PortfolioClient({
     onActionRequestHandled={handleOptionActionRequest}
   />;
 
-  return <main className="mx-auto w-full max-w-5xl space-y-4 overflow-x-clip p-3 sm:p-4 md:p-6">
+  return <main ref={rootRef} className="mx-auto w-full max-w-5xl space-y-4 overflow-x-clip p-3 sm:p-4 md:p-6">
     {!isOnline && <aside className="rounded-xl border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-3 text-sm text-[var(--warning)]">
       โหมดอ่านอย่างเดียวขณะออฟไลน์ — ปิดการเพิ่ม แก้ไข และลบเพื่อป้องกันข้อมูลขัดแย้ง
     </aside>}
