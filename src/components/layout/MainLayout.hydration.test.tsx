@@ -27,7 +27,8 @@ function streamed(node: ReactNode): ReactNode {
   } as unknown as ReactNode;
 }
 
-const NO_COUNTS = Promise.resolve(null);
+// Already arrived: `renderToString` cannot wait, and the badges are not what is tested here.
+const NO_COUNTS = Object.assign(Promise.resolve(null), { status: 'fulfilled', value: null });
 const layout = (slot: (node: ReactNode) => ReactNode) => (
   <MainLayout authenticated isAdmin={path.value.startsWith('/admin')} banner={slot(<p>banner</p>)} announcement={slot(<p>news</p>)}>
     {path.value.startsWith('/admin') ? <OpsShell counts={NO_COUNTS}>{slot(<h1>page</h1>)}</OpsShell> : slot(<h1>page</h1>)}
