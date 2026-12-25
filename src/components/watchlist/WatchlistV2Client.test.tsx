@@ -321,3 +321,32 @@ describe('watchlist v2 — several lists', () => {
     expect(actions.setWatchlistPinAction).toHaveBeenCalledWith('list-2', 'AAPL', true);
   });
 });
+
+describe('watchlist v2 — the preview sheet on a phone', () => {
+  const sheet = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
+
+  it('shows everything the row can say, and asks the server for nothing', () => {
+    render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: true } })]);
+    // The list's own live prices are already on their way. Only the tap is measured.
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    click('[data-testid="watchlist-card-AAPL"]');
+    const said = sheet()!.textContent ?? '';
+    for (const fact of [
+      'AAPL', 'Apple', '210.5', '1.01%', 'ทรงตัว', 'แนวรับ', '200', 'แนวต้าน', '220', '1,200,000', 'อีก 3 วัน',
+      'ข้อมูลบางส่วนของหุ้นตัวนี้ยังไม่ครบ', 'ตลาดกำลังซื้อขายอยู่',
+    ]) expect(said, fact).toContain(fact);
+    expect(sheet()!.querySelector('[data-testid="stock-peek-open"]')?.getAttribute('href')).toBe('/stock/AAPL');
+    // No list row has a real series, so there is no line to draw and none is invented.
+    expect(sheet()!.querySelector('[aria-label="กราฟราคาระหว่างวัน"]')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+
+  it('leaves the list as it was, with no row expanded underneath', () => {
+    render([row()]);
+    click('[data-testid="watchlist-card-AAPL"]');
+    expect(container.querySelector('[data-testid="watchlist-detail-AAPL"]')).toBeNull();
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    expect(sheet()).toBeNull();
+  });
+});
