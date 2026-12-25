@@ -13,6 +13,9 @@ import { MAX_LOGO_BYTES } from './logo-image';
 
 const LOOKUP_URL = 'https://api.logo.dev/v2/brands/logo';
 const DOWNLOAD_ORIGIN = 'https://img.logo.dev';
+/** Companies the provider does not find by ticker, looked up by their website instead. */
+const DOMAINS = new Map([['XOM', 'exxonmobil.com']]);
+export const logoDomain = (symbol: string): string | null => DOMAINS.get(symbol) ?? null;
 /** Generous: a company the provider has not drawn before can take several seconds. */
 const REQUEST_TIMEOUT_MS = 11_000;
 
@@ -64,8 +67,10 @@ export function createLogoSource(
   if (!secretKey) return null;
   return async (symbol, heldEtag) => {
     let step = 'lookup';
+    const domain = logoDomain(symbol);
+    const wanted = domain ? `domain=${domain}` : `ticker=${encodeURIComponent(symbol)}`;
     try {
-      const lookup = await request(`${LOOKUP_URL}?ticker=${encodeURIComponent(symbol)}`, {
+      const lookup = await request(`${LOOKUP_URL}?${wanted}`, {
         headers: { accept: 'application/json', authorization: `Bearer ${secretKey}` },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         cache: 'no-store',

@@ -1,5 +1,5 @@
 import { normalizeLogoImage } from './logo-image';
-import type { LogoSource } from './logo-source';
+import { logoDomain, type LogoSource } from './logo-source';
 import { isCurrentLogoVersion } from './logo-url';
 
 /**
@@ -44,6 +44,8 @@ interface LogoState {
   nextCheckAt: number;
   /** Why the last check brought no picture. A short code, never a message or URL. */
   reason?: string | null;
+  /** The website asked about instead of the ticker, if any. */
+  domain?: string | null;
 }
 
 export type ResolvedLogo =
@@ -148,7 +150,8 @@ export class LogoFiles {
       }
       return null;
     }
-    return due ? null : {
+    // "No logo" was the answer to another question if the website has changed since.
+    return due || (state.domain ?? null) !== logoDomain(symbol) ? null : {
       status: 'none', retryAfterMs: state.nextCheckAt - this.now(), reason: state.reason ?? null,
     };
   }
@@ -219,7 +222,7 @@ export class LogoFiles {
     const reason = fetched.status === 'unavailable' ? fetched.reason
       : image?.ok || fetched.status === 'unchanged' ? null : outcome;
     const state: LogoState = {
-      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason,
+      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason, domain: logoDomain(symbol),
     };
     await this.deps.storage.write(statePath(symbol), encodeJson(state), 'application/json');
     this.deps.log?.({
