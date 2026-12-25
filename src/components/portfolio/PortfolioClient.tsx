@@ -95,6 +95,8 @@ import {
 } from './tracker/SecondaryPanels';
 import { TrackerHero, type HeroAllocationSlice } from './tracker/TrackerHero';
 import { ViewToggle, type TrackerView } from './tracker/ViewToggle';
+import { useLiveValuation } from '@/src/hooks/useLiveValuation';
+import { withLiveInputs } from '@/src/lib/portfolio/live';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { usePortfolioPrivacy } from '@/src/hooks/usePortfolioPrivacy';
 import { SENSITIVE_VALUE_MASK } from '@/src/lib/privacy';
@@ -169,7 +171,7 @@ export function PortfolioClient({
   fx,
   timezone,
   marketDate,
-  session,
+  session: renderedSession,
   effectiveTier,
   assetTypes = {},
   companyNames = {},
@@ -251,13 +253,46 @@ export function PortfolioClient({
     () => Object.fromEntries(Object.entries(marketPrices).filter((entry): entry is [string, MarketPriceInput] => entry[1] != null)),
     [marketPrices],
   );
-  const summaries = useMemo(
+  const renderedSummaries = useMemo(
     () => Object.fromEntries(portfolios.map((item) => [
       item.id,
-      calculatePortfolio(item.transactions, prices, optionQuotes, undefined, session),
+      calculatePortfolio(item.transactions, prices, optionQuotes, undefined, renderedSession),
     ])),
-    [optionQuotes, portfolios, prices, session],
+    [optionQuotes, portfolios, prices, renderedSession],
   );
+  // The largest first: a very long list only follows its first thirty live.
+  const heldSymbols = useMemo(() => [...new Set(Object.values(renderedSummaries)
+    .flatMap((item) => item.holdings)
+    .sort((left, right) => (right.marketValue ?? 0) - (left.marketValue ?? 0))
+    .map((holding) => holding.symbol))], [renderedSummaries]);
+  const { prices: livePrices, session: liveSession } = useLiveValuation(heldSymbols, renderedSession);
+  const session = liveSession ?? renderedSession;
+  /*
+   * The same calculation at the prices that have moved since, on the session the
+   * page was rendered for: after the close that keeps the day's move about the
+   * day that just ended, and only the words, which read `session`, change.
+   */
+  const summaries = useMemo(
+    () => {
+      if (livePrices.size === 0) return renderedSummaries;
+      const now = withLiveInputs(prices, livePrices);
+      return Object.fromEntries(portfolios.map((item) => [
+        item.id,
+        calculatePortfolio(item.transactions, now, optionQuotes, undefined, renderedSession),
+      ]));
+    },
+    [livePrices, optionQuotes, portfolios, prices, renderedSession, renderedSummaries],
+  );
+  /** What a holding is sorted by: the rendered figures, so no row moves under the reader's thumb. */
+  const sortable = (portfolioId: string, holding: HoldingSummary) => {
+    const rendered = renderedSummaries[portfolioId]?.holdings.find((item) => item.symbol === holding.symbol) ?? holding;
+    return {
+      name: rendered.symbol,
+      value: rendered.marketValue,
+      todayChange: rendered.todayChange,
+      unrealizedGain: rendered.unrealizedGain,
+    };
+  };
   const summary = summaries[portfolio.id];
   /*
    * `portfolios` arrives ordered by (created_at, id) from the repository, which
@@ -1041,12 +1076,7 @@ export function PortfolioClient({
                         />}
                       </div>
                     </OptionPositionCard>)
-                    : sortAssets(group.holdings, sortKey, (entry) => ({
-                      name: entry.holding.symbol,
-                      value: entry.holding.marketValue,
-                      todayChange: entry.holding.todayChange,
-                      unrealizedGain: entry.holding.unrealizedGain,
-                    })).map((entry) => <HoldingCard
+                    : sortAssets(group.holdings, sortKey, (entry) => sortable(entry.portfolioId, entry.holding)).map((entry) => <HoldingCard
                       key={`${entry.portfolioId}-${entry.holding.symbol}`}
                       holding={entry.holding}
                       companyName={companyNames[entry.holding.symbol]}
@@ -1204,12 +1234,7 @@ export function PortfolioClient({
             {detailSummary.holdings.length === 0
               ? <p className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-6 text-center text-sm text-[var(--text-muted)]">ยังไม่มีหุ้นหรือ ETF ในพอร์ตนี้</p>
               : <div className="grid min-w-0 gap-3" data-testid="holdings-list">
-                {sortAssets(detailSummary.holdings, sortKey, (holding) => ({
-                  name: holding.symbol,
-                  value: holding.marketValue,
-                  todayChange: holding.todayChange,
-                  unrealizedGain: holding.unrealizedGain,
-                })).map((holding) => <HoldingCard
+                {sortAssets(detailSummary.holdings, sortKey, (holding) => sortable(detailPortfolio.id, holding)).map((holding) => <HoldingCard
                   key={holding.symbol}
                   holding={holding}
                   companyName={companyNames[holding.symbol]}

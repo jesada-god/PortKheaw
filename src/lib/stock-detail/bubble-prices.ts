@@ -15,6 +15,8 @@ export interface BubbleQuote {
   prevClose: number | null;
   /** Whether its market is in its main trading hours. */
   trading: boolean;
+  /** A US share, as opposed to a coin or a futures contract. */
+  us: boolean;
 }
 
 export interface BubblePrices {
@@ -28,7 +30,9 @@ export interface BubblePrices {
 interface Loaded { quote: BubbleQuote; open: boolean }
 
 const cache = new SharedRequestCache();
-const unavailable = (symbol: string): Loaded => ({ quote: { symbol, price: null, prevClose: null, trading: false }, open: false });
+const unavailable = (symbol: string, us: boolean): Loaded => ({
+  quote: { symbol, price: null, prevClose: null, trading: false, us }, open: false,
+});
 
 /** Crypto and futures: the loaders their own stock pages open with. */
 async function loadOutsideUsMarket(symbol: string, now: Date): Promise<Loaded> {
@@ -48,11 +52,12 @@ async function loadOutsideUsMarket(symbol: string, now: Date): Promise<Loaded> {
         price: value.data?.price ?? null,
         prevClose: value.data?.previousRegularClose ?? value.data?.previousClose ?? null,
         trading: open,
+        us: false,
       },
       open,
     };
   } catch {
-    return unavailable(symbol);
+    return unavailable(symbol, false);
   }
 }
 
@@ -67,13 +72,14 @@ export async function loadBubblePrices(symbols: readonly string[], now = new Dat
   const loaded = [
     ...listed.map((symbol): Loaded => {
       const price = shares?.get(symbol)?.display;
-      if (!price || price.price === null) return unavailable(symbol);
+      if (!price || price.price === null) return unavailable(symbol, true);
       return {
         quote: {
           symbol,
           price: price.price,
           prevClose: price.change === null ? null : price.price - price.change,
           trading: price.session === 'REGULAR',
+          us: true,
         },
         open: price.session !== 'CLOSED',
       };
@@ -82,7 +88,7 @@ export async function loadBubblePrices(symbols: readonly string[], now = new Dat
   ];
   return {
     open: loaded.some((item) => item.open),
-    stream: loaded.filter(({ quote }) => quote.trading && listed.includes(quote.symbol)).map(({ quote }) => quote.symbol),
+    stream: loaded.filter(({ quote }) => quote.us && quote.trading).map(({ quote }) => quote.symbol),
     quotes: loaded.map((item) => item.quote),
   };
 }

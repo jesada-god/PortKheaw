@@ -16,6 +16,8 @@ export interface FeedPrice {
   trading: boolean;
   /** It came from a live trade rather than from the last round of asking. */
   live: boolean;
+  /** A US share, which trades to the exchange's hours. */
+  us: boolean;
 }
 
 interface Answer {
@@ -23,7 +25,7 @@ interface Answer {
     open: boolean;
     /** The ones the live connection can follow right now. */
     stream?: string[];
-    quotes: Array<{ symbol: string; price: number | null; prevClose: number | null; trading?: boolean }>;
+    quotes: Array<{ symbol: string; price: number | null; prevClose: number | null; trading?: boolean; us?: boolean }>;
   } | null;
 }
 
@@ -59,7 +61,7 @@ export function startPriceFeed({ symbols: list, openMs, apply }: {
     const prevClose = closes.get(symbol);
     if (!prevClose || !stream.includes(symbol)) return;
     trades.set(symbol, { price, at: Date.now() });
-    apply(symbol, { price, prevClose, trading: true, live: true });
+    apply(symbol, { price, prevClose, trading: true, live: true, us: true });
   };
 
   const follow = (symbols: string[]) => {
@@ -114,6 +116,7 @@ export function startPriceFeed({ symbols: list, openMs, apply }: {
           prevClose: quote.prevClose,
           trading: quote.trading ?? false,
           live,
+          us: quote.us ?? false,
         });
       } else apply(symbol, null);
     }
