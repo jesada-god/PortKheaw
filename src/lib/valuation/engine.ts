@@ -5,7 +5,8 @@ import {
   adjustWeights, betaOf, cagr, clamp, costOfEquity, dcfPerShare, effectiveTaxRate, freeCashFlowToFirm, fullGrowthYears, impliedGrowth,
   median, normalizeWeights, residualIncomePerShare, returnOnCapital, terminalGrowth, weightedCostOfCapital, type DcfInput,
 } from './models';
-import type { Assumptions, MethodResult, Reason, UnavailableReason, ValuationResult } from './types';
+import { KEPT_FORMULA, type ProfileId, type Recipe } from './recipes';
+import type { BandKind, Assumptions, MarketFigures, MethodResult, Reason, RoughReason, UnavailableReason, ValuationResult } from './types';
 
 /** A month's last close, on today's split basis. Oldest first. */
 export interface MonthlyClose { date: string; close: number }
@@ -15,9 +16,13 @@ export interface PeerPoint {
   symbol: string;
   cik: string;
   sic: string;
+  profile?: ProfileId | null;
+  evEbitda?: number | null;
   pe: number | null;
   evSales: number | null;
   pAffo: number | null;
+  ps: number | null;
+  pb: number | null;
   /** Normal free-cash-flow margin, for what a young business may grow into. */
   margin: number | null;
 }
@@ -26,6 +31,8 @@ export interface CompanyInput {
   symbol: string;
   cik: string;
   sic: string;
+  /** `null` or absent: valued by industry code, as before profiles existed. */
+  profile?: ProfileId | null;
   /** The newest accounts filed BEFORE `date`. */
   fundamentals: Fundamentals;
   /** Every filing day known before `date`, oldest first. */
@@ -37,8 +44,10 @@ export interface CompanyInput {
 
 /** Past error of each method for each kind of company, from the backtest. */
 export type Calibration = {
+  /** Per kind of figure: the middle miss, over the square root of the share's yearly swing. */
+  band?: { width: Partial<Record<BandKind, number>> };
   useTuned: boolean;
-  errors: Partial<Record<Category, Partial<Record<MethodId, { error: number; samples: number }>>>>;
+  errors: Partial<Record<Category | ProfileId, Partial<Record<MethodId, { error: number; samples: number }>>>>;
 };
 
 const inRanges = (sic: string, ranges: readonly (readonly [number, number])[]) => {
@@ -57,6 +66,12 @@ function recent<T>(years: readonly FiscalYear[], read: (year: FiscalYear) => T |
 const flowMargin = (year: Flows): number | null => {
   const flow = freeCashFlowToFirm({ ...year, taxRate: effectiveTaxRate(year.tax, year.pretax) });
   return flow === null || year.revenue === null || year.revenue <= 0 ? null : flow / year.revenue;
+};
+/** Profit before interest, tax, depreciation and amortisation. */
+const ebitda = (year: Flows): number | null => year.operatingIncome === null || year.depreciation === null ? null : year.operatingIncome + year.depreciation;
+const ebitdaMargin = (year: Flows): number | null => {
+  const profit = ebitda(year);
+  return profit === null || year.revenue === null || year.revenue <= 0 ? null : profit / year.revenue;
 };
 const netMargin = (year: Flows): number | null => {
   const income = commonIncome(year);
@@ -107,6 +122,23 @@ export function classify(sic: string, item: Fundamentals): Category {
   return 'steady';
 }
 
+/** Yearly swing of the share price, from its monthly moves. */
+export function yearlySwing(closes: readonly MonthlyClose[], before: string): number | null {
+  const known = closes.filter((item) => item.date <= before && item.close > 0).slice(-C.band.months - 1);
+  const moves = known.slice(1).map((item, index) => Math.log(item.close / known[index]!.close));
+  if (moves.length < C.band.minMonths) return null;
+  const mean = moves.reduce((sum, move) => sum + move, 0) / moves.length;
+  const swing = Math.sqrt(moves.reduce((sum, move) => sum + (move - mean) ** 2, 0) / (moves.length - 1) * 12);
+  return swing > 0 ? swing : null;
+}
+
+/** `null` where no band is given: the figure itself is not to be relied on. */
+export function bandKind(rough: readonly RoughReason[]): BandKind | null {
+  if (rough.includes('far') || rough.includes('foreign')) return null;
+  if (rough.some((reason) => reason === 'all-methods' || reason === 'one-method' || reason === 'stand-in')) return 'pooled';
+  return rough.includes('wide') ? 'wide' : 'firm';
+}
+
 export function monthlyReturns(closes: readonly MonthlyClose[], before: string): Map<string, number> {
   const known = closes.filter((item) => item.date <= before).slice(-(C.beta.months + 1));
   const returns = new Map<string, number>();
@@ -139,6 +171,28 @@ export function ownMultiple(
 export const commonEquity = (item: { equity: number | null; preferred: number | null; preferredDividends: number | null }) =>
   item.equity === null || (item.preferred === null && (item.preferredDividends ?? 0) > 0) ? null : item.equity - (item.preferred ?? 0);
 
+/** The middle of the last few fiscal years' multiples, each at the first month-end after the report was out. */
+export function ownYearlyMultiple(
+  input: Pick<CompanyInput, 'closes' | 'date' | 'fundamentals'>, read: (year: FiscalYear) => number | null,
+  /** What lenders hold on top of the shares; `null` leaves the year out. */
+  netDebt: (year: FiscalYear) => number | null = () => 0,
+): number | null {
+  const now = input.fundamentals.shares;
+  const values = input.fundamentals.years.slice(-C.yearly.years).flatMap((year) => {
+    const total = read(year);
+    // A count in other units than today's is not comparable with it.
+    if (total === null || total <= 0 || !year.shares || !now || year.shares / now > 10 || now / year.shares > 10) return [];
+    const close = input.closes.find((item) => item.date <= input.date && days(year.end, item.date) >= C.yearly.reportedAfterDays);
+    if (!close || days(year.end, close.date) > C.yearly.reportedAfterDays + C.yearly.priceWithinDays) return [];
+    const owed = netDebt(year);
+    const multiple = owed === null ? null : (close.close * year.shares + owed) / total;
+    return multiple !== null && multiple > 0 && multiple <= C.yearly.max ? [multiple] : [];
+  });
+  return values.length >= C.yearly.minYears ? median(values) : null;
+}
+
+const netDebtOf = (item: { cash: number | null; securities: number | null; debt: number | null }) =>
+  item.debt === null || item.cash === null ? null : item.debt - item.cash - (item.securities ?? 0);
 const cashOf = (item: Fundamentals) => item.balance.cash === null ? null : item.balance.cash + (item.balance.securities ?? 0);
 const multipleOf = (price: number, per: number | null | undefined, max: number) =>
   per !== null && per !== undefined && per > 0 && price / per <= max ? price / per : null;
@@ -148,13 +202,20 @@ export function peerPoint(input: Omit<CompanyInput, 'closes'>): PeerPoint {
   const latest = input.earnings.at(-1);
   const cash = cashOf(item);
   const sales = item.ttm.revenue;
+  const common = commonEquity({ ...item.balance, preferredDividends: item.ttm.preferredDividends });
+  const profit = ebitda(item.ttm);
+  const enterprise = item.shares && netDebtOf(item.balance) !== null ? price * item.shares + netDebtOf(item.balance)! : null;
+  const evEbitda = enterprise !== null && enterprise > 0 && profit !== null && profit > 0 ? enterprise / profit : null;
   const evSales = item.shares && cash !== null && item.balance.debt !== null && sales !== null && sales > 0
     ? (price * item.shares + item.balance.debt - cash) / sales : null;
   return {
-    symbol: input.symbol, cik: input.cik, sic: input.sic,
+    symbol: input.symbol, cik: input.cik, sic: input.sic, profile: input.profile ?? null,
+    evEbitda: evEbitda !== null && evEbitda <= C.evEbitda.max ? evEbitda : null,
     pe: multipleOf(price, latest?.eps, C.pe.max),
     pAffo: multipleOf(price, latest?.affoPerShare, C.pAffo.max),
     evSales: evSales !== null && evSales > 0 && evSales <= C.evSales.max ? evSales : null,
+    ps: multipleOf(price, item.shares && sales !== null ? sales / item.shares : null, C.yearly.max),
+    pb: multipleOf(price, item.shares && common !== null ? common / item.shares : null, C.yearly.max),
     margin: normalRatio(item.years, flowMargin, isCyclical(input.sic, item.years)),
   };
 }
@@ -162,39 +223,89 @@ export function peerPoint(input: Omit<CompanyInput, 'closes'>): PeerPoint {
 /** The middle of the closest group with enough companies. Never includes the company itself. */
 export function peerMedian(
   peers: readonly PeerPoint[],
-  self: Pick<CompanyInput, 'cik' | 'sic'>,
+  self: Pick<CompanyInput, 'cik' | 'sic' | 'profile'>,
   read: (peer: PeerPoint) => number | null,
+  /** With `wholeMarket`, every company stands in when no industry group is large enough. */
+  wholeMarket = false,
 ): { value: number; count: number; sic: string } | null {
-  for (const digits of C.peers.sicDigits) {
-    const group = self.sic.slice(0, digits);
+  const groups = [
+    // The same kind of business in the same industry, then the same kind of business.
+    ...(self.profile ? [4, 3, 0].map((digits) => ({ sic: self.sic.slice(0, digits), profile: self.profile })) : []),
+    ...(wholeMarket ? [...C.peers.sicDigits, 0] : C.peers.sicDigits).map((digits) => ({ sic: self.sic.slice(0, digits), profile: null })),
+  ];
+  for (const group of groups) {
     // Two share classes of one company are one opinion.
     const values = new Map<string, number>();
     for (const peer of peers) {
-      const value = peer.cik === self.cik || !peer.sic.startsWith(group) ? null : read(peer);
+      const value = peer.cik === self.cik || !peer.sic.startsWith(group.sic) || (group.profile && peer.profile !== group.profile) ? null : read(peer);
       if (value !== null && !values.has(peer.cik)) values.set(peer.cik, value);
     }
-    if (values.size >= C.peers.min) return { value: median([...values.values()])!, count: values.size, sic: group };
+    if (values.size >= C.peers.min) return { value: median([...values.values()])!, count: values.size, sic: group.sic || (group.profile ?? '') };
   }
   return null;
 }
 
+const evenWeights = (ids: readonly MethodId[]) => {
+  const even = new Map(ids.map((id) => [id, 1 / ids.length] as const));
+  return { base: even, used: even, tuned: false };
+};
+
+const broad = (group: { sic: string }) => group.sic === '' ? { broad: true } : {};
+/** Kinds of company that are priced on their profit. */
+const EARNS: Partial<Record<Category, true>> = { 'fast-growth': true, steady: true, cyclical: true, financial: true };
+
 export function weightsFor(
-  category: Category, available: readonly MethodId[], calibration: Calibration,
+  category: Category, available: readonly MethodId[], calibration: Calibration, chosen?: { id: ProfileId; recipe: Recipe } | null,
 ): { base: Map<MethodId, number>; used: Map<MethodId, number>; tuned: boolean } {
-  const start = C.weights[category] as Partial<Record<MethodId, number>>;
+  const start: Partial<Record<MethodId, number>> = { ...C.backupWeights, ...(chosen?.recipe.weights ?? C.weights[category]) };
   const base = normalizeWeights(new Map(available.map((id) => [id, start[id]!] as const)));
-  const past = calibration.errors[category] ?? {};
+  const past = calibration.errors[chosen?.id ?? category] ?? {};
   const enough = calibration.useTuned && available.every((id) => (past[id]?.samples ?? 0) >= C.calibration.minSamples);
   return enough
     ? { base, used: adjustWeights(base, new Map(available.map((id) => [id, past[id]!.error] as const))), tuned: true }
     : { base, used: base, tuned: false };
 }
 
+/**
+ * The number to show. Methods within `maxSpread` of each other are averaged. Further
+ * apart, one extreme would drag the average, so the share's own past multiples decide:
+ * on past data they were closest to later prices. The exception is an own-past value
+ * over `maxSpread` times the price, where the weighted middle of all methods was
+ * closer. Measured in docs/fair-value.md.
+ */
+export function blendMethods(methods: readonly Pick<MethodResult, 'id' | 'value' | 'weight'>[], price: number): { value: number; wide: boolean } {
+  const sorted = [...methods].sort((a, b) => a.value - b.value);
+  const wide = sorted.at(-1)!.value > C.maxSpread * sorted[0]!.value;
+  const average = (items: typeof methods) =>
+    items.reduce((sum, item) => sum + item.value * item.weight, 0) / items.reduce((sum, item) => sum + item.weight, 0);
+  if (!wide) return { value: average(methods), wide };
+  const past = methods.filter((method) => method.id.startsWith('own-'));
+  if (past.length && average(past) <= C.maxSpread * price) return { value: average(past), wide };
+  let reached = 0;
+  const middle = sorted.find((method) => (reached += method.weight) >= 0.5 - 1e-9);
+  return { value: (middle ?? sorted.at(-1)!).value, wide };
+}
+
+/** The path through the formulas for a company of a known kind. Its weights come from the recipe. */
+function categoryFor(chosen: { id: ProfileId; recipe: Recipe }, byCode: Category, item: Fundamentals): Category {
+  const { weights, cycle } = chosen.recipe;
+  if ('own-paffo' in weights) return 'reit';
+  if ('residual-income' in weights) return 'financial';
+  if (byCode === 'unprofitable-growth') return byCode;
+  if (cycle) return 'cyclical';
+  const growth = revenueGrowth(item.years).start;
+  return growth !== null && growth >= C.category.fastGrowth ? 'fast-growth' : 'steady';
+}
+
+const isFar = (value: number, price: number) => value > C.farFromPrice * price || value * C.farFromPrice < price;
+
 export function valueCompany(input: CompanyInput, context: {
   peers: readonly PeerPoint[];
   market: readonly MonthlyClose[];
   riskFree: number;
   calibration: Calibration;
+  /** How each kind of business is valued. A kind left out is valued by industry code. */
+  recipes?: Partial<Record<ProfileId, Recipe>>;
 }): ValuationResult {
   const { fundamentals: item, price, date } = input;
   const statement = { periodEnd: item.periodEnd, filedAt: item.filedAt, form: item.form };
@@ -202,10 +313,15 @@ export function valueCompany(input: CompanyInput, context: {
   const unavailable = (reason: UnavailableReason, methods: MethodResult[] = []): ValuationResult =>
     ({ status: 'unavailable', reason, category, modelVersion: MODEL_VERSION, date, price, statement, methods });
   if (inRanges(input.sic, C.category.shellSic)) return unavailable('no-statements');
-  if (days(item.periodEnd, date) > C.staleDays) return unavailable('old-statements');
+  const age = days(item.periodEnd, date);
+  if (age > C.maxStaleDays) return unavailable('old-statements');
 
+  const recipe = input.profile ? context.recipes?.[input.profile] : undefined;
+  const chosen = recipe ? { id: input.profile!, recipe } : null;
   category = classify(input.sic, item);
-  const cyclical = category === 'cyclical';
+  if (chosen) category = categoryFor(chosen, category, item);
+  const profile = chosen?.id ?? (input.profile && KEPT_FORMULA[input.profile] === category ? input.profile : undefined);
+  const cyclical = category === 'cyclical' || recipe?.cycle === true;
   const growth = revenueGrowth(item.years);
   const { ttm, balance, shares } = item;
   const cash = cashOf(item);
@@ -215,22 +331,26 @@ export function valueCompany(input: CompanyInput, context: {
   const netIncomeMargin = normalRatio(item.years, netMargin, cyclical);
   const normalEps = netIncomeMargin !== null && ttm.revenue !== null && shares ? (ttm.revenue * netIncomeMargin) / shares : null;
   const ownPe = multipleOf(price, input.earnings.at(-1)?.eps, Number.POSITIVE_INFINITY);
+  let standIn = false;
   const values = new Map<MethodId, number>();
+  /** Every answer, the recipe's and the others', for when the recipe strays. */
+  const every = new Map<MethodId, number>();
   const reasons = new Map<MethodId, Reason>();
   const assumptions: Assumptions = {
-    category, riskFree: context.riskFree, beta, costOfEquity: required, terminalGrowth: terminal,
+    category, ...(profile ? { profile } : {}), riskFree: context.riskFree, beta, costOfEquity: required, terminalGrowth: terminal,
     growthStart: growth.start, growth3: growth.three, growth5: growth.five,
     netMargin: netIncomeMargin, normalEps, shares, cash, debt: balance.debt, revenue: ttm.revenue,
   };
   const add = (id: MethodId, value: number | null, reason: Reason) => {
     if (value === null || !Number.isFinite(value) || value <= 0) return;
-    values.set(id, value);
+    every.set(id, value);
+    if (standIn || !recipe || id in recipe.weights) values.set(id, value);
     reasons.set(id, reason);
   };
 
   /* --------------------------------------------------- discounted cash flow */
   let reverse: Omit<DcfInput, 'growth'> | null = null;
-  if (category === 'fast-growth' || category === 'steady' || cyclical || category === 'unprofitable-growth') {
+  if (category === 'fast-growth' || category === 'steady' || category === 'cyclical' || category === 'unprofitable-growth') {
     const young = category === 'unprofitable-growth';
     const mature = young ? peerMedian(context.peers, input, (peer) => peer.margin) : null;
     const margin = young ? flowMargin(ttm) : normalRatio(item.years, flowMargin, cyclical);
@@ -258,7 +378,7 @@ export function valueCompany(input: CompanyInput, context: {
     const sector = peerMedian(context.peers, input, (peer) => peer.pe);
     if (sector) add('sector-pe', sector.value * normalEps, { id: 'sector-pe', multiple: sector.value, count: sector.count, now: ownPe });
   }
-  if (category === 'unprofitable-growth' && ttm.revenue !== null && shares && cash !== null && balance.debt !== null) {
+  if ((recipe || category === 'unprofitable-growth') && ttm.revenue !== null && shares && cash !== null && balance.debt !== null) {
     const sector = peerMedian(context.peers, input, (peer) => peer.evSales);
     if (sector) {
       add('sector-ev-sales', (sector.value * ttm.revenue + cash - balance.debt) / shares, { id: 'sector-ev-sales', multiple: sector.value, count: sector.count });
@@ -277,6 +397,31 @@ export function valueCompany(input: CompanyInput, context: {
 
   /* -------------------------------------------------------- residual income */
   const common = commonEquity({ ...balance, preferredDividends: ttm.preferredDividends });
+  if (recipe && shares) {
+    const own = (id: 'own-ps' | 'own-pb', total: number | null, read: (year: FiscalYear) => number | null) => {
+      if (total === null || total <= 0) return;
+      const multiple = ownYearlyMultiple(input, read);
+      if (multiple !== null) add(id, (multiple * total) / shares, { id, multiple, now: (price * shares) / total });
+    };
+    own('own-ps', ttm.revenue, (year) => year.revenue);
+    own('own-pb', common, commonEquity);
+    if (common !== null && common > 0) {
+      const sector = peerMedian(context.peers, input, (peer) => peer.pb);
+      if (sector) add('sector-pb', (sector.value * common) / shares, { id: 'sector-pb', multiple: sector.value, count: sector.count });
+    }
+    const margin = normalRatio(item.years, ebitdaMargin, cyclical);
+    const owed = netDebtOf(balance);
+    if (margin !== null && margin > 0 && ttm.revenue !== null && owed !== null) {
+      const profit = margin * ttm.revenue;
+      const latest = ebitda(ttm);
+      assumptions.ebitdaMargin = margin;
+      const multiple = ownYearlyMultiple(input, ebitda, netDebtOf);
+      const now = latest !== null && latest > 0 ? (price * shares + owed) / latest : null;
+      if (multiple !== null) add('own-ev-ebitda', (multiple * profit - owed) / shares, { id: 'own-ev-ebitda', multiple, now });
+      const sector = peerMedian(context.peers, input, (peer) => peer.evEbitda ?? null);
+      if (sector) add('sector-ev-ebitda', (sector.value * profit - owed) / shares, { id: 'sector-ev-ebitda', multiple: sector.value, count: sector.count });
+    }
+  }
   if (category === 'financial' && common !== null && shares && required !== null) {
     const returns = item.years.flatMap((year, index) => {
       const before = item.years[index - 1];
@@ -298,29 +443,133 @@ export function valueCompany(input: CompanyInput, context: {
     }
   }
 
+  /* ------------------------------------------------------ the recipe checked */
+  // Far from the price, a recipe is more often wrong than the market; so is a single
+  // answer. The middle of everything that could be worked out was closer in both.
+  let pooled = false;
+  if (chosen && every.size > values.size) {
+    const own = [...values].map(([id, value]) => ({ id, value }));
+    const used = own.length ? weightsFor(category, own.map(({ id }) => id), context.calibration, chosen).used : null;
+    const first = used && blendMethods(own.map((method) => ({ ...method, weight: used.get(method.id)! })), price).value;
+    pooled = own.length < C.minMethods || first! > C.strayFromPrice * price || first! * C.strayFromPrice < price;
+    if (pooled) for (const [id, value] of every) values.set(id, value);
+  }
+
+  /* ------------------------------------------------------------- stand-ins */
+  // Each step runs only while there are fewer than two answers.
+  const short = () => values.size < C.minMethods;
+  const before = values.size;
+  standIn = true;
+  const lastEps = input.earnings.at(-1)?.eps ?? null;
+  if (short() && category in EARNS && !values.has('own-pe') && !values.has('sector-pe') && lastEps !== null && lastEps > 0) {
+    const own = ownMultiple(input, 'eps', C.pe);
+    if (own !== null) add('own-pe', own * lastEps, { id: 'own-pe', multiple: own, now: ownPe });
+    const sector = peerMedian(context.peers, input, (peer) => peer.pe, true);
+    if (sector) add('sector-pe', sector.value * lastEps, { id: 'sector-pe', multiple: sector.value, count: sector.count, now: ownPe, ...broad(sector) });
+  }
+  const perShare = (id: 'ps' | 'pb', total: number | null, read: (year: FiscalYear) => number | null) => {
+    if (!short() || total === null || total <= 0 || !shares) return;
+    const per = total / shares;
+    const own = ownYearlyMultiple(input, read);
+    if (own !== null) add(`own-${id}`, own * per, { id: `own-${id}`, multiple: own, now: price / per });
+    if (id === 'ps' && cash !== null && balance.debt !== null) {
+      // With debt known, sales are compared through EV/Sales: a plain P/S would
+      // hand shareholders what belongs to lenders.
+      const enterprise = values.has('sector-ev-sales') ? null : peerMedian(context.peers, input, (peer) => peer.evSales, true);
+      if (enterprise) {
+        add('sector-ev-sales', (enterprise.value * total + cash - balance.debt) / shares, { id: 'sector-ev-sales', multiple: enterprise.value, count: enterprise.count, ...broad(enterprise) });
+      }
+      return;
+    }
+    const sector = peerMedian(context.peers, input, (peer) => peer[id], true);
+    if (sector) add(`sector-${id}`, sector.value * per, { id: `sector-${id}`, multiple: sector.value, count: sector.count, ...broad(sector) });
+  };
+  const bySales = () => perShare('ps', ttm.revenue, (year) => year.revenue);
+  const byBook = () => perShare('pb', common, commonEquity);
+  // Money and buildings are measured by their book; everything else by its sales first.
+  for (const step of category === 'financial' || category === 'reit' ? [byBook, bySales] : [bySales, byBook]) step();
+  const stoodIn = values.size > before;
+
   /* ---------------------------------------------------------------- blend */
   const ids = [...values.keys()];
-  const weights = ids.length ? weightsFor(category, ids, context.calibration) : null;
+  const weights = !ids.length ? null : pooled ? evenWeights(ids) : weightsFor(category, ids, context.calibration, chosen);
   const methods = ids.map((id): MethodResult => ({ id, value: values.get(id)!, weight: weights!.used.get(id)!, baseWeight: weights!.base.get(id)! }))
     .sort((a, b) => b.weight - a.weight);
-  if (methods.length < C.minMethods) {
+  if (methods.length === 0) {
     const income = commonIncome(ttm);
     return unavailable(income !== null && income <= 0 ? 'losses' : 'not-enough-data', methods);
   }
-  const amounts = methods.map((method) => method.value);
-  if (Math.max(...amounts) > C.maxSpread * Math.min(...amounts)) return unavailable('methods-disagree', methods);
-
-  const value = methods.reduce((sum, method) => sum + method.value * method.weight, 0);
-  const chosen = methods.slice(0, 3).map((method) => reasons.get(method.id)!);
+  const blended = blendMethods(methods, price);
+  const { wide } = blended;
+  const value = pooled ? median(methods.map((method) => method.value))! : blended.value;
+  const rough: RoughReason[] = [
+    ...(pooled ? ['all-methods' as const] : []),
+    ...(isFar(value, price) ? ['far' as const] : []),
+    ...(wide ? ['wide' as const] : []),
+    ...(methods.length < C.minMethods ? ['one-method' as const] : []),
+    ...(stoodIn ? ['stand-in' as const] : []),
+    ...(age > C.staleDays ? ['old-statements' as const] : []),
+  ];
+  if (pooled) methods.sort((a, b) => Math.abs(Math.log(a.value / value)) - Math.abs(Math.log(b.value / value)));
+  const told = methods.slice(0, 3).map((method) => reasons.get(method.id)!);
   const implied = reverse && impliedGrowth(reverse, price);
   const past = growth.five ?? growth.three;
   if (implied !== null && implied !== undefined) assumptions.impliedGrowth = implied;
-  if (implied !== null && implied !== undefined && past !== null && Math.abs(implied - past) >= C.reverseDcf.tellingGap) {
-    // Speaks in place of the method that counts least; it never enters the average.
-    chosen.splice(-1, 1, { id: 'reverse-dcf', implied, past, years: growth.five !== null ? 5 : 3 });
+  if (implied !== null && implied !== undefined && past !== null) {
+    // What the price takes for granted. It never enters the average.
+    told.push({ id: 'reverse-dcf', implied, past, years: growth.five !== null ? 5 : 3 });
   }
+  const kind = bandKind(rough);
+  const swing = yearlySwing(input.closes, date);
+  const width = kind && swing !== null ? context.calibration.band?.width[kind] : undefined;
+  const reach = width ? Math.exp(width * Math.sqrt(swing!)) : null;
   return {
     status: 'available', value, price, date, modelVersion: MODEL_VERSION, statement, methods, assumptions,
-    tunedWeights: weights!.tuned, reasons: chosen,
+    ...(reach ? { band: { low: value / reach, high: value * reach } } : {}),
+    tunedWeights: weights!.tuned, reasons: told, rough,
+  };
+}
+
+/**
+ * A company with no accounts we can read, mostly foreign ones listed in New York:
+ * its last twelve months of profit and sales at what similar US companies trade at.
+ */
+export function valueFromFigures(input: Pick<CompanyInput, 'symbol' | 'cik' | 'sic' | 'price' | 'date' | 'profile'> & {
+  figures: MarketFigures; refusal: UnavailableReason;
+}, context: { peers: readonly PeerPoint[]; riskFree: number }): ValuationResult {
+  const { figures, price, date } = input;
+  const statement = figures.periodEnd === null ? null : { periodEnd: figures.periodEnd, filedAt: null, form: null };
+  const refuse = (reason: UnavailableReason): ValuationResult =>
+    ({ status: 'unavailable', reason, category: null, modelVersion: MODEL_VERSION, date, price, statement, methods: [] });
+  if (inRanges(input.sic, C.category.shellSic) || !statement) return refuse(input.refusal);
+  if (days(statement.periodEnd, date) > C.maxStaleDays) return refuse('old-statements');
+  const found: Array<{ value: number; weight: number; reason: Reason & { id: MethodId } }> = [];
+  const compare = (id: 'sector-pe' | 'sector-ps', per: number | null, read: (peer: PeerPoint) => number | null) => {
+    const sector = per !== null && per > 0 ? peerMedian(context.peers, input, read, true) : null;
+    if (!sector) return;
+    const shared = { multiple: sector.value, count: sector.count, ...broad(sector) };
+    found.push({
+      value: sector.value * per!, weight: id === 'sector-pe' ? C.weights.steady['sector-pe'] : C.backupWeights['sector-ps'],
+      reason: id === 'sector-pe' ? { id, ...shared, now: price / per! } : { id, ...shared },
+    });
+  };
+  compare('sector-pe', figures.eps, (peer) => peer.pe);
+  // A bank's sales are mostly interest, which says little about its worth.
+  if (!inRanges(input.sic, C.category.financialSic)) {
+    compare('sector-ps', figures.revenue !== null && figures.shares ? figures.revenue / figures.shares : null, (peer) => peer.ps);
+  }
+  if (found.length === 0) return refuse(figures.eps !== null && figures.eps <= 0 ? 'losses' : input.refusal);
+  const total = found.reduce((sum, item) => sum + item.weight, 0);
+  const methods = found.map(({ reason, value, weight }): MethodResult => ({ id: reason.id, value, weight: weight / total, baseWeight: weight / total }));
+  const { value, wide } = blendMethods(methods, price);
+  return {
+    status: 'available', value, price, date, modelVersion: MODEL_VERSION, statement, methods, tunedWeights: false,
+    reasons: found.map((item) => item.reason),
+    // Said to be foreign only where the filings showed it.
+    rough: [input.refusal === 'no-statements' ? 'stand-in' : 'foreign', ...(isFar(value, price) ? ['far' as const] : []), ...(wide ? ['wide' as const] : []), ...(methods.length < C.minMethods ? ['one-method' as const] : [])],
+    assumptions: {
+      category: null, riskFree: context.riskFree, beta: null, costOfEquity: null, terminalGrowth: terminalGrowth(context.riskFree),
+      growthStart: null, growth3: null, growth5: null, netMargin: null, normalEps: figures.eps, shares: figures.shares, cash: null, debt: null, revenue: figures.revenue,
+    },
   };
 }

@@ -8,7 +8,9 @@ import { observeJob } from '@/src/lib/ops/job';
 import { runValuationJob } from '@/src/lib/valuation/job';
 import { loadMonthlyCloses, PRICE_DELAY_MS } from '@/src/lib/valuation/sources/bars';
 import { createHttp } from '@/src/lib/valuation/sources/http';
+import { loadMarketFigures, loadNextYearEps } from '@/src/lib/valuation/sources/market-figures';
 import { loadMarketYields } from '@/src/lib/valuation/sources/market-yield';
+import { askProfiles, createProfileCall } from '@/src/lib/valuation/sources/profile-model';
 import { loadTreasuryYields } from '@/src/lib/valuation/sources/treasury';
 import { getValuationStore, ValuationStoreError } from '@/src/lib/valuation/store';
 import { CALIBRATION, VALUATION_UNIVERSE } from '@/src/lib/valuation/universe';
@@ -56,12 +58,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Valuation is not configured' }, { status: 503 });
     }
     const http = createHttp();
+    const sortCall = serverEnv.GEMINI_API_KEY ? createProfileCall(serverEnv.GEMINI_API_KEY, serverEnv.GEMINI_MODEL) : null;
     try {
       const report = await runValuationJob({
         store, session, calibration: CALIBRATION, universe: VALUATION_UNIVERSE,
         universeVersion: createHash('sha256').update(JSON.stringify(VALUATION_UNIVERSE)).digest('hex').slice(0, 16),
         sources: {
           sec, splits: (symbol) => loadShareSplits(symbol), yields: () => loadTreasuryYields(http, loadMarketYields),
+          ...(sortCall ? { profiles: (companies) => askProfiles(companies, sortCall) } : {}),
+          outlook: (symbols) => loadNextYearEps(symbols),
+          figures: (symbol) => loadMarketFigures(symbol),
           closes: (symbols, day, from) => loadMonthlyCloses(symbols, { http, keyId, secretKey, session: day, from }),
         },
       });

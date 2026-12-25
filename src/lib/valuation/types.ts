@@ -1,4 +1,5 @@
 import type { Category, MethodId } from './config';
+import type { ProfileId } from './recipes';
 
 /** Money is in US dollars per share or US dollars; rates are fractions. */
 
@@ -15,19 +16,51 @@ export type UnavailableReason =
   | 'not-enough-data'
   | 'methods-disagree';
 
+/** Why a figure is only a rough one. */
+export type RoughReason =
+  /** The recipe alone strayed from the price or fell short, so every method had a say. */
+  | 'all-methods'
+  /** Several times above or below the price: more likely our error than the market's. */
+  | 'far'
+  /** The highest method is more than twice the lowest. */
+  | 'wide'
+  | 'one-method'
+  /** The accounts lack what the usual methods need, so sales or book value stood in. */
+  | 'stand-in'
+  | 'old-statements'
+  /** A foreign company, read from its last twelve months rather than from its filings. */
+  | 'foreign';
+
+/** Whole-company figures from the market, for a company whose filings do not state them. In US dollars. */
+export interface MarketFigures {
+  /** Every class of share, counted in the listed one. */
+  shares: number | null;
+  /** Last twelve months. */
+  eps: number | null;
+  revenue: number | null;
+  periodEnd: string | null;
+}
+
 export interface MethodResult { id: MethodId; value: number; weight: number; baseWeight: number }
 
 /** The numbers behind one "เพราะอะไร" sentence; the words are in presentation.ts. */
 export type Reason =
   | { id: 'dcf'; growth: number; value: number }
   | { id: 'own-pe' | 'own-paffo'; multiple: number; now: number | null }
-  | { id: 'sector-pe' | 'sector-paffo'; multiple: number; count: number; now: number | null }
-  | { id: 'sector-ev-sales'; multiple: number; count: number }
+  | { id: 'sector-pe' | 'sector-paffo'; multiple: number; count: number; now: number | null; broad?: boolean }
+  | { id: 'sector-ev-sales'; multiple: number; count: number; broad?: boolean }
+  | { id: 'own-ps' | 'own-pb'; multiple: number; now: number }
+  | { id: 'own-ev-ebitda'; multiple: number; now: number | null }
+  /** `broad`: no industry group was large enough, so this is the whole market. */
+  | { id: 'sector-ps' | 'sector-pb' | 'sector-ev-ebitda'; multiple: number; count: number; broad?: boolean }
   | { id: 'residual-income'; roe: number; required: number; book: number }
   | { id: 'reverse-dcf'; implied: number; past: number; years: number };
 
 export interface Assumptions {
-  category: Category;
+  /** `null` when there were no yearly accounts to tell it from. */
+  category: Category | null;
+  /** The kind of business whose recipe was used. Absent: sorted by industry code alone. */
+  profile?: ProfileId;
   riskFree: number;
   beta: number | null;
   costOfEquity: number | null;
@@ -48,12 +81,17 @@ export interface Assumptions {
   matureMargin?: number | null;
   impliedGrowth?: number;
   affoPerShare?: number;
+  /** Normal profit before interest, tax, depreciation and amortisation, over revenue. */
+  ebitdaMargin?: number;
   roe?: number;
   payout?: number;
   bookPerShare?: number;
 }
 
-export interface StatementRef { periodEnd: string; filedAt: string; form: string }
+/** How the figure was reached decides how far such figures have missed by. */
+export type BandKind = 'firm' | 'wide' | 'pooled';
+
+export interface StatementRef { periodEnd: string; filedAt: string | null; form: string | null }
 
 interface ResultBase {
   modelVersion: string;
@@ -67,12 +105,21 @@ export type ValuationResult =
   | ResultBase & {
     status: 'available';
     value: number;
+    /**
+     * Around `value`, as wide as figures like it have missed the price a year later by.
+     * Absent when the figure is too far from the price, or its kind was never tested.
+     */
+    band?: { low: number; high: number };
+    /** Analysts' mean EPS for the next fiscal year. Context only: never part of `value`. */
+    nextYearEps?: number;
     price: number;
     statement: StatementRef;
     methods: MethodResult[];
     assumptions: Assumptions;
     tunedWeights: boolean;
     reasons: Reason[];
+    /** Absent or empty: the usual methods agree. */
+    rough?: RoughReason[];
   }
   | ResultBase & { status: 'unavailable'; reason: UnavailableReason; category: Category | null; methods: MethodResult[] };
 

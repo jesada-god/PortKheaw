@@ -1,85 +1,462 @@
 {
-  "modelVersion": "pk-value-1",
+  "modelVersion": "pk-value-3",
   "periods": {
     "tuneTo": "2019-12-31",
     "testFrom": "2020-12-31"
   },
   "useTuned": true,
+  "band": {
+    "width": {
+      "firm": 0.5268793285653385,
+      "wide": 0.5597175596438991,
+      "pooled": 0.6050448446058093
+    }
+  },
   "errors": {
-    "steady": {
-      "dcf": {
-        "error": 0.4086271755985072,
-        "samples": 6607
-      },
+    "medtech": {
       "own-pe": {
-        "error": 0.2938823245034272,
-        "samples": 8306
+        "error": 0.38545032343428165,
+        "samples": 490
+      },
+      "own-ps": {
+        "error": 0.3381453093655434,
+        "samples": 530
+      },
+      "dcf": {
+        "error": 0.4902595278590456,
+        "samples": 456
+      }
+    },
+    "staples": {
+      "own-ps": {
+        "error": 0.26102874467692505,
+        "samples": 809
+      },
+      "dcf": {
+        "error": 0.33871552051233433,
+        "samples": 694
+      },
+      "sector-ev-sales": {
+        "error": 0.496813073892306,
+        "samples": 808
+      }
+    },
+    "insurer": {
+      "own-pe": {
+        "error": 0.22420186652604174,
+        "samples": 781
       },
       "sector-pe": {
-        "error": 0.34329215443919914,
-        "samples": 7997
+        "error": 0.2529212697966532,
+        "samples": 816
+      },
+      "own-pb": {
+        "error": 0.2136259497969313,
+        "samples": 761
+      }
+    },
+    "distributor": {
+      "dcf": {
+        "error": 0.42005188872184024,
+        "samples": 427
+      },
+      "own-ps": {
+        "error": 0.24670706879816656,
+        "samples": 483
+      },
+      "own-ev-ebitda": {
+        "error": 0.2466967465326483,
+        "samples": 371
+      },
+      "own-pe": {
+        "error": 0.24035669453393743,
+        "samples": 459
+      }
+    },
+    "industrial": {
+      "own-pe": {
+        "error": 0.2544679690849505,
+        "samples": 1179
+      },
+      "own-ev-ebitda": {
+        "error": 0.2704848971424387,
+        "samples": 967
+      },
+      "sector-pe": {
+        "error": 0.2763196334184883,
+        "samples": 1249
+      },
+      "sector-ev-ebitda": {
+        "error": 0.2726779705804927,
+        "samples": 1008
+      }
+    },
+    "retail": {
+      "own-pe": {
+        "error": 0.30325314061628555,
+        "samples": 1317
+      },
+      "own-ps": {
+        "error": 0.31064824284296166,
+        "samples": 1354
+      },
+      "dcf": {
+        "error": 0.39386924624407516,
+        "samples": 898
+      }
+    },
+    "vehicle": {
+      "own-ev-ebitda": {
+        "error": 0.27562187703220087,
+        "samples": 349
+      },
+      "own-pb": {
+        "error": 0.3008376390788756,
+        "samples": 355
+      },
+      "sector-ev-ebitda": {
+        "error": 0.2900120678842486,
+        "samples": 368
       }
     },
     "financial": {
-      "own-pe": {
-        "error": 0.27239403514481986,
-        "samples": 1769
-      },
       "residual-income": {
-        "error": 0.38664035641856254,
-        "samples": 1609
+        "error": 0.4754628600166431,
+        "samples": 489
       },
       "sector-pe": {
-        "error": 0.3495380364217001,
-        "samples": 1823
-      }
-    },
-    "fast-growth": {
-      "sector-pe": {
-        "error": 0.462889327772023,
-        "samples": 1552
+        "error": 0.33481076005023924,
+        "samples": 686
       },
       "own-pe": {
-        "error": 0.26002087358357234,
-        "samples": 1435
-      },
-      "dcf": {
-        "error": 0.8358876435272304,
-        "samples": 1107
+        "error": 0.26766857931390686,
+        "samples": 647
       }
     },
-    "unprofitable-growth": {
+    "leisure": {
+      "own-pe": {
+        "error": 0.28206477263356033,
+        "samples": 479
+      },
+      "own-ps": {
+        "error": 0.3251359945562856,
+        "samples": 582
+      },
       "dcf": {
-        "error": 0.7812080505543022,
-        "samples": 144
+        "error": 0.5099914066630574,
+        "samples": 475
+      },
+      "own-ev-ebitda": {
+        "error": 0.3201839523137164,
+        "samples": 455
+      }
+    },
+    "service": {
+      "own-ps": {
+        "error": 0.2645966264087489,
+        "samples": 544
+      },
+      "dcf": {
+        "error": 0.40278254471012026,
+        "samples": 445
+      },
+      "own-pe": {
+        "error": 0.2881040462575115,
+        "samples": 502
+      }
+    },
+    "health-service": {
+      "own-pe": {
+        "error": 0.33730509043620616,
+        "samples": 261
+      },
+      "own-ps": {
+        "error": 0.3028223881186239,
+        "samples": 265
+      },
+      "dcf": {
+        "error": 0.45455770807703066,
+        "samples": 238
+      }
+    },
+    "hardware": {
+      "own-ps": {
+        "error": 0.25080154522438064,
+        "samples": 488
+      },
+      "own-pe": {
+        "error": 0.30090477259396364,
+        "samples": 454
+      },
+      "own-ev-ebitda": {
+        "error": 0.28400029629661805,
+        "samples": 319
+      }
+    },
+    "toll": {
+      "dcf": {
+        "error": 0.34823805450325246,
+        "samples": 352
+      },
+      "sector-pe": {
+        "error": 0.22925302580626028,
+        "samples": 532
+      },
+      "own-pe": {
+        "error": 0.36636524283047167,
+        "samples": 510
+      }
+    },
+    "managed-care": {
+      "own-pe": {
+        "error": 0.4460448353484453,
+        "samples": 145
+      },
+      "sector-pe": {
+        "error": 0.3312676429009817,
+        "samples": 159
+      },
+      "own-pb": {
+        "error": 0.4444944157717194,
+        "samples": 159
+      }
+    },
+    "telecom-media": {
+      "own-ps": {
+        "error": 0.19408859266600675,
+        "samples": 338
+      },
+      "dcf": {
+        "error": 0.9036044579984094,
+        "samples": 267
       },
       "sector-ev-sales": {
-        "error": 0.8658149812679108,
-        "samples": 166
+        "error": 0.6948471855222563,
+        "samples": 330
       }
     },
-    "cyclical": {
-      "own-pe": {
-        "error": 0.39337622542828155,
-        "samples": 1518
+    "material": {
+      "own-ev-ebitda": {
+        "error": 0.29107417683328274,
+        "samples": 644
       },
+      "own-pb": {
+        "error": 0.2574274179620904,
+        "samples": 629
+      },
+      "sector-ev-ebitda": {
+        "error": 0.350055065335687,
+        "samples": 652
+      }
+    },
+    "pharma": {
       "dcf": {
-        "error": 0.5672257297146505,
-        "samples": 1021
+        "error": 0.5162596026950075,
+        "samples": 256
+      },
+      "own-ps": {
+        "error": 0.31263587046984587,
+        "samples": 312
+      },
+      "own-pe": {
+        "error": 0.27054097088705364,
+        "samples": 273
+      },
+      "own-ev-ebitda": {
+        "error": 0.3777914646450453,
+        "samples": 116
+      }
+    },
+    "freight": {
+      "own-ev-ebitda": {
+        "error": 0.1811442413414152,
+        "samples": 190
       },
       "sector-pe": {
-        "error": 0.3815879668648973,
-        "samples": 1401
+        "error": 0.26204549551079526,
+        "samples": 311
+      },
+      "sector-ev-ebitda": {
+        "error": 0.3606965938901121,
+        "samples": 210
+      },
+      "own-pe": {
+        "error": 0.20165718651983783,
+        "samples": 296
+      }
+    },
+    "utility": {
+      "own-pe": {
+        "error": 0.2500525182849754,
+        "samples": 446
+      },
+      "own-pb": {
+        "error": 0.18184239372074879,
+        "samples": 446
+      }
+    },
+    "chip": {
+      "own-pe": {
+        "error": 0.3208099002376779,
+        "samples": 419
+      },
+      "own-ps": {
+        "error": 0.3170532931068727,
+        "samples": 438
+      },
+      "dcf": {
+        "error": 0.5056671468856981,
+        "samples": 341
+      }
+    },
+    "software": {
+      "own-pe": {
+        "error": 0.2919981245553469,
+        "samples": 349
+      },
+      "own-ps": {
+        "error": 0.3044928805154359,
+        "samples": 386
+      },
+      "dcf": {
+        "error": 0.5372629404423018,
+        "samples": 289
+      }
+    },
+    "defense": {
+      "own-ev-ebitda": {
+        "error": 0.3581193854054554,
+        "samples": 272
+      },
+      "own-pb": {
+        "error": 0.3861484636897564,
+        "samples": 245
+      },
+      "sector-ev-ebitda": {
+        "error": 0.29329696869583016,
+        "samples": 275
+      }
+    },
+    "airline": {
+      "own-ev-ebitda": {
+        "error": 0.404898818429985,
+        "samples": 174
+      },
+      "own-pb": {
+        "error": 0.5074497068488978,
+        "samples": 164
+      },
+      "sector-ev-ebitda": {
+        "error": 0.6668465491617879,
+        "samples": 170
+      }
+    },
+    "platform": {
+      "own-ev-ebitda": {
+        "error": 0.2962934442506139,
+        "samples": 71
+      },
+      "dcf": {
+        "error": 0.939119816935928,
+        "samples": 124
+      },
+      "own-ps": {
+        "error": 0.22771579780553292,
+        "samples": 148
+      },
+      "own-pe": {
+        "error": 0.25594716023626385,
+        "samples": 119
+      }
+    },
+    "builder": {
+      "own-pe": {
+        "error": 0.24061533748469427,
+        "samples": 352
+      },
+      "own-pb": {
+        "error": 0.27944139742814217,
+        "samples": 352
+      }
+    },
+    "midstream": {
+      "own-pe": {
+        "error": 0.33819716928400934,
+        "samples": 62
+      },
+      "own-ev-ebitda": {
+        "error": 0.3110669105547786,
+        "samples": 91
+      },
+      "sector-pe": {
+        "error": 0.6432678247427372,
+        "samples": 76
+      },
+      "sector-ev-ebitda": {
+        "error": 0.4956704336975525,
+        "samples": 92
+      }
+    },
+    "lessor": {
+      "own-pe": {
+        "error": 0.1977485388953562,
+        "samples": 79
+      },
+      "own-pb": {
+        "error": 0.2972018725091209,
+        "samples": 79
+      }
+    },
+    "oil": {
+      "own-pb": {
+        "error": 0.3420723654112691,
+        "samples": 197
+      },
+      "own-pe": {
+        "error": 0.434363161840289,
+        "samples": 189
+      },
+      "own-ev-ebitda": {
+        "error": 0.580650651343906,
+        "samples": 94
       }
     },
     "reit": {
-      "sector-paffo": {
-        "error": 0.38849298692805906,
-        "samples": 271
-      },
       "own-paffo": {
-        "error": 0.18952770117795967,
-        "samples": 117
+        "error": 0.1887046229107001,
+        "samples": 118
+      },
+      "sector-paffo": {
+        "error": 0.3719673271378254,
+        "samples": 118
+      }
+    },
+    "refiner": {
+      "own-pb": {
+        "error": 0.380988087612009,
+        "samples": 48
+      },
+      "own-ev-ebitda": {
+        "error": 0.354796514194755,
+        "samples": 37
+      },
+      "own-pe": {
+        "error": 0.42530467614837275,
+        "samples": 46
+      }
+    },
+    "young": {
+      "own-ps": {
+        "error": 0.40165120705494134,
+        "samples": 23
+      },
+      "sector-ev-sales": {
+        "error": 2.300309288984331,
+        "samples": 23
+      },
+      "dcf": {
+        "error": 1.0211332394619497,
+        "samples": 4
       }
     }
   }

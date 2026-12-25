@@ -11,8 +11,9 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { calibrate, type Observation } from '@/src/lib/valuation/backtest';
 import { MODEL_VERSION } from '@/src/lib/valuation/config';
-import { peerPoint, valueCompany, type CompanyInput, type MonthlyClose, type PeerPoint } from '@/src/lib/valuation/engine';
+import { peerPoint, valueCompany, yearlySwing, type CompanyInput, type MonthlyClose, type PeerPoint } from '@/src/lib/valuation/engine';
 import { earningsPoint, knownBefore, readCompanyFacts, type EarningsPoint, type Fundamentals } from '@/src/lib/valuation/facts';
+import { profileOf, RECIPES } from '@/src/lib/valuation/recipes';
 import { parseTreasuryYields, yieldOn } from '@/src/lib/valuation/sources/treasury';
 
 const DATA = '.qa/valuation/data';
@@ -61,7 +62,7 @@ for (const date of days) {
     const fundamentals = knownBefore(company.timeline, date);
     const price = company.closes.find((item) => item.date === date)?.close;
     return fundamentals && price ? [{
-      symbol: company.symbol, cik: company.cik, sic: company.sic, fundamentals, price, date,
+      symbol: company.symbol, cik: company.cik, sic: company.sic, profile: profileOf(company.symbol), fundamentals, price, date,
       earnings: company.earnings.filter((item) => item.filedAt < date), closes: company.closes.filter((item) => item.date <= date),
     }] : [];
   });
@@ -70,10 +71,10 @@ for (const date of days) {
   for (const input of inputs) {
     const future = bySymbol.get(input.symbol)!.closes.find((item) => item.date === later)?.close;
     if (!future) continue;
-    const result = valueCompany(input, { peers, market: known, riskFree, calibration: NO_TUNING });
+    const result = valueCompany(input, { peers, market: known, riskFree, calibration: NO_TUNING, recipes: RECIPES });
     if (result.status === 'unavailable') refusals[result.reason] = (refusals[result.reason] ?? 0) + 1;
     const category = result.status === 'available' ? result.assumptions.category : result.category;
-    if (category && result.methods.length) observations.push({ symbol: input.symbol, date, category, price: input.price, future, methods: result.methods.map(({ id, value }) => ({ id, value })) });
+    if (category && result.methods.length) observations.push({ symbol: input.symbol, date, category, profile: result.status === 'available' ? result.assumptions.profile : undefined, price: input.price, future, swing: yearlySwing(input.closes, date), methods: result.methods.map(({ id, value }) => ({ id, value })), rough: result.status === 'available' ? result.rough : [] });
   }
 }
 const report = calibrate(observations, PERIODS);
@@ -84,6 +85,6 @@ const summary = {
 writeFileSync('.qa/valuation/report.json', JSON.stringify(summary, null, 2));
 console.log(JSON.stringify(summary, null, 1));
 if (process.argv.includes('--write')) {
-  const { useTuned, errors, periods } = report;
-  writeFileSync('src/lib/valuation/calibration.json', `${JSON.stringify({ modelVersion: MODEL_VERSION, periods, useTuned, errors }, null, 2)}\n`);
+  const { useTuned, errors, periods, band } = report;
+  writeFileSync('src/lib/valuation/calibration.json', `${JSON.stringify({ modelVersion: MODEL_VERSION, periods, useTuned, band, errors }, null, 2)}\n`);
 }

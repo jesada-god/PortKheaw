@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { isoShift } from '@/src/lib/financials/companyfacts';
-import { VALUATION_CONFIG as C } from './config';
-import { commonEquity,
-  classify, normalRatio, ownMultiple, peerMedian, peerPoint, revenueGrowth, valueCompany, weightsFor,
+import { VALUATION_CONFIG as C, type MethodId } from './config';
+import {
+  blendMethods, classify, commonEquity, normalRatio, ownMultiple, ownYearlyMultiple, peerMedian, peerPoint, revenueGrowth, valueCompany, valueFromFigures, weightsFor, yearlySwing,
   type Calibration, type CompanyInput, type MonthlyClose, type PeerPoint,
 } from './engine';
 import { earningsPoint, knownBefore, readCompanyFacts, type FiscalYear } from './facts';
@@ -27,7 +27,7 @@ function company(years: YearShape[], change: Partial<CompanyInput> = {}, balance
   };
 }
 const peers = (change: Partial<PeerPoint> = {}, count = 6): PeerPoint[] => Array.from({ length: count }, (_, index) => ({
-  symbol: `P${index}`, cik: String(100 + index), sic: '3999', pe: 14 + index, evSales: 2, pAffo: 15, margin: 0.12, ...change,
+  symbol: `P${index}`, cik: String(100 + index), sic: '3999', pe: 14 + index, evSales: 2, pAffo: 15, ps: 2, pb: 3, margin: 0.12, ...change,
 }));
 const value = (input: CompanyInput, group = peers(), calibration = NONE) => valueCompany(input, { peers: group, market, riskFree: 0.04, calibration });
 
@@ -104,7 +104,7 @@ describe('the published value', () => {
     expect(result.methods.map((method) => method.id).sort()).toEqual(['dcf', 'own-pe', 'sector-pe']);
     expect(result.methods.reduce((sum, method) => sum + method.weight, 0)).toBeCloseTo(1, 12);
     expect(result.value).toBeCloseTo(result.methods.reduce((sum, method) => sum + method.value * method.weight, 0), 10);
-    expect(result.reasons.length).toBeLessThanOrEqual(3);
+    expect(result.reasons.length).toBeLessThanOrEqual(4);
     expect(result.assumptions.normalEps).toBeCloseTo((1000 * 1.05 ** 6 * 0.1) / 100, 6);
   });
   it('drops a method it cannot work out and spreads the weight', () => {
@@ -112,20 +112,43 @@ describe('the published value', () => {
     if (result.status !== 'available') throw new Error(result.reason);
     expect(result.methods.map((method) => [method.id, method.weight])).toEqual(expect.arrayContaining([['dcf', 0.5], ['own-pe', 0.5]]));
   });
-  it('shows no number from one method alone', () => {
+  const available = (result: ReturnType<typeof value>) => {
+    if (result.status !== 'available') throw new Error(result.reason);
+    return result;
+  };
+  it('is not called rough when the usual methods agree', () => {
+    expect(available(value(steady)).rough).toEqual([]);
+  });
+  it('brings in sales when only one usual method works, at a lower weight', () => {
     const payload = company(yearsOf(2018, 7, 0.05));
     payload.fundamentals = { ...payload.fundamentals, balance: { ...payload.fundamentals.balance, debt: null } };
-    expect(value(payload, [])).toMatchObject({ status: 'unavailable', reason: 'not-enough-data', methods: [{ id: 'own-pe' }] });
+    const result = available(value(payload, []));
+    expect(result.methods.map((method) => method.id)).toEqual(['own-pe', 'own-ps']);
+    expect(result.rough).not.toContain('far');
+    expect(result.methods[0]!.weight).toBeGreaterThan(result.methods[1]!.weight);
+    expect(result.rough).toContain('stand-in');
   });
-  it('shows no number when methods are more than twice apart', () => {
-    expect(value(steady, peers({ pe: 90 }))).toMatchObject({ status: 'unavailable', reason: 'methods-disagree' });
+  it('does not average methods that are more than twice apart, and says so', () => {
+    const result = available(value(steady, peers({ pe: 90 })));
+    expect(result.rough).toEqual(['wide']);
+    expect(result.methods.map((method) => method.value)).toContain(result.value);
+    expect(result.value).toBeLessThan(Math.max(...result.methods.map((method) => method.value)));
   });
-  it('says a business that loses money is why there is no number', () => {
-    expect(value(company(yearsOf(2018, 7, 0.02, { netIncome: -0.1, cfo: -0.05 })))).toMatchObject({ status: 'unavailable', reason: 'losses' });
+  it('values a business that loses money on its sales', () => {
+    const result = available(value(company(yearsOf(2018, 7, 0.02, { netIncome: -0.1, cfo: -0.05 }))));
+    expect(result.methods.map((method) => method.id).sort()).toEqual(['own-ps', 'sector-ev-sales']);
+    expect(result.rough).toContain('stand-in');
   });
-  it('refuses accounts that are too old', () => {
-    const late = { ...steady, date: '2025-12-31' };
-    expect(value(late)).toMatchObject({ status: 'unavailable', reason: 'old-statements' });
+  it('falls back to book value when there are no sales, and gives up without either', () => {
+    const lab = company(yearsOf(2018, 7, 0.02, { netIncome: -0.1, cfo: -0.05 }));
+    lab.fundamentals = { ...lab.fundamentals, ttm: { ...lab.fundamentals.ttm, revenue: null } };
+    expect(available(value(lab)).methods.map((method) => method.id)).toContain('sector-pb');
+    lab.fundamentals = { ...lab.fundamentals, balance: { ...lab.fundamentals.balance, equity: -5 } };
+    expect(value(lab)).toMatchObject({ status: 'unavailable', reason: 'losses' });
+  });
+  it('uses late accounts and says so, but not very old ones', () => {
+    expect(available(value({ ...steady, date: '2025-12-31' })).rough).toContain('old-statements');
+    expect(value({ ...steady, date: '2026-12-31' })).toMatchObject({ status: 'unavailable', reason: 'old-statements' });
   });
   it('values fast growth without profit on sales and a grown-up margin', () => {
     const young = company(yearsOf(2018, 7, 0.22, { netIncome: -0.05, cfo: 0.02, capex: 0.03, operatingIncome: -0.05 }), {}, { CashAndCashEquivalentsAtCarryingValue: 900 });
@@ -141,8 +164,50 @@ describe('the published value', () => {
   });
 });
 
+describe('stand-ins', () => {
+  it('averages methods that agree, and goes by the share\'s own past when they do not', () => {
+    const method = (id: MethodId, amount: number, weight: number) => ({ id, value: amount, weight });
+    expect(blendMethods([method('dcf', 10, 0.5), method('own-pe', 20, 0.5)], 15)).toEqual({ value: 15, wide: false });
+    const apart = [method('dcf', 10, 0.3), method('own-pe', 100, 0.3), method('sector-pe', 20, 0.4)];
+    expect(blendMethods(apart, 60)).toEqual({ value: 100, wide: true });
+    // Its own past would more than double the price: the middle of all three instead.
+    expect(blendMethods(apart, 40)).toEqual({ value: 20, wide: true });
+  });
+  it('reads past price to sales only where the share counts are comparable', () => {
+    const input = company(yearsOf(2018, 7, 0));
+    expect(ownYearlyMultiple(input, (year) => year.revenue)).toBeCloseTo(2, 1);
+    input.fundamentals = { ...input.fundamentals, shares: 100_000 };
+    expect(ownYearlyMultiple(input, (year) => year.revenue)).toBeNull();
+  });
+  it('compares with the whole market only when asked to', () => {
+    const others = peers({ sic: '7000' });
+    expect(peerMedian(others, { cik: '1', sic: '3999' }, (peer) => peer.pe)).toBeNull();
+    expect(peerMedian(others, { cik: '1', sic: '3999' }, (peer) => peer.pe, true)).toMatchObject({ count: 6, sic: '' });
+  });
+});
+
+describe('a company whose accounts cannot be read', () => {
+  const figures = { shares: 100, eps: 2, revenue: 1500, periodEnd: '2025-03-31' };
+  const abroad = (change = {}, sic = '3999') => valueFromFigures(
+    { symbol: 'ADR', cik: '9', sic, price: 25, date: DATE, figures: { ...figures, ...change }, refusal: 'foreign-currency' }, { peers: peers(), riskFree: 0.04 });
+  it('is valued on twelve months of profit and sales', () => {
+    const result = abroad();
+    if (result.status !== 'available') throw new Error(result.reason);
+    expect(result.methods.map((method) => [method.id, method.value])).toEqual([['sector-pe', 33], ['sector-ps', 30]]);
+    expect(result.rough).toEqual(['foreign']);
+    expect(result.statement).toEqual({ periodEnd: '2025-03-31', filedAt: null, form: null });
+  });
+  it('keeps the first reason when there is nothing to go on', () => {
+    expect(abroad({ eps: null, revenue: null })).toMatchObject({ status: 'unavailable', reason: 'foreign-currency' });
+    expect(abroad({ periodEnd: null })).toMatchObject({ status: 'unavailable', reason: 'foreign-currency' });
+  });
+  it('does not price a bank on its sales', () => {
+    expect(abroad({}, '6021').methods.map((method) => method.id)).toEqual(['sector-pe']);
+  });
+});
+
 describe('what today\'s price expects', () => {
-  it('replaces the reason that counts least, and stays out of the average', () => {
+  it('comes after the methods, and stays out of the average', () => {
     const input = company(yearsOf(2018, 7, 0.05));
     const cheap = value(input);
     const dear = value({ ...input, price: 40 });
@@ -150,7 +215,7 @@ describe('what today\'s price expects', () => {
     const last = dear.reasons.at(-1)!;
     expect(last).toMatchObject({ id: 'reverse-dcf', years: 5 });
     if (last.id === 'reverse-dcf') expect(last.implied - last.past).toBeGreaterThan(C.reverseDcf.tellingGap);
-    expect(dear.reasons).toHaveLength(3);
+    expect(dear.reasons).toHaveLength(4);
     expect(dear.methods.map((method) => method.id)).not.toContain('reverse-dcf');
   });
 });
@@ -172,5 +237,60 @@ describe('equity of common shareholders', () => {
     expect(commonEquity({ equity: 100, preferred: null, preferredDividends: null })).toBe(100);
     expect(commonEquity({ equity: 100, preferred: null, preferredDividends: 1 })).toBeNull();
     expect(commonEquity({ equity: null, preferred: 20, preferredDividends: 1 })).toBeNull();
+  });
+});
+
+describe('a recipe for the kind of business', () => {
+  const recipes = { chip: { weights: { 'own-ps': 0.5, 'own-pe': 0.5 }, cycle: false } };
+  const read = (price: number) => {
+    const result = valueCompany(company(yearsOf(2018, 7, 0.05), { profile: 'chip', price, closes: closes(price) }), { peers: peers(), market, riskFree: 0.04, calibration: NONE, recipes });
+    if (result.status !== 'available') throw new Error(result.reason);
+    return result;
+  };
+  it('counts only its own methods while they stay near the price', () => {
+    const result = read(20);
+    expect(result.methods.map((item) => item.id).sort()).toEqual(['own-pe', 'own-ps']);
+    expect(result.assumptions.profile).toBe('chip');
+    expect(result.rough).not.toContain('all-methods');
+  });
+  it('takes the middle of every method when it strays from the price, and says so', () => {
+    const usual = company(yearsOf(2018, 7, 0.05), { profile: 'chip', closes: closes(20), price: 2 });
+    const result = valueCompany(usual, { peers: peers(), market, riskFree: 0.04, calibration: NONE, recipes });
+    if (result.status !== 'available') throw new Error(result.reason);
+    expect(result.rough).toContain('all-methods');
+    expect(result.methods.length).toBeGreaterThan(2);
+    const sorted = result.methods.map((item) => item.value).sort((a, b) => a - b);
+    const half = sorted.length / 2;
+    expect(result.value).toBeCloseTo(sorted.length % 2 ? sorted[Math.floor(half)]! : (sorted[half - 1]! + sorted[half]!) / 2, 8);
+    expect(result.methods.reduce((sum, item) => sum + item.weight, 0)).toBeCloseTo(1, 8);
+  });
+  it('changes nothing for a kind that has none', () => {
+    const plain = value(company(yearsOf(2018, 7, 0.05)));
+    const kept = valueCompany(company(yearsOf(2018, 7, 0.05), { profile: 'bank' }), { peers: peers(), market, riskFree: 0.04, calibration: NONE, recipes });
+    expect(kept).toEqual(plain);
+  });
+});
+
+describe('the band around a value', () => {
+  const calibration: Calibration = { ...NONE, band: { width: { firm: 0.5, wide: 0.6, pooled: 0.7 } } };
+  const read = (swing: number, price = 20) => {
+    const result = value(company(yearsOf(2018, 7, 0.05), { closes: closes(20, swing), price }), peers(), calibration);
+    if (result.status !== 'available') throw new Error(result.reason);
+    return result;
+  };
+  it('is wider for a share that swings more, with the value in its middle', () => {
+    const calm = read(0.02).band!;
+    const wild = read(0.08);
+    expect(wild.band!.high / wild.band!.low).toBeGreaterThan(calm.high / calm.low);
+    expect(Math.sqrt(wild.band!.high * wild.band!.low)).toBeCloseTo(wild.value, 6);
+  });
+  it('is not given for a figure too far from the price, nor without a tested width', () => {
+    const far = read(0.02, 1);
+    expect(far.rough).toContain('far');
+    expect(far.band).toBeUndefined();
+    expect((value(company(yearsOf(2018, 7, 0.05))) as { band?: unknown }).band).toBeUndefined();
+  });
+  it('knows no swing from a short history', () => {
+    expect(yearlySwing(closes(20).slice(-12), DATE)).toBeNull();
   });
 });

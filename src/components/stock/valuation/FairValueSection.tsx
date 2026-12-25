@@ -7,7 +7,7 @@ import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import {
-  METHOD_NAME, UNAVAILABLE_TEXT, assumptionRows, comparedToPrice, reasonText, type FormatPrice,
+  METHOD_NAME, PROFILE_TEXT, UNAVAILABLE_TEXT, assumptionRows, comparedToBand, comparedToPrice, outlookText, reasonText, roughNotes, roundedEstimate, type FormatPrice,
 } from '@/src/lib/valuation/presentation';
 import type { UnavailableReason, ValuationResult } from '@/src/lib/valuation/types';
 import styles from '../analysis.module.css';
@@ -17,7 +17,7 @@ import { useValuation } from './useValuation';
 const TONE = { up: 'text-[var(--a-up)]', down: 'text-[var(--a-down-text)]', flat: 'text-[var(--a-ink-3)]' } as const;
 type Available = Extract<ValuationResult, { status: 'available' }>;
 
-/** มูลค่าเหมาะสม: one number we worked out, why, and the working on tap. */
+/** มูลค่าเหมาะสม: the range we worked out, why, what lies ahead, and the working on tap. */
 export function FairValueSection({ symbol, isFund, price }: {
   symbol: string;
   isFund: boolean;
@@ -60,20 +60,46 @@ function Value({ result, price }: { result: Available; price: number | null }) {
   const [open, setOpen] = useState(false);
   const display = usePriceDisplay('USD');
   const format: FormatPrice = (value) => display.format(value) ?? '';
-  const gap = comparedToPrice(result.value, price);
+  const { band } = result;
+  const estimate = (value: number, unit: boolean) => {
+    const rounded = roundedEstimate(value, display.scale);
+    const text = display.format(rounded.value, { min: rounded.digits }) ?? '';
+    return unit || !display.currency ? text : text.replace(` ${display.currency}`, '');
+  };
+  const gap = band ? comparedToBand(band, price) : comparedToPrice(result.value, price);
+  const why = result.reasons.filter((reason) => reason.id !== 'reverse-dcf');
+  const ahead = [
+    ...result.reasons.filter((reason) => reason.id === 'reverse-dcf').map((reason) => reasonText(reason, format)),
+    ...(result.nextYearEps === undefined ? [] : [outlookText(result.nextYearEps, price, format)]),
+  ];
+  const profile = result.assumptions.profile && !result.rough?.some((reason) => reason === 'all-methods' || reason === 'stand-in') ? PROFILE_TEXT[result.assumptions.profile] : null;
+  const rough = roughNotes(result.rough ?? [], result.methods.map((method) => method.value), format, Boolean(band));
   return (
     <>
-      <p className="figure-lead mt-2 break-words text-[clamp(30px,9.7vw,38px)] font-semibold leading-[1.4] text-[var(--a-ink)]" data-testid="fair-value-amount">{format(result.value)}</p>
-      {gap && <p className={`mt-1 text-base font-semibold ${TONE[gap.direction]}`}>{gap.text}</p>}
+      <p className="figure-lead mt-2 break-words text-[clamp(30px,9.7vw,38px)] font-semibold leading-[1.4] text-[var(--a-ink)]" data-testid="fair-value-amount">{band ? `${estimate(band.low, false)} – ${estimate(band.high, true)}` : format(result.value)}</p>
+      {band && <p className="text-[15px] leading-7 text-[var(--a-ink-2)]">ค่ากลาง {estimate(result.value, true)}</p>}
+      {gap && <p className={`mt-1 text-base font-semibold ${TONE[rough.length ? 'flat' : gap.direction]}`}>{gap.text}</p>}
+      {band && <p className={`${styles.small} mt-1`}>ทดสอบย้อนหลังแล้ว ราคาในอีก 1 ปีอยู่ในช่วงแบบนี้ราวครึ่งหนึ่งของเวลา</p>}
+      {rough.length > 0 && (
+        <div data-testid="fair-value-rough" className="mt-3 text-[15px] leading-7 text-[var(--a-ink-2)]">
+          <p className="font-semibold text-[var(--a-ink)]">ประเมินคร่าวๆ</p>
+          {rough.map((note) => <p key={note} className="break-words">{note}</p>)}
+        </div>
+      )}
       <h3 className="mt-6 text-base font-semibold text-[var(--a-ink)]">เพราะอะไร</h3>
-      <ul className="mt-2 grid gap-2">
-        {result.reasons.map((reason) => (
-          <li key={reason.id} className="flex min-w-0 gap-2.5 text-[15px] leading-7 text-[var(--a-ink-2)]">
-            <span aria-hidden="true" className="mt-[0.7rem] size-1.5 shrink-0 rounded-full bg-[var(--a-ink-3)]" />
-            <span className="min-w-0 break-words">{reasonText(reason, format)}</span>
-          </li>
-        ))}
-      </ul>
+      {profile && (
+        <p data-testid="fair-value-profile" className="mt-2 break-words text-[15px] leading-7 text-[var(--a-ink-2)]">
+          <span className="font-semibold text-[var(--a-ink)]">{profile.label}</span>
+          <span className="block">{profile.why}</span>
+        </p>
+      )}
+      <Points items={why.map((reason) => reasonText(reason, format))} />
+      {ahead.length > 0 && (
+        <div data-testid="fair-value-ahead">
+          <h3 className="mt-6 text-base font-semibold text-[var(--a-ink)]">มองไปข้างหน้า</h3>
+          <Points items={ahead} />
+        </div>
+      )}
       <button
         type="button"
         aria-haspopup="dialog"
@@ -87,6 +113,19 @@ function Value({ result, price }: { result: Available; price: number | null }) {
         <Working result={result} format={format} />
       </ResponsiveDialog>
     </>
+  );
+}
+
+function Points({ items }: { items: string[] }) {
+  return (
+    <ul className="mt-2 grid gap-2">
+      {items.map((text) => (
+        <li key={text} className="flex min-w-0 gap-2.5 text-[15px] leading-7 text-[var(--a-ink-2)]">
+          <span aria-hidden="true" className="mt-[0.7rem] size-1.5 shrink-0 rounded-full bg-[var(--a-ink-3)]" />
+          <span className="min-w-0 break-words">{text}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -115,8 +154,11 @@ function Working({ result, format }: { result: Available; format: FormatPrice })
               <span className="shrink-0 font-semibold tabular-nums text-[var(--text)]">{format(method.value)}</span>
             </li>
           ))}
+          {result.rough?.includes('wide') && (
+            <li className="py-2.5 text-[13px] leading-5 text-[var(--text-muted)]">แต่ละวิธีต่างกันเกิน 2 เท่า จึงไม่ได้ใช้ค่าเฉลี่ยของทุกวิธี</li>
+          )}
           <li className="flex items-baseline justify-between gap-4 py-2.5 text-sm font-bold text-[var(--text)]">
-            <span>มูลค่าเหมาะสม</span><span className="shrink-0 tabular-nums">{format(result.value)}</span>
+            <span>{result.band ? 'ค่ากลาง' : 'มูลค่าเหมาะสม'}</span><span className="shrink-0 tabular-nums">{format(result.value)}</span>
           </li>
         </ul>
       </section>
@@ -128,11 +170,12 @@ function Working({ result, format }: { result: Available; format: FormatPrice })
         <h3 className="text-sm font-semibold text-[var(--text)]">ข้อมูลที่ใช้</h3>
         <Rows items={[
           { label: 'งบถึงวันที่', value: formatThaiDateOnly(result.statement.periodEnd) },
-          { label: 'บริษัทยื่นงบเมื่อ', value: formatThaiDateOnly(result.statement.filedAt) },
+          ...(result.statement.filedAt ? [{ label: 'บริษัทยื่นงบเมื่อ', value: formatThaiDateOnly(result.statement.filedAt) }] : []),
           { label: 'คำนวณจากราคาปิดวันที่', value: formatThaiDateOnly(result.date) },
         ]} />
       </section>
       <p className="text-[13px] leading-5 text-[var(--text-muted)]">ค่าหุ้นที่จ่ายพนักงานถูกหักเป็นต้นทุนแล้ว จำนวนหุ้นใช้ตัวเลขล่าสุดในงบ</p>
+      {result.nextYearEps !== undefined && <p className="text-[13px] leading-5 text-[var(--text-muted)]">กำไรที่นักวิเคราะห์คาดเป็นข้อมูลประกอบ ไม่ได้ใช้คำนวณมูลค่า</p>}
     </div>
   );
 }

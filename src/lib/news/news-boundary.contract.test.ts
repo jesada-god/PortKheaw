@@ -40,15 +40,15 @@ function reachable(entry: string): Set<string> {
 const files = (directory: string): string[] => readdirSync(resolve(root, directory), { withFileTypes: true })
   .flatMap((entry) => entry.isDirectory() ? files(`${directory}/${entry.name}`) : [`${directory}/${entry.name}`]);
 
-/** The news job, and the one reader's request that may have a stock's summary written. */
-it('only the cron route can reach a news provider, and one more route the summariser', () => {
+/** The news job, the one reader's request that may have a stock's summary written, and the valuation job, which borrows the same model call to sort a new company once. */
+it('only the cron route can reach a news provider, and two more routes the summariser', () => {
   const provider = (path: string) => /^src\/lib\/news\/(provider\.ts|providers\/(alpaca|newsapi)\.ts|ingest\/run\.ts)$/.test(path);
   const summariser = (path: string) => path === 'src/lib/news/ingest/summarize.ts';
   const entries = files('app').filter((path) => /\/(page|route|layout)\.tsx?$/.test(path));
   expect(entries.length).toBeGreaterThan(20);
   const reaching = (match: (path: string) => boolean) => entries.filter((entry) => [...reachable(entry)].some(match)).sort();
   expect(reaching(provider)).toEqual(['app/api/cron/news/route.ts']);
-  expect(reaching(summariser)).toEqual(['app/api/cron/news/route.ts', 'app/api/news/brief/[symbol]/route.ts']);
+  expect(reaching(summariser)).toEqual(['app/api/cron/news/route.ts', 'app/api/cron/valuation/route.ts', 'app/api/news/brief/[symbol]/route.ts']);
 }, 60_000);
 
 it('applying the schedule migration schedules nothing and copies no secret', () => {

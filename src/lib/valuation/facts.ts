@@ -220,24 +220,26 @@ function snapshot(table: Table, splits: readonly StockSplit[], filedAt: string):
 
   const latestShares = [...shareSeries.byKey.values()].filter((fact) => fact.start && fact.val > 0 && spanOf(fact.start, fact.end))
     .sort((a, b) => b.end.localeCompare(a.end) || days(a.start!, a.end) - days(b.start!, b.end))[0];
+  const scale = shareScale(years, epsSeries);
   return {
     filedAt, form: newest.form, periodEnd, years,
     ttm: flows((series) => trailingValue(series, periodEnd)),
     balance: balanceAt(periodEnd),
-    shares: latestShares && days(latestShares.end, periodEnd) <= 10 && sharesAgree(years, epsSeries) ? latestShares.val : null,
+    shares: scale === null || !latestShares || days(latestShares.end, periodEnd) > 10 ? null : latestShares.val * scale,
   };
 }
 
 /**
- * Some filings state shares in thousands, or for one class only. Net income over
- * shares must then miss the company's own EPS, and the count is not used.
+ * Some filings state shares in thousands or millions, or for one class only. Net
+ * income over shares then misses the company's own EPS. A miss of exactly a thousand
+ * or a million is a unit and is put right; any other miss, and the count is not used.
  */
-function sharesAgree(years: readonly FiscalYear[], eps: Series): boolean {
+function shareScale(years: readonly FiscalYear[], eps: Series): number | null {
   const year = years.at(-1);
   const stated = year && (ofSpan(eps, year.end, 'year')?.val ?? null);
-  if (!year || !year.shares || year.netIncome === null || stated === null || Math.abs(stated!) < 0.1) return true;
+  if (!year || !year.shares || year.netIncome === null || stated === null || Math.abs(stated!) < 0.1) return 1;
   const ratio = (year.netIncome - (year.preferredDividends ?? 0)) / year.shares / stated!;
-  return ratio > 0.7 && ratio < 1.4;
+  return [1, 1_000, 1_000_000].find((scale) => ratio / scale > 0.7 && ratio / scale < 1.4) ?? null;
 }
 
 const PERIODIC = /^10-[KQ]T?(?:\/A)?$/;

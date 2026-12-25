@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { normalizeYahooProfile, toYahooSymbol, YahooProfileProvider } from './profile';
+import { normalizeNextYearEps, normalizeWholeCompany,
+  normalizeYahooProfile, toYahooSymbol, YahooProfileProvider } from './profile';
 
 const summary = {
   quoteSummary: {
@@ -107,5 +108,42 @@ describe('Yahoo company profile', () => {
     await expect(calendar({ earningsDate: [{ raw: evening }, { raw: evening + 400_000 }], isEarningsDateEstimate: false }))
       .resolves.toBeNull();
     await expect(calendar(null)).resolves.toBeNull();
+  });
+});
+
+describe('whole-company figures', () => {
+  const answer = (change: { price?: object; stats?: object; pe?: number; financial?: object } = {}) => ({ quoteSummary: { result: [{
+    price: { currency: 'USD', regularMarketPrice: { raw: 348.11 }, marketCap: { raw: 1_805_463_060_480 }, ...change.price },
+    summaryDetail: { trailingPE: { raw: change.pe ?? 22.560595 } },
+    defaultKeyStatistics: {
+      impliedSharesOutstanding: { raw: 5_186_472_994 }, trailingEps: { raw: 15.43 }, netIncomeToCommon: { raw: 2_527_571_476_480 }, mostRecentQuarter: { raw: 1_790_726_400 }, ...change.stats,
+    },
+    financialData: { financialCurrency: 'TWD', totalRevenue: { raw: 4_944_817_553_408 }, ...change.financial },
+  }] } });
+  it('turns a foreign company\'s sales into dollars at the rate its own profit shows', () => {
+    const figures = normalizeWholeCompany(answer())!;
+    expect(figures).toMatchObject({ shares: 5_186_472_994, eps: 15.43, periodEnd: '2026-09-30' });
+    expect(figures.revenue! / 4_944_817_553_408).toBeCloseTo((15.43 * 5_186_472_994) / 2_527_571_476_480, 10);
+  });
+  it('has no sales figure when a loss leaves the rate unknown, and no EPS in an unproven currency', () => {
+    expect(normalizeWholeCompany(answer({ stats: { netIncomeToCommon: { raw: -5 } } }))?.revenue).toBeNull();
+    expect(normalizeWholeCompany(answer({ pe: 700 }))).toMatchObject({ eps: null, revenue: null });
+  });
+  it('uses sales as reported by a company that reports in dollars', () => {
+    expect(normalizeWholeCompany(answer({ financial: { financialCurrency: 'USD', totalRevenue: { raw: 500 } } }))?.revenue).toBe(500);
+  });
+  it('refuses a listing that does not trade in dollars', () => {
+    expect(normalizeWholeCompany(answer({ price: { currency: 'TWD' } }))).toBeNull();
+  });
+});
+
+describe('next year\'s earnings forecasts', () => {
+  const quote = (change: object) => ({ symbol: 'NEW', currency: 'USD', financialCurrency: 'USD', epsForward: 5, epsTrailingTwelveMonths: 1, ...change });
+  const read = (...result: object[]) => [...normalizeNextYearEps({ quoteResponse: { result } })];
+  it('are taken in dollars only', () => {
+    expect(read(quote({}), quote({ symbol: 'CAD', currency: 'CAD' }), quote({ symbol: 'NONE', epsForward: null }))).toEqual([['NEW', 5]]);
+  });
+  it('drop a foreign company whose forecast looks unconverted', () => {
+    expect(read(quote({ financialCurrency: 'CNY', epsForward: 42, epsTrailingTwelveMonths: 6.7 }), quote({ symbol: 'OK', financialCurrency: 'TWD', epsForward: 23, epsTrailingTwelveMonths: 15 }))).toEqual([['OK', 23]]);
   });
 });

@@ -31,6 +31,7 @@ function sources(change: Partial<JobSources> = {}) {
   return {
     sec, splits: vi.fn(async () => []), yields: vi.fn(async () => [{ date: SESSION, value: 0.045 }]),
     closes: vi.fn(async (symbols: readonly string[], session: string) => new Map(symbols.map((symbol, index) => [symbol, priced(symbol === 'SPY' ? 500 : 18 + index, session)]))),
+    figures: vi.fn(async () => null),
     ...change,
   } satisfies JobSources;
 }
@@ -119,6 +120,44 @@ describe('a report the regulator has not published as data yet', () => {
   it('finds the newest periodic report among other filings', () => {
     expect(latestReport({ filings: { recent: { accessionNumber: ['a', 'b', 'c'], form: ['8-K', '10-Q', '10-K'] } } })).toEqual({ accession: 'b', amendment: false });
     expect(latestReport({ filings: { recent: { accessionNumber: ['a'], form: ['8-K'] } } })).toBeNull();
+    // Never waited for: a 6-K rarely carries figures.
+    expect(latestReport({ filings: { recent: { accessionNumber: ['a'], form: ['6-K'] } } })).toEqual({ accession: 'a', amendment: true });
+  });
+});
+
+describe('a company its filings do not fully describe', () => {
+  const figures = { shares: 100, eps: 2, revenue: 1500, periodEnd: '2024-03-31' };
+  const without = (payload: ReturnType<typeof companyFacts>) => {
+    const { WeightedAverageNumberOfDilutedSharesOutstanding: _, ...gaap } = payload.facts['us-gaap'];
+    return { ...payload, facts: { 'us-gaap': gaap } };
+  };
+  const serving = (facts: unknown, change: Partial<JobSources> = {}) => {
+    const usual = sources(change);
+    return { ...usual, sec: vi.fn(async (url: string) => url.includes('companyfacts/CIK0000001002') ? facts : usual.sec(url)) };
+  };
+  it('takes the share count of every class from the market', async () => {
+    const from = serving(without(companyFacts(yearsOf(2018, 6, 0.05))), { figures: vi.fn(async () => figures) });
+    expect(await run(from)).toMatchObject({ available: 7 });
+    expect(from.figures).toHaveBeenCalledTimes(1);
+    expect(from.figures).toHaveBeenCalledWith('CO2');
+  });
+  it('values a foreign company on its last twelve months', async () => {
+    await run(serving({ facts: { 'ifrs-full': {} } }, { figures: vi.fn(async () => figures) }));
+    expect((await store.view('CO2'))?.result).toMatchObject({ status: 'available', rough: expect.arrayContaining(['foreign']) });
+  });
+  it('is tried again, not refused for good, when the market source is down', async () => {
+    const report = await run(serving({ facts: { 'ifrs-full': {} } }, { figures: vi.fn(async () => { throw new Error('down'); }) }));
+    expect(report).toMatchObject({ failed: 1, valued: 6 });
+  });
+  it('is read again once when it was stored before figures were asked for', async () => {
+    await run(sources());
+    await store.saveCompany({ symbol: 'CO2', digest: { status: 'foreign-currency' }, digest_version: 'facts-1' });
+    await run(sources({ yields: vi.fn(async () => [{ date: '2024-05-31', value: 0.045 }]) }), { session: '2024-05-31' });
+    expect((await store.due('facts-1', new Date(0), 10)).map((company) => company.symbol)).toContain('CO2');
+    const next = serving({ facts: { 'ifrs-full': {} } }, { figures: vi.fn(async () => null), yields: vi.fn(async () => [{ date: '2024-05-31', value: 0.045 }]) });
+    await run(next, { session: '2024-05-31' });
+    expect(next.figures).toHaveBeenCalledTimes(1);
+    expect((await store.due('facts-1', new Date(0), 10)).map((company) => company.symbol)).not.toContain('CO2');
   });
 });
 
@@ -178,4 +217,52 @@ it('keeps browser roles out of every table and function', async () => {
     from (values ('anon'), ('authenticated')) r(role), pg_proc p where p.proname like 'valuation_%' group by 1`);
   expect(rows).toHaveLength(4);
   expect(rows.every((row) => !row.allowed)).toBe(true);
+});
+
+describe('a company nobody has sorted', () => {
+  it('is asked about once, and its kind decides the methods', async () => {
+    const profiles = vi.fn(async (companies: readonly { symbol: string }[]) => new Map(companies.map(({ symbol }) => [symbol, symbol === 'CO1' ? 'chip' as const : null])));
+    await run(sources({ profiles }));
+    expect(profiles).toHaveBeenCalledTimes(1);
+    expect(profiles.mock.calls[0]![0]).toHaveLength(7);
+    const view = await store.view('CO1');
+    expect(view?.result?.status === 'available' && view.result.assumptions.profile).toBe('chip');
+    await run(sources({ profiles, yields: vi.fn(async () => [{ date: '2024-05-31', value: 0.045 }]) }), { session: '2024-05-31' });
+    expect(profiles).toHaveBeenCalledTimes(1);
+  });
+  it('is valued by its industry when the model is down, a few tries a day at most', async () => {
+    const profiles = vi.fn(async () => { throw new Error('quota'); });
+    const now = Date.parse('2024-05-01T00:00:00Z');
+    for (let index = 0; index < 6; index += 1) {
+      const month = index % 2 ? '2024-05-31' : SESSION;
+      const report = await run(sources({ profiles, yields: vi.fn(async () => [{ date: month, value: 0.045 }]) }), { session: month, now: () => now }).catch(() => null);
+      if (index === 0) expect(report).toMatchObject({ available: 7 });
+    }
+    expect(profiles.mock.calls.length).toBeLessThanOrEqual(4);
+    expect(log).toHaveBeenCalledWith('valuation_profiles_failed', { asked: 7, reason: 'quota' });
+  });
+});
+
+describe('what analysts expect', () => {
+  it('is asked once a day and kept beside the value, never in it', async () => {
+    await run(sources());
+    const before = (await store.view('CO1'))!.result!;
+    database.reset && await database.reset();
+    const outlook = vi.fn(async () => new Map([['CO1', 3.5]]));
+    await run(sources({ outlook }));
+    const after = (await store.view('CO1'))!.result!;
+    expect(after).toEqual({ ...before, nextYearEps: 3.5 });
+    expect((await store.view('CO2'))!.result).not.toHaveProperty('nextYearEps');
+    expect(outlook).toHaveBeenCalledTimes(1);
+  });
+  it('falls back on last week\'s when the source is down, and drops older ones', async () => {
+    const at = async (session: string, outlook: JobSources['outlook']) => {
+      await run(sources({ outlook, yields: vi.fn(async () => [{ date: session, value: 0.045 }]) }), { session });
+      return (await store.view('CO1'))!.result as { nextYearEps?: number };
+    };
+    const down = vi.fn(async () => { throw new Error('down'); });
+    expect((await at(SESSION, vi.fn(async () => new Map([['CO1', 3.5]])))).nextYearEps).toBe(3.5);
+    expect((await at('2024-05-31', down)).nextYearEps).toBeUndefined();
+    expect(log).toHaveBeenCalledWith('valuation_outlook_failed', { reason: 'down' });
+  });
 });

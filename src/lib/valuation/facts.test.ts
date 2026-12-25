@@ -31,6 +31,22 @@ describe('twelve-month figures', () => {
   });
 });
 
+describe('share counts in other units', () => {
+  const stating = (shares: number, eps: number) => {
+    const payload = companyFacts(yearsOf(2020, 4, 0), {}) as Payload;
+    for (const row of rows(payload, 'WeightedAverageNumberOfDilutedSharesOutstanding', 'shares')) row.val = shares;
+    const year = rows(payload, 'NetIncomeLoss').find((row) => row.end === '2023-12-31')!;
+    payload.facts['us-gaap'].EarningsPerShareDiluted = { units: { 'USD/shares': [{ ...year, val: eps }] } };
+    return read(payload).at(-1)!.shares;
+  };
+  it('are put right when the company\'s own EPS shows thousands, and dropped otherwise', () => {
+    // Net income is 100.
+    expect(stating(0.1, 1)).toBe(100);
+    expect(stating(100, 1)).toBe(100);
+    expect(stating(5, 1)).toBeNull();
+  });
+});
+
 describe('repeated and amended reports', () => {
   it('counts an amended year once and takes the newer figure from its filing day on', () => {
     const payload = companyFacts(yearsOf(2020, 3, 0));

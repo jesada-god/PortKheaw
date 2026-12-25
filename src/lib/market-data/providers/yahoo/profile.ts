@@ -30,9 +30,12 @@ import {
 const SESSION_URL = 'https://fc.yahoo.com';
 const CRUMB_URL = 'https://query2.finance.yahoo.com/v1/test/getcrumb';
 const SUMMARY_URL = 'https://query2.finance.yahoo.com/v10/finance/quoteSummary';
+const QUOTE_URL = 'https://query2.finance.yahoo.com/v7/finance/quote';
+const QUOTES_PER_CALL = 200;
 const PROFILE_MODULES = 'assetProfile,price,defaultKeyStatistics';
 const CALENDAR_MODULES = 'calendarEvents';
 const FIGURE_MODULES = 'summaryDetail,defaultKeyStatistics,financialData';
+const WHOLE_COMPANY_MODULES = 'price,summaryDetail,defaultKeyStatistics,financialData';
 const TIMEOUT_MS = 8_000;
 const SESSION_TTL_MS = 60 * 60_000;
 const PROFILE_MAX_AGE_SECONDS = 24 * 60 * 60;
@@ -175,6 +178,76 @@ export function normalizeKeyFigures(input: unknown): StockKeyFigures {
     averageVolume: positive(detail?.averageVolume?.raw),
     dividendYieldPercent: paid === null ? null : paid * 100,
   };
+}
+
+const wholeCompanySchema = z.object({
+  quoteSummary: z.object({
+    result: z.array(z.object({
+      price: z.object({ currency: z.string().nullish(), regularMarketPrice: rawNumber, marketCap: rawNumber }).nullish(),
+      summaryDetail: z.object({ trailingPE: rawNumber }).nullish(),
+      defaultKeyStatistics: z.object({
+        impliedSharesOutstanding: rawNumber, trailingEps: rawNumber, netIncomeToCommon: rawNumber, mostRecentQuarter: rawNumber,
+      }).nullish(),
+      financialData: z.object({ financialCurrency: z.string().nullish(), totalRevenue: rawNumber }).nullish(),
+    })).nullable(),
+  }),
+});
+
+export interface WholeCompanyFigures { shares: number | null; eps: number | null; revenue: number | null; periodEnd: string | null }
+
+/**
+ * Share count over every class, and twelve months of EPS and sales, all in dollars.
+ * `null` for a listing in another currency.
+ *
+ * Sales come in the company's own currency. Net income is known in both (EPS × shares
+ * in dollars, and as reported), so their ratio is the exchange rate; without a profit
+ * there is no rate and no sales figure.
+ */
+export function normalizeWholeCompany(input: unknown): WholeCompanyFigures | null {
+  const result = wholeCompanySchema.parse(input).quoteSummary.result?.[0];
+  const currency = text(result?.price?.currency);
+  if (!result || currency !== 'USD') return null;
+  const stats = result.defaultKeyStatistics;
+  const reportingCurrency = text(result.financialData?.financialCurrency);
+  const price = positive(result.price?.regularMarketPrice?.raw);
+  const cap = positive(result.price?.marketCap?.raw);
+  const shares = positive(stats?.impliedSharesOutstanding?.raw) ?? (cap !== null && price !== null ? cap / price : null);
+  const rawEps = stats?.trailingEps?.raw;
+  const eps = listedEps({
+    eps: typeof rawEps === 'number' && Number.isFinite(rawEps) ? rawEps : null,
+    pe: positive(result.summaryDetail?.trailingPE?.raw), price, currency, reportingCurrency,
+  });
+  const income = positive(stats?.netIncomeToCommon?.raw);
+  const rate = reportingCurrency === currency ? 1
+    : reportingCurrency !== null && eps !== null && eps > 0 && shares !== null && income !== null ? (eps * shares) / income : null;
+  const sales = positive(result.financialData?.totalRevenue?.raw);
+  return {
+    shares, eps, revenue: sales !== null && rate !== null ? sales * rate : null,
+    periodEnd: epochDate(stats?.mostRecentQuarter?.raw)?.toISOString().slice(0, 10) ?? null,
+  };
+}
+
+const quotesSchema = z.object({
+  quoteResponse: z.object({
+    result: z.array(z.object({
+      symbol: z.string(), currency: z.string().nullish(), financialCurrency: z.string().nullish(),
+      epsForward: z.number().nullish(), epsTrailingTwelveMonths: z.number().nullish(),
+    })).nullable(),
+  }),
+});
+
+/**
+ * Analysts' mean EPS for the next fiscal year, by Yahoo's symbol, for dollar listings.
+ * A company reporting in another currency is kept only where the forecast is of the
+ * same order as its trailing EPS in dollars: some forecasts are left unconverted.
+ */
+export function normalizeNextYearEps(input: unknown): Map<string, number> {
+  return new Map((quotesSchema.parse(input).quoteResponse.result ?? []).flatMap((item) => {
+    const { epsForward: next, epsTrailingTwelveMonths: last } = item;
+    if (item.currency !== 'USD' || typeof next !== 'number' || !Number.isFinite(next)) return [];
+    if (item.financialCurrency !== 'USD' && !(last && last > 0 && next / last > 1 / 3 && next / last < 3)) return [];
+    return [[item.symbol, next] as const];
+  }));
 }
 
 function epochDate(value: number | null | undefined): Date | null {
@@ -359,6 +432,44 @@ export class YahooProfileProvider {
       if (cause instanceof MarketDataError) throw cause;
       throw new MarketDataError('invalid-provider-response', 'Yahoo key figures did not match their contract');
     }
+  }
+
+  async getWholeCompany(rawSymbol: string): Promise<WholeCompanyFigures | null> {
+    const { payload } = await this.readSummary(rawSymbol, WHOLE_COMPANY_MODULES);
+    try {
+      return normalizeWholeCompany(payload);
+    } catch {
+      throw new MarketDataError('invalid-provider-response', 'Yahoo company figures did not match their contract');
+    }
+  }
+
+  /** Many companies per request; symbols come back as they were given. */
+  async getNextYearEps(symbols: readonly string[]): Promise<Map<string, number>> {
+    const given = new Map(symbols.map((symbol) => [toYahooSymbol(symbol), symbol]));
+    const names = [...given.keys()];
+    const batches = Array.from({ length: Math.ceil(names.length / QUOTES_PER_CALL) }, (_, index) => names.slice(index * QUOTES_PER_CALL, (index + 1) * QUOTES_PER_CALL));
+    const found = new Map<string, number>();
+    for (const batch of batches) {
+      const read = async (forceRefresh: boolean) => {
+        const session = await this.session(forceRefresh);
+        const url = new URL(QUOTE_URL);
+        url.searchParams.set('symbols', batch.join(','));
+        url.searchParams.set('fields', 'currency,financialCurrency,epsForward,epsTrailingTwelveMonths');
+        url.searchParams.set('crumb', session.crumb);
+        return this.request(url, { Cookie: session.cookie });
+      };
+      let response = await read(false);
+      if (response.status === 401 || response.status === 403) response = await read(true);
+      if (!response.ok) throw mapProviderFailure({ status: response.status });
+      let page: Map<string, number>;
+      try {
+        page = normalizeNextYearEps(await response.json());
+      } catch {
+        throw new MarketDataError('invalid-provider-response', 'Yahoo forecasts did not match their contract');
+      }
+      for (const [name, eps] of page) if (given.has(name)) found.set(given.get(name)!, eps);
+    }
+    return found;
   }
 
   async getCompanyProfile(rawSymbol: string): Promise<ProviderResult<CompanyProfile>> {

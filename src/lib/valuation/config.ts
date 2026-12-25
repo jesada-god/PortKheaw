@@ -5,10 +5,14 @@
  * changes published values, so `MODEL_VERSION` moves with it and the backtest is
  * run again (`npm run valuation:backtest`).
  */
-export const MODEL_VERSION = 'pk-value-1';
+export const MODEL_VERSION = 'pk-value-3';
 
 export type Category = 'fast-growth' | 'steady' | 'cyclical' | 'financial' | 'reit' | 'unprofitable-growth';
-export type MethodId = 'dcf' | 'own-pe' | 'sector-pe' | 'residual-income' | 'own-paffo' | 'sector-paffo' | 'sector-ev-sales';
+export type MethodId = 'dcf' | 'own-pe' | 'sector-pe' | 'residual-income' | 'own-paffo' | 'sector-paffo' | 'sector-ev-sales'
+  /** Rougher stand-ins, used only when the methods above give fewer than two answers. */
+  | 'own-ps' | 'sector-ps' | 'own-pb' | 'sector-pb'
+  /** Enterprise value to profit before interest, tax, depreciation and amortisation. */
+  | 'own-ev-ebitda' | 'sector-ev-ebitda';
 
 export const VALUATION_CONFIG = {
   dcf: {
@@ -42,6 +46,9 @@ export const VALUATION_CONFIG = {
   /** Price to adjusted funds from operations, for property trusts. */
   pAffo: { max: 60, months: 60, minMonths: 24 },
   evSales: { max: 50 },
+  evEbitda: { max: 50 },
+  /** Price to sales and price to book, one point per fiscal year. */
+  yearly: { max: 50, years: 5, minYears: 3, reportedAfterDays: 60, priceWithinDays: 45 },
   peers: {
     min: 5,
     /** Leading SIC digits tried in turn until enough companies match. */
@@ -70,14 +77,28 @@ export const VALUATION_CONFIG = {
     reit: { 'own-paffo': 0.5, 'sector-paffo': 0.5 },
     'unprofitable-growth': { dcf: 0.5, 'sector-ev-sales': 0.5 },
   } satisfies Record<Category, Partial<Record<MethodId, number>>>,
+  /** A stand-in counts for less than any method it stands beside. */
+  backupWeights: { 'own-ps': 0.15, 'sector-ps': 0.1, 'sector-ev-sales': 0.1, 'own-pb': 0.15, 'sector-pb': 0.1 } satisfies Partial<Record<MethodId, number>>,
   calibration: { minAdjust: 0.5, maxAdjust: 2, minSamples: 200 },
+  /** Fewer than this and the stand-ins are tried; one alone is shown as a rough figure. */
   minMethods: 2,
-  /** Highest method over lowest method; beyond this no number is shown. */
+  /**
+   * Highest method over lowest method. Beyond this the figure is no longer an average
+   * of them all (see `blendMethods`), and it is shown as rough together with its range.
+   */
   maxSpread: 2,
+  /** A recipe's answer this many times above or below the price is checked against every method. */
+  strayFromPrice: 2,
+  /** A figure this many times above or below the price carries a warning of its own. */
+  farFromPrice: 3,
+  /** The band's width grows with the square root of the share's own yearly swing. */
+  band: { share: 0.5, months: 60, minMonths: 24 },
   /**
    * A quarter that ended longer ago than this is not "latest": the next report is
    * overdue, or the regulator's data has not caught up with it.
    */
   staleDays: 200,
+  /** Older than `staleDays` is still used, and said to be; older than this is not. */
+  maxStaleDays: 460,
   reverseDcf: { min: -0.3, max: 0.6, tolerance: 1e-4, iterations: 60, tellingGap: 0.05 },
 } as const;

@@ -2,7 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { EarningsPoint, Fundamentals } from './facts';
-import type { ValuationResult } from './types';
+import type { MarketFigures, ValuationResult } from './types';
 import type { StockSplit } from '@/src/lib/financials/types';
 
 /** Calls one SQL function and returns its JSON. Tests bind it to a local Postgres. */
@@ -18,9 +18,15 @@ export class ValuationStoreError extends Error {
 }
 
 /** A company's accounts as the daily run needs them, or why they cannot be used. */
-export type Digest =
+export type Digest = (
   | { status: 'ok'; fundamentals: Fundamentals; earnings: EarningsPoint[]; splits: StockSplit[] }
-  | { status: 'foreign-currency' | 'foreign-filer' | 'no-statements' };
+  | { status: 'foreign-currency' | 'foreign-filer' | 'no-statements' }
+) & {
+  /** Asked for only where the filings fall short. `null`: asked, none found. Absent: never asked. */
+  figures?: MarketFigures | null;
+  /** As registered, for sorting a company nobody has sorted. */
+  name?: string;
+};
 
 /** A past month-end close, and the splits after it that the digest already covered. */
 export interface PriceBasis { date: string; close: number; factor: number }
@@ -50,10 +56,12 @@ export interface UniverseCompany { symbol: string; cik: string; sic: string; nam
 function historyDetail(result: ValuationResult) {
   const methods = Object.fromEntries(result.methods.map(({ id, value, weight }) => [id, [Number(value.toPrecision(6)), Number(weight.toFixed(4))]]));
   if (result.status === 'unavailable') return { reason: result.reason, methods };
-  const { category, riskFree, beta, wacc, growthStart, cashMargin, netMargin, shares } = result.assumptions;
+  const { category, profile, riskFree, beta, wacc, growthStart, cashMargin, netMargin, shares } = result.assumptions;
   return {
-    methods, filed: result.statement.filedAt, reasons: result.reasons.map((reason) => reason.id),
-    assumptions: { category, riskFree, beta, wacc, growthStart, cashMargin, netMargin, shares },
+    methods, filed: result.statement.filedAt, reasons: result.reasons.map((reason) => reason.id), rough: result.rough ?? [],
+    // Kept day by day: past forecasts cannot be had later, and testing them needs a record.
+    band: result.band, nextYearEps: result.nextYearEps,
+    assumptions: { category, profile, riskFree, beta, wacc, growthStart, cashMargin, netMargin, shares },
   };
 }
 

@@ -4,12 +4,14 @@ import { SecNotFoundError } from '@/src/lib/financials/sec-client';
 import { readTickerMap } from '@/src/lib/financials/service';
 import type { StockSplit } from '@/src/lib/financials/types';
 import { MODEL_VERSION, VALUATION_CONFIG as C } from './config';
-import { peerPoint, valueCompany, type Calibration, type CompanyInput, type MonthlyClose } from './engine';
+import { peerPoint, valueCompany, valueFromFigures, type Calibration, type CompanyInput, type MonthlyClose } from './engine';
 import { earningsPoint, readCompanyFacts } from './facts';
+import { isProfileId, profileOf, RECIPES, type ProfileId } from './recipes';
+import type { Unsorted } from './sources/profile-model';
 import type { YieldPoint } from './sources/treasury';
 import { yieldOn } from './sources/treasury';
 import type { Digest, DueCompany, PriceBasis, SavedValuation, StoredCompany, UniverseCompany, ValuationStore } from './store';
-import type { UnavailableReason, ValuationResult } from './types';
+import type { MarketFigures, UnavailableReason, ValuationResult } from './types';
 
 const TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json';
 const cikPath = (cik: string) => `CIK${cik.padStart(10, '0')}.json`;
@@ -27,6 +29,12 @@ export interface JobSources {
   splits: (symbol: string) => Promise<StockSplit[]>;
   closes: (symbols: readonly string[], session: string, from: string) => Promise<Map<string, MonthlyClose[]>>;
   yields: () => Promise<YieldPoint[]>;
+  /** Whole-company figures, or `null` when the source does not know the company. */
+  figures: (symbol: string) => Promise<MarketFigures | null>;
+  /** Next fiscal year's mean analyst EPS, in dollars. Context for the card, never part of a value. */
+  outlook?: (symbols: readonly string[]) => Promise<Map<string, number>>;
+  /** Sorts companies nobody has sorted. Absent when no model is configured. */
+  profiles?: (companies: readonly Unsorted[]) => Promise<Map<string, ProfileId | null>>;
 }
 
 export interface JobOptions {
@@ -51,17 +59,33 @@ interface Submissions { name?: string; sic?: string; filings?: { recent?: { acce
 /** The newest periodic report. Its number changes when, and only when, there is a new one. */
 export function latestReport(submissions: Submissions): { accession: string; amendment: boolean } | null {
   const recent = submissions.filings?.recent;
-  const at = recent?.form?.findIndex((form) => /^(?:10-[KQ]T?|20-F|40-F)(?:\/A)?$/.test(form)) ?? -1;
+  const at = recent?.form?.findIndex((form) => /^(?:10-[KQ]T?|20-F|40-F|6-K)(?:\/A)?$/.test(form)) ?? -1;
   const accession = recent?.accessionNumber?.[at];
-  return accession ? { accession, amendment: recent!.form![at]!.endsWith('/A') } : null;
+  return accession ? { accession, amendment: /^6-K|\/A$/.test(recent!.form![at]!) } : null;
 }
 
 /**
  * True once company facts carry the report; they can trail the filing by a few
- * minutes. An amendment often restates no figures, so it is not waited for.
+ * minutes. An amendment often restates no figures, and neither does a foreign
+ * company's 6-K, so those are not waited for.
  */
 const carriesReport = (payload: unknown, report: ReturnType<typeof latestReport>) =>
   report === null || report.amendment || JSON.stringify(payload).includes(`"${report.accession}"`);
+
+const lacksFigures = (digest: Digest) => digest.status !== 'ok' || digest.fundamentals.shares === null;
+
+/**
+ * Fills what the filings leave out: a share count over every class (companies with
+ * several state none), or, for a company whose accounts cannot be read, its profit and
+ * sales. A source that is down throws, so the stored digest stays and is retried.
+ */
+async function withFigures(digest: Digest, symbol: string, sources: JobSources): Promise<Digest> {
+  if (!lacksFigures(digest)) return digest;
+  const figures = await sources.figures(symbol);
+  if (digest.status !== 'ok' || !figures?.shares) return { ...digest, figures };
+  const fundamentals = { ...digest.fundamentals, shares: figures.shares };
+  return { ...digest, fundamentals, earnings: [...digest.earnings.slice(0, -1), earningsPoint(fundamentals)], figures };
+}
 
 export async function refreshCompany(company: DueCompany, sources: JobSources, session: string, tickers = () => sources.sec(TICKERS_URL).then(readTickerMap)): Promise<{
   digest?: Digest; cik?: string; sic?: string; name?: string; accession?: string;
@@ -70,7 +94,7 @@ export async function refreshCompany(company: DueCompany, sources: JobSources, s
   if (!cik) {
     const map = await tickers();
     cik = Object.hasOwn(map, company.symbol) ? map[company.symbol]! : null;
-    if (!cik) return { digest: { status: 'no-statements' } };
+    if (!cik) return { digest: await withFigures({ status: 'no-statements' }, company.symbol, sources) };
   }
   const submissions = await sources.sec(`https://data.sec.gov/submissions/${cikPath(cik)}`) as Submissions;
   const report = latestReport(submissions);
@@ -81,7 +105,7 @@ export async function refreshCompany(company: DueCompany, sources: JobSources, s
   try {
     facts = await sources.sec(`https://data.sec.gov/api/xbrl/companyfacts/${cikPath(cik)}`);
   } catch (error) {
-    if (error instanceof SecNotFoundError) return { ...identity, digest: { status: 'no-statements' } };
+    if (error instanceof SecNotFoundError) return { ...identity, digest: await withFigures({ status: 'no-statements' }, company.symbol, sources) };
     throw error;
   }
   const caughtUp = carriesReport(facts, report);
@@ -91,8 +115,9 @@ export async function refreshCompany(company: DueCompany, sources: JobSources, s
   // Without split dates, shares and prices could be on different bases, so this
   // throws and the stored digest stays until the next attempt.
   const read = readCompanyFacts(facts, await sources.splits(company.symbol), isoShift(session, -HISTORY_DAYS));
-  if (read.status !== 'ok') return { ...identity, digest: { status: read.status } };
-  return { ...identity, digest: { status: 'ok', fundamentals: read.timeline.at(-1)!, earnings: read.timeline.map(earningsPoint), splits: read.splits } };
+  if (read.status !== 'ok') return { ...identity, digest: await withFigures({ status: read.status }, company.symbol, sources) };
+  const digest: Digest = { status: 'ok', fundamentals: read.timeline.at(-1)!, earnings: read.timeline.map(earningsPoint), splits: read.splits };
+  return { ...identity, digest: await withFigures(digest, company.symbol, sources) };
 }
 
 /**
@@ -110,34 +135,45 @@ export function basisAgrees(basis: PriceBasis | null, closes: readonly MonthlyCl
 
 export function valueAll(companies: readonly StoredCompany[], context: {
   closes: ReadonlyMap<string, MonthlyClose[]>; market: readonly MonthlyClose[]; riskFree: number; session: string; calibration: Calibration;
+  /** Kinds of business the model chose, for companies outside `profiles.json`. */
+  sorted?: ReadonlyMap<string, ProfileId>;
 }): { items: SavedValuation[]; unpriced: string[] } {
   const { session } = context;
   const items: SavedValuation[] = [];
   const unpriced: string[] = [];
-  const inputs: Array<{ company: StoredCompany; input: CompanyInput; splits: StockSplit[] }> = [];
+  const inputs: Array<{ input: CompanyInput; basis: PriceBasis | null; reread: boolean }> = [];
+  const abroad: Array<{ input: Parameters<typeof valueFromFigures>[0]; basis: PriceBasis | null }> = [];
   const refuse = (company: StoredCompany, reason: UnavailableReason, reread = false) => {
     const result: ValuationResult = { status: 'unavailable', reason, category: null, modelVersion: MODEL_VERSION, date: session, price: null, statement: null, methods: [] };
     items.push({ symbol: company.symbol, result, basis: null, reread });
   };
   for (const company of companies) {
     const { digest } = company;
-    if (digest.status !== 'ok') { refuse(company, digest.status); continue; }
+    // Stored before figures were asked for: read again on the next run.
+    const ask = lacksFigures(digest) && digest.figures === undefined;
+    if (digest.status !== 'ok' && !digest.figures) { refuse(company, digest.status, ask); continue; }
     const closes = context.closes.get(company.symbol) ?? [];
     const price = closes.at(-1);
     // No trade this month: suspended or renamed. The last value stays, with its date.
     if (!price || price.date !== session) { unpriced.push(company.symbol); continue; }
-    if (!basisAgrees(company.basis, closes, digest.splits)) { refuse(company, 'pending', true); continue; }
-    if (!company.cik || !company.sic) { refuse(company, 'not-enough-data'); continue; }
+    const splits = digest.status === 'ok' ? digest.splits : [];
+    if (!basisAgrees(company.basis, closes, splits)) { refuse(company, 'pending', true); continue; }
+    const common = { symbol: company.symbol, cik: company.cik ?? company.symbol, sic: company.sic ?? '', profile: profileOf(company.symbol) ?? context.sorted?.get(company.symbol) ?? null, price: price.close, date: session };
+    const settled = closes.at(-2);
+    const basis = settled ? { ...settled, factor: splitFactor(settled.date, splits) } : null;
+    if (digest.status !== 'ok') { abroad.push({ basis, input: { ...common, figures: digest.figures!, refusal: digest.status } }); continue; }
     inputs.push({
-      company, splits: digest.splits,
-      input: { symbol: company.symbol, cik: company.cik, sic: company.sic, fundamentals: digest.fundamentals, earnings: digest.earnings, closes, price: price.close, date: session },
+      basis, reread: ask,
+      input: { ...common, fundamentals: digest.fundamentals, earnings: digest.earnings, closes },
     });
   }
   const peers = inputs.map(({ input }) => peerPoint(input));
-  for (const { input, splits } of inputs) {
-    const result = valueCompany(input, { peers, market: context.market, riskFree: context.riskFree, calibration: context.calibration });
-    const settled = input.closes.at(-2);
-    items.push({ symbol: input.symbol, result, reread: false, basis: settled ? { ...settled, factor: splitFactor(settled.date, splits) } : null });
+  for (const { input, basis, reread } of inputs) {
+    const result = valueCompany(input, { peers, market: context.market, riskFree: context.riskFree, calibration: context.calibration, recipes: RECIPES });
+    items.push({ symbol: input.symbol, result, reread, basis });
+  }
+  for (const { input, basis } of abroad) {
+    items.push({ symbol: input.symbol, result: valueFromFigures(input, { peers, riskFree: context.riskFree }), reread: false, basis });
   }
   return { items, unpriced };
 }
@@ -168,6 +204,7 @@ export async function runValuationJob(options: JobOptions) {
       const company = due[next++]!;
       try {
         const found = await refreshCompany(company, sources, session, tickers);
+        if (found.digest && found.name) found.digest.name = found.name;
         await store.saveCompany({ symbol: company.symbol, ...found, ...(found.digest ? { digest_version: DIGEST_VERSION } : {}) });
         checked += 1;
         if (found.digest) reread += 1;
@@ -185,18 +222,71 @@ export async function runValuationJob(options: JobOptions) {
   if (!newSession && reread === 0) return { session, checked, reread, failed, valued: 0 };
 
   const companies = await store.companies();
-  const symbols = companies.filter((company) => company.digest.status === 'ok').map((company) => company.symbol);
+  const symbols = companies.filter(({ digest }) => digest.status === 'ok' || digest.figures).map((company) => company.symbol);
   const from = isoShift(session, -Math.round((C.beta.months + 2) * 30.44));
   const [closes, riskFree] = await Promise.all([sources.closes([...symbols, 'SPY'], session, from), bondYield(options, session)]);
+  const sorted = await sortUnknown(options, companies, now());
+  const outlook = await nextYearEps(options, companies.map((company) => company.symbol));
   const market = closes.get('SPY') ?? [];
   if (market.at(-1)?.date !== session) throw new Error('No market price for the session');
-  const { items, unpriced } = valueAll(companies, { closes, market, riskFree, session, calibration: options.calibration });
+  const { items, unpriced } = valueAll(companies, { closes, market, riskFree, session, calibration: options.calibration, sorted });
+  for (const { symbol, result } of items) {
+    const eps = outlook[symbol];
+    if (result.status === 'available' && typeof eps === 'number') result.nextYearEps = eps;
+  }
   // A price source that answered for few shares must not be mistaken for a finished day.
   const complete = unpriced.length <= Math.max(10, symbols.length * 0.1);
   if (unpriced.length) log('valuation_unpriced', { session, count: unpriced.length, symbols: unpriced.slice(0, 20) });
   const valued = await store.saveResults(items);
   if (complete) await store.setState('valued', { session, model: MODEL_VERSION });
   return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length, ...(complete ? {} : { pricesMissing: true }), tookMs: now() - started };
+}
+
+/** How long the last forecasts stand in when the source is down. */
+const OUTLOOK_DAYS = 7;
+
+/** Asked once a day. Values never depend on it, so a failure only leaves a line off the card. */
+async function nextYearEps({ store, sources, session, log = report }: JobOptions, symbols: readonly string[]): Promise<Record<string, number>> {
+  if (!sources.outlook) return {};
+  const saved = await store.getState('outlook') as { session?: string; eps?: Record<string, number> } | null;
+  if (saved?.session === session && saved.eps) return saved.eps;
+  try {
+    const eps = Object.fromEntries(await sources.outlook(symbols));
+    await store.setState('outlook', { session, eps });
+    return eps;
+  } catch (error) {
+    log('valuation_outlook_failed', { reason: message(error) });
+    return saved?.eps && saved.session && saved.session >= isoShift(session, -OUTLOOK_DAYS) ? saved.eps : {};
+  }
+}
+
+const PROFILES_PER_CALL = 25;
+const PROFILE_CALLS_PER_DAY = 4;
+
+/**
+ * Asks the model what kind of business each unsorted company is, once per company.
+ * Its answer is one name from a fixed list. Whatever goes wrong here, the company is
+ * valued by its industry code instead, so a failure is logged and never raised.
+ */
+async function sortUnknown({ store, sources, log = report }: JobOptions, companies: readonly StoredCompany[], now: number): Promise<Map<string, ProfileId>> {
+  const day = new Date(now).toISOString().slice(0, 10);
+  const saved = await store.getState('profiles') as { kinds?: Record<string, unknown>; day?: string; calls?: number } | null;
+  const kinds = { ...saved?.kinds };
+  const calls = saved?.day === day ? saved.calls ?? 0 : 0;
+  const unknown = companies.filter(({ symbol }) => !profileOf(symbol) && !Object.hasOwn(kinds, symbol)).slice(0, PROFILES_PER_CALL);
+  if (sources.profiles && unknown.length && calls < PROFILE_CALLS_PER_DAY) {
+    let failed: string | null = null;
+    try {
+      const found = await sources.profiles(unknown.map(({ symbol, sic, digest }) => ({ symbol, sic, name: digest.name ?? null })));
+      for (const [symbol, kind] of found) kinds[symbol] = kind;
+    } catch (error) {
+      failed = message(error);
+    }
+    // A failed call counts too, so an outage cannot use up the day's quota.
+    await store.setState('profiles', { kinds, day, calls: calls + 1 });
+    log(failed ? 'valuation_profiles_failed' : 'valuation_profiles_sorted', { asked: unknown.length, ...(failed ? { reason: failed } : {}) });
+  }
+  return new Map(Object.entries(kinds).flatMap(([symbol, kind]) => isProfileId(kind) ? [[symbol, kind] as const] : []));
 }
 
 /** The published yield; the last stored one if the source is down and it is still recent. */

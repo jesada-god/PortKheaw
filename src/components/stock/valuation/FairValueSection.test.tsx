@@ -63,11 +63,33 @@ describe('the card', () => {
   });
 });
 
+describe('a rough number', () => {
+  const wide = { ...result, value: 115, rough: ['wide' as const], methods: [result.methods[0]!, result.methods[1]!, { ...result.methods[2]!, value: 50 }] };
+  it('says so, gives the range, and does not colour the gap', async () => {
+    await render(respond({ result: wide, computedAt: null }));
+    expect(container.querySelector('[data-testid="fair-value-amount"]')?.textContent).toBe('115.00 USD');
+    expect(container.querySelector('[data-testid="fair-value-rough"]')?.textContent).toBe('ประเมินคร่าวๆแต่ละวิธีให้ผลต่างกันมาก ตั้งแต่ 50.00 USD ถึง 130.00 USD');
+    expect(container.innerHTML).not.toContain('--a-up');
+    await act(async () => button('ดูรายละเอียดการคำนวณ')!.click());
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('จึงไม่ได้ใช้ค่าเฉลี่ยของทุกวิธี');
+  });
+  it('leaves out the filing day of a company without one', async () => {
+    await render(respond({ result: { ...wide, rough: ['foreign'], statement: { periodEnd: '2026-09-30', filedAt: null, form: null } }, computedAt: null }));
+    expect(container.textContent).toContain('เป็นบริษัทต่างประเทศ');
+    await act(async () => button('ดูรายละเอียดการคำนวณ')!.click());
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain('บริษัทยื่นงบเมื่อ');
+  });
+  it('reads a result stored before rough figures existed', async () => {
+    await render(respond({ result, computedAt: null }));
+    expect(container.querySelector('[data-testid="fair-value-rough"]')).toBeNull();
+  });
+});
+
 describe('without a number', () => {
   it('says why, and offers no working or disclaimer', async () => {
-    await render(respond({ result: { status: 'unavailable', reason: 'methods-disagree', category: 'steady', modelVersion: 'test', date: '2026-12-24', price: 100, statement, methods: result.methods }, computedAt: null }));
+    await render(respond({ result: { status: 'unavailable', reason: 'losses', category: 'steady', modelVersion: 'test', date: '2026-12-24', price: 100, statement, methods: result.methods }, computedAt: null }));
     expect(container.textContent).toContain('ยังประเมินหุ้นนี้ไม่ได้');
-    expect(container.textContent).toContain('ต่างกันเกิน 2 เท่า');
+    expect(container.textContent).toContain('ยังขาดทุน');
     expect(container.textContent).not.toMatch(/USD|ดูรายละเอียด/);
   });
   it('says a stock is waiting for its first run', async () => {
@@ -91,5 +113,41 @@ describe('without a number', () => {
     vi.stubGlobal('fetch', respond({ result, computedAt: null }));
     await act(async () => button('ลองอีกครั้ง')!.click());
     expect(container.textContent).toContain('120.00 USD');
+  });
+});
+
+describe('the kind of business', () => {
+  const chip = { ...result, assumptions: { ...result.assumptions, profile: 'chip' as const } };
+  const shown = () => container.querySelector('[data-testid="fair-value-profile"]')?.textContent ?? null;
+  it('is named with why it is valued that way', async () => {
+    await render(respond({ result: chip, computedAt: null }));
+    expect(shown()).toContain('ชิป');
+    expect(shown()).toContain('จึงดูยอดขายคู่กับกำไร');
+  });
+  it('is not given as the reason when other methods were used', async () => {
+    await render(respond({ result: { ...chip, rough: ['all-methods'] }, computedAt: null }));
+    expect(shown()).toBeNull();
+    expect(container.textContent).toContain('จึงใช้ค่ากลางของทุกวิธี');
+  });
+});
+
+describe('the range', () => {
+  const ranged = { ...result, value: 100, band: { low: 80.4, high: 124.6 }, nextYearEps: 5 };
+  const amount = () => container.querySelector('[data-testid="fair-value-amount"]')?.textContent;
+  it('leads the card, with the middle, where the price stands and how it held up', async () => {
+    await render(respond({ result: ranged, computedAt: null }));
+    expect(amount()).toBe('80.4 – 125 USD');
+    for (const part of ['ค่ากลาง 100 USD', 'ราคาตอนนี้อยู่ในช่วงนี้', 'ราวครึ่งหนึ่งของเวลา']) expect(container.textContent).toContain(part);
+  });
+  it('follows the page into baht', async () => {
+    await render(respond({ result: ranged, computedAt: null }), { baht: 30 });
+    expect(amount()).toBe('2,410 – 3,740 THB');
+  });
+  it('keeps what the price expects and what analysts expect apart from the reasons', async () => {
+    await render(respond({ result: ranged, computedAt: null }));
+    const ahead = container.querySelector('[data-testid="fair-value-ahead"]')!;
+    expect(ahead.querySelectorAll('li')).toHaveLength(2);
+    expect(ahead.textContent).toContain('ราคานี้ต้องโตปีละ 2%');
+    expect(ahead.textContent).toContain('20.0 เท่าของกำไรนั้น');
   });
 });
