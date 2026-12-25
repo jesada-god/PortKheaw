@@ -24,7 +24,7 @@ const schema = z.object({
  * the number of shares, so it must never rescale earnings per share. A real split
  * is a ratio of small whole numbers.
  */
-function isShareSplit(numerator: number, denominator: number): boolean {
+export function isShareSplit(numerator: number, denominator: number): boolean {
   if (!Number.isInteger(numerator) || !Number.isInteger(denominator) || numerator === denominator) return false;
   return Math.min(numerator, denominator) <= 5 && Math.max(numerator, denominator) <= 1000;
 }

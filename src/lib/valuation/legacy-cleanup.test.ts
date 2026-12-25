@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 const root = process.cwd();
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 
-describe('legacy valuation cleanup', () => {
-  it('leaves no reachable Fair Value API, UI or Nexora price-target calculator', () => {
+describe('retired valuation systems', () => {
+  it('leaves none of the first fair-value system or the price-target calculator', () => {
     expect(existsSync(join(root, 'app/api/analytics/fair-value/[symbol]/route.ts'))).toBe(false);
     expect(existsSync(join(root, 'src/lib/analytics/valuation/orchestration.ts'))).toBe(false);
     expect(existsSync(join(root, 'src/components/analytics/fair-value/FairValueCard.tsx'))).toBe(false);
@@ -15,7 +15,7 @@ describe('legacy valuation cleanup', () => {
     expect(existsSync(join(root, 'src/components/price-target/PriceTargetWorkspace.tsx'))).toBe(false);
   });
 
-  it('does not advertise or gate the removed system', () => {
+  it('does not advertise or gate the first system', () => {
     const sources = [
       read('src/components/stock/StockDetailClient.tsx'),
       read('src/components/stock/ChartPanel.tsx'),
@@ -28,14 +28,10 @@ describe('legacy valuation cleanup', () => {
     );
   });
 
-  it('keeps Analyst Consensus independent from legacy FMP target endpoints', () => {
-    const runtime = [
-      read('src/lib/analytics/analyst-target/providers.ts'),
-      read('src/lib/analytics/analyst-target/service.ts'),
-      read('src/lib/analytics/analyst-target/types.ts'),
-    ].join('\n');
-    expect(runtime).not.toMatch(
-      /financial-modeling-prep|tipranks-search|price-target-news|price-target-consensus/i,
-    );
+  it('leaves nothing of the analyst price targets that the fair-value card replaced', () => {
+    expect(existsSync(join(root, 'app/api/analytics/analyst-target/[symbol]/route.ts'))).toBe(false);
+    expect(existsSync(join(root, 'src/lib/analytics/analyst-target/service.ts'))).toBe(false);
+    expect([read('src/components/stock/StockDetailClient.tsx'), read('src/config/features.ts'), read('.env.example')].join('\n'))
+      .not.toMatch(/analyst.?(?:target|consensus)/i);
   });
 });

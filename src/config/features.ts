@@ -124,9 +124,6 @@ export function overviewV2Enabled() {
 
 export function keyStatisticsEnabled() { return featureFlagEnabled(process.env.FEATURE_KEY_STATISTICS); }
 export function optionsStatisticsEnabled() { return featureFlagEnabled(process.env.FEATURE_OPTIONS_STATISTICS); }
-export function analystConsensusEnabled() {
-  return featureFlagEnabled(process.env.FEATURE_ANALYST_CONSENSUS, true);
-}
 
 /**
  * THE PHASE 2 FOUNDATION FLAGS — four surfaces, four switches, all default OFF.

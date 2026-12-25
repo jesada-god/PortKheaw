@@ -38,7 +38,7 @@ describe('commodity asset presentation', () => {
       showSectorAndIndustry: false,
       showMarketCapitalization: false,
       showFinancials: true,
-      showAnalystTargets: false,
+      showFairValue: false,
       showKeyStatistics: false,
       showOptionsAnalysis: false,
       technicalOutlookCapability: 'technical.outlook.commodity',
@@ -89,7 +89,7 @@ describe('commodity asset presentation', () => {
   it('keeps the Financials tab for the signal while withholding what is in it for a stock', () => {
     const policy = resolveAssetPresentationPolicy('commodity');
     expect(policy.showFinancials).toBe(true);
-    expect(policy.showAnalystTargets).toBe(false);
+    expect(policy.showFairValue).toBe(false);
     expect(policy.showKeyStatistics).toBe(false);
   });
 
@@ -97,7 +97,7 @@ describe('commodity asset presentation', () => {
   it('leaves crypto without a Financials tab', () => {
     const policy = resolveAssetPresentationPolicy('crypto');
     expect(policy.showFinancials).toBe(false);
-    expect(policy.showAnalystTargets).toBe(false);
+    expect(policy.showFairValue).toBe(false);
     expect(policy.showKeyStatistics).toBe(false);
   });
 
@@ -115,14 +115,14 @@ describe('commodity asset presentation', () => {
     expect(companyProfileKind('anything-unknown')).toBe('company');
     const equity = resolveAssetPresentationPolicy('stock');
     expect(equity.showFinancials).toBe(true);
-    expect(equity.showAnalystTargets).toBe(true);
+    expect(equity.showFairValue).toBe(true);
     expect(equity.showKeyStatistics).toBe(true);
     expect(equity.showMarketCapitalization).toBe(true);
     expect(equity.showSectorAndIndustry).toBe(true);
     expect(equity.showOptionsAnalysis).toBe(true);
     const fund = resolveAssetPresentationPolicy('etf');
     expect(fund.showFinancials).toBe(true);
-    expect(fund.showAnalystTargets).toBe(true);
+    expect(fund.showFairValue).toBe(true);
     expect(fund.showKeyStatistics).toBe(true);
     expect(fund.showOptionsAnalysis).toBe(true);
   });

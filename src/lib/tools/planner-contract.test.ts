@@ -157,17 +157,17 @@ describe('the road in from Stock Detail', () => {
   const detail = routeSource('src/components/stock/StockDetailClient.tsx');
   const cta = routeSource('src/components/stock/PlanThisStockCta.tsx');
 
-  it('follows the targets and the signal in the Analysis tab, and appears nowhere else on the page', () => {
+  it('follows the fair value and the signal in the Analysis tab, and appears nowhere else on the page', () => {
     expect(detail.match(/<PlanThisStockCta/g) ?? []).toHaveLength(1);
 
     const analysis = detail.slice(detail.indexOf("{tab === 'Analysis' && ("));
     expect(analysis).toContain('<PlanThisStockCta');
-    expect(analysis.indexOf('<AnalystTargetSection')).toBeLessThan(analysis.indexOf('<PlanThisStockCta'));
+    expect(analysis.indexOf('<FairValueSection')).toBeLessThan(analysis.indexOf('<PlanThisStockCta'));
     expect(analysis.indexOf('{signalCard}')).toBeLessThan(analysis.indexOf('<PlanThisStockCta'));
 
     // The accounts tab holds the accounts; only a contract, with no Analysis tab, keeps its signal there.
     const accounts = detail.slice(detail.indexOf("{tab === 'Financials' && ("), detail.indexOf("{tab === 'Analysis' && ("));
-    expect(accounts).not.toContain('<AnalystTargetSection');
+    expect(accounts).not.toContain('<FairValueSection');
     expect(accounts).toContain('{commodityMarket && signalCard}');
 
     // And not in the header block, where it used to float above the tab bar.

@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ValuationResult, ValuationView } from '@/src/lib/valuation/types';
+import { PriceDisplayProvider, createPriceDisplay } from '../price-display';
+import { FairValueSection } from './FairValueSection';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const statement = { periodEnd: '2026-09-30', filedAt: '2026-10-28', form: '10-Q' };
+const result: Extract<ValuationResult, { status: 'available' }> = {
+  status: 'available', modelVersion: 'test', date: '2026-12-24', price: 100, value: 120, statement, tunedWeights: false,
+  methods: [{ id: 'dcf', value: 130, weight: 0.4, baseWeight: 0.4 }, { id: 'own-pe', value: 115, weight: 0.4, baseWeight: 0.4 }, { id: 'sector-pe', value: 110, weight: 0.2, baseWeight: 0.2 }],
+  reasons: [{ id: 'dcf', growth: 0.08, value: 130 }, { id: 'own-pe', multiple: 24, now: 20 }, { id: 'reverse-dcf', implied: 0.02, past: 0.08, years: 5 }],
+  assumptions: {
+    category: 'steady', riskFree: 0.05, beta: 0.8, costOfEquity: 0.09, terminalGrowth: 0.03, growthStart: 0.08, growth3: 0.08, growth5: 0.08,
+    netMargin: 0.2, normalEps: 5, shares: 1e9, cash: 1e9, debt: 1e9, revenue: 2e10, wacc: 0.085, cashMargin: 0.18, fullGrowthYears: 5,
+  },
+};
+let container: HTMLDivElement;
+let root: Root;
+const respond = (data: ValuationView) => vi.fn(async () => new Response(JSON.stringify({ data }), { status: 200 }));
+async function render(fetcher: ReturnType<typeof vi.fn>, props: { isFund?: boolean; price?: number | null; baht?: number } = {}) {
+  vi.stubGlobal('fetch', fetcher);
+  await act(async () => root.render(
+    <PriceDisplayProvider value={createPriceDisplay('USD', props.baht ? 'THB' : 'USD', props.baht ?? null)}>
+      <FairValueSection symbol="KO" isFund={props.isFund ?? false} price={props.price === undefined ? 100 : props.price} />
+    </PriceDisplayProvider>,
+  ));
+}
+const button = (label: string) => [...document.querySelectorAll('button')].find((item) => item.textContent?.includes(label));
+
+beforeEach(() => { container = document.createElement('div'); document.body.append(container); root = createRoot(container); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+describe('the card', () => {
+  it('shows one number, how far it is from the price, and at most three reasons', async () => {
+    await render(respond({ result, computedAt: null }));
+    expect(container.querySelector('h2')?.textContent).toBe('มูลค่าเหมาะสม');
+    expect(container.querySelector('[data-testid="fair-value-amount"]')?.textContent).toBe('120.00 USD');
+    expect(container.textContent).toContain('สูงกว่าราคาตอนนี้ 20%');
+    expect(container.querySelectorAll('li')).toHaveLength(3);
+    expect(container.textContent).toContain('ประเมินโดย PortKheaw จากงบล่าสุด · ไม่ใช่คำแนะนำซื้อขาย');
+    expect(container.textContent).not.toMatch(/ความมั่นใจ|คะแนน|ช่วงราคา|SEC|Alpaca|FRED/);
+  });
+  it('follows the page into baht, reasons included, and keeps the same percentage', async () => {
+    await render(respond({ result, computedAt: null }), { baht: 30 });
+    expect(container.querySelector('[data-testid="fair-value-amount"]')?.textContent).toBe('3,600.00 THB');
+    expect(container.textContent).toContain('3,900.00 THB ต่อหุ้น');
+    expect(container.textContent).toContain('สูงกว่าราคาตอนนี้ 20%');
+  });
+  it('shows methods, weights, assumptions and statement dates on tap', async () => {
+    await render(respond({ result, computedAt: null }));
+    await act(async () => button('ดูรายละเอียดการคำนวณ')!.click());
+    const dialog = document.querySelector('[role="dialog"]')!.textContent!;
+    for (const part of ['น้ำหนัก 40%', 'น้ำหนัก 20%', 'อัตราคิดลด (WACC)', '8.5%', 'บริษัทยื่นงบเมื่อ', 'งบถึงวันที่']) expect(dialog).toContain(part);
+  });
+  it('says nothing about the gap when the page has no price', async () => {
+    await render(respond({ result, computedAt: null }), { price: null });
+    expect(container.textContent).not.toContain('ราคาตอนนี้ 2');
+  });
+});
+
+describe('without a number', () => {
+  it('says why, and offers no working or disclaimer', async () => {
+    await render(respond({ result: { status: 'unavailable', reason: 'methods-disagree', category: 'steady', modelVersion: 'test', date: '2026-12-24', price: 100, statement, methods: result.methods }, computedAt: null }));
+    expect(container.textContent).toContain('ยังประเมินหุ้นนี้ไม่ได้');
+    expect(container.textContent).toContain('ต่างกันเกิน 2 เท่า');
+    expect(container.textContent).not.toMatch(/USD|ดูรายละเอียด/);
+  });
+  it('says a stock is waiting for its first run', async () => {
+    await render(respond({ result: null, reason: 'pending' }));
+    expect(container.textContent).toContain('เพิ่งส่งเข้าคิวคำนวณ');
+  });
+  it('never asks the server about a fund', async () => {
+    const fetcher = vi.fn();
+    await render(fetcher, { isFund: true });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('เป็นกองทุน');
+  });
+  it('shows a placeholder while loading, then a retry after a failure that works', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await render(vi.fn(() => new Promise<Response>(() => undefined)));
+    expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render(vi.fn(async () => new Response('{}', { status: 503 })));
+    expect(container.textContent).toContain('โหลดข้อมูลไม่สำเร็จ');
+    vi.stubGlobal('fetch', respond({ result, computedAt: null }));
+    await act(async () => button('ลองอีกครั้ง')!.click());
+    expect(container.textContent).toContain('120.00 USD');
+  });
+});

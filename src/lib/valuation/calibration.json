@@ -1,0 +1,86 @@
+{
+  "modelVersion": "pk-value-1",
+  "periods": {
+    "tuneTo": "2019-12-31",
+    "testFrom": "2020-12-31"
+  },
+  "useTuned": true,
+  "errors": {
+    "steady": {
+      "dcf": {
+        "error": 0.4086271755985072,
+        "samples": 6607
+      },
+      "own-pe": {
+        "error": 0.2938823245034272,
+        "samples": 8306
+      },
+      "sector-pe": {
+        "error": 0.34329215443919914,
+        "samples": 7997
+      }
+    },
+    "financial": {
+      "own-pe": {
+        "error": 0.27239403514481986,
+        "samples": 1769
+      },
+      "residual-income": {
+        "error": 0.38664035641856254,
+        "samples": 1609
+      },
+      "sector-pe": {
+        "error": 0.3495380364217001,
+        "samples": 1823
+      }
+    },
+    "fast-growth": {
+      "sector-pe": {
+        "error": 0.462889327772023,
+        "samples": 1552
+      },
+      "own-pe": {
+        "error": 0.26002087358357234,
+        "samples": 1435
+      },
+      "dcf": {
+        "error": 0.8358876435272304,
+        "samples": 1107
+      }
+    },
+    "unprofitable-growth": {
+      "dcf": {
+        "error": 0.7812080505543022,
+        "samples": 144
+      },
+      "sector-ev-sales": {
+        "error": 0.8658149812679108,
+        "samples": 166
+      }
+    },
+    "cyclical": {
+      "own-pe": {
+        "error": 0.39337622542828155,
+        "samples": 1518
+      },
+      "dcf": {
+        "error": 0.5672257297146505,
+        "samples": 1021
+      },
+      "sector-pe": {
+        "error": 0.3815879668648973,
+        "samples": 1401
+      }
+    },
+    "reit": {
+      "sector-paffo": {
+        "error": 0.38849298692805906,
+        "samples": 271
+      },
+      "own-paffo": {
+        "error": 0.18952770117795967,
+        "samples": 117
+      }
+    }
+  }
+}

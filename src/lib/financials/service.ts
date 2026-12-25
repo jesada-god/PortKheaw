@@ -18,7 +18,7 @@ type Cached = <T>(key: string[], ttlSeconds: number, load: () => Promise<T>) => 
 const sharedCache: Cached = (key, ttlSeconds, load) => unstable_cache(load, key, { revalidate: ttlSeconds })();
 
 /** `BRK.B`, `BRK/B` and `BRK-B` are one share class; the regulator writes a dash. */
-const tickerKey = (symbol: string) => symbol.trim().toUpperCase().replace(/[./]/g, '-');
+export const tickerKey = (symbol: string) => symbol.trim().toUpperCase().replace(/[./]/g, '-');
 
 export function readTickerMap(payload: unknown): Record<string, string> {
   const rows = payload && typeof payload === 'object' ? Object.values(payload) : [];

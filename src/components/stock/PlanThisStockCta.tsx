@@ -10,12 +10,12 @@ import styles from './analysis.module.css';
 /**
  * วางแผนเข้า–ออกหุ้นตัวนี้ — the one road from a stock to a plan about it.
  *
- * It sits in the Analysis tab, after the analyst targets and the technical
+ * It sits in the Analysis tab, after มูลค่าเหมาะสม and the technical
  * signal, and nowhere else. Standing on its own between the price header and
  * the tab bar it read as another piece of navigation and as the loudest thing on
  * a page that exists to show a stock; here it is the next step from what the
- * reader has just finished reading — other people's expectations of this
- * instrument, and then their own.
+ * reader has just finished reading — what the business and the chart say of this
+ * instrument, and then their own plan.
  *
  * One button, because planning is the next step and not another card to read. A
  * reader who has already saved a plan gets its four figures under it, folded.

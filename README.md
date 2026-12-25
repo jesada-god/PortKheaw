@@ -6,21 +6,9 @@ When `ALPHA_VANTAGE_API_KEY` is configured, the server-side fundamentals adapter
 
 Fundamentals are held in a private in-process cache for 24 hours (stale fallback up to seven days after a transient provider failure), with per-provider/symbol/dataset/period keys and in-flight request deduplication. Provider responses are never publicly cached by the authenticated analytics routes. Missing statements produce structured unavailable results; no production fallback financial values are generated.
 
-### Analyst Consensus
+### มูลค่าเหมาะสม
 
-Analyst Consensus requests Finnhub `stock/price-target` first and uses `targetMean` as the target. When that endpoint is unavailable, not entitled, or rate limited, the server falls back to Alpha Vantage `OVERVIEW.AnalystTargetPrice`. Provider values are alternatives and are never averaged together. FMP is not part of the Analyst Consensus runtime.
-
-Targets are cached server-side for 24 hours under `analyst-target:v2:{symbol}`. After a provider failure, a previously valid target may be served as explicitly stale data for no more than 48 hours from its original cache time. Current price is loaded through the accepted Nexora quote pipeline and is never stored in the target cache.
-
-For production, configure only server-side keys and confirm the applicable provider display/redistribution license before enabling public access:
-
-```dotenv
-FEATURE_ANALYST_CONSENSUS=true
-FINNHUB_API_KEY=
-ALPHA_VANTAGE_API_KEY=
-```
-
-API keys never enter browser bundles. Finnhub uses the `X-Finnhub-Token` request header, and no provider token is logged. A missing, unentitled, rate-limited, or unavailable provider is displayed truthfully and never replaced with a calculated or fabricated target. The provider responses do not include individual institution names, so the UI does not invent them.
+The fair value on the stock page is worked out by PortKheaw from SEC accounts, month-end prices and the 10-year US Treasury yield. `/api/cron/valuation` computes it once per trading day and after a new filing, stores it, and every reader is served the stored row. The method, the backtest and its limits are in `docs/fair-value.md`; running it is in `docs/operations/fair-value.md`.
 
 Intelligent Investment Analytics — แพลตฟอร์มวิเคราะห์ ติดตามพอร์ต และจำลองการลงทุนด้วยข้อมูลและ AI
 

@@ -1,0 +1,64 @@
+# ระบบมูลค่าเหมาะสม: เปิดใช้และดูแล
+
+งานเบื้องหลังคำนวณครั้งเดียวต่อหุ้นหลังตลาดปิดหรือเมื่อมีงบใหม่ แล้วเก็บใน `valuations` ผู้ใช้ทุกคนอ่านแถวเดียวกัน
+หน้าเว็บอ่านฐานข้อมูลอย่างเดียว ไม่เรียก SEC, FRED หรือ Alpaca วิธีคิดและผลทดสอบอยู่ที่ [../fair-value.md](../fair-value.md)
+
+## การทำงานหนึ่งรอบ
+
+`pg_cron` เรียก `GET /api/cron/valuation` ทุก 10 นาที (นาทีที่ 8, 18, … 58) ด้วย `CRON_SECRET` เดิมจาก Vault
+
+1. ถาม SEC ว่าบริษัทไหนมีงบใหม่ ไม่เกิน 100 บริษัทต่อรอบ แต่ละบริษัทถามซ้ำทุก 6 ชั่วโมง
+2. ถ้ามีงบใหม่หรือวันซื้อขายใหม่ ดึงราคาปิดและดอกเบี้ยพันธบัตร แล้วคำนวณทุกบริษัท
+3. เก็บค่าล่าสุดใน `valuations` และประวัติรายวันใน `valuation_history`
+
+ถ้ารอบไหนล้มเหลว ค่าเดิมและวันที่เดิมยังแสดงอยู่ หุ้นนอกรายชื่อจะเข้าคิวเมื่อมีคนเปิดหน้านั้นครั้งแรก
+
+## ค่าที่ต้องมี (Vercel)
+
+| env | ใช้ทำอะไร |
+|---|---|
+| `SEC_USER_AGENT` | ชื่อและอีเมลติดต่อที่ SEC กำหนดให้แนบ |
+| `ALPACA_API_KEY_ID`, `ALPACA_API_SECRET_KEY` | ราคาปิดย้อนหลัง ชุดเดียวกับข่าวและออปชัน |
+| `CRON_SECRET` | ให้เฉพาะตัวตั้งเวลาเรียกได้ |
+| `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | ฐานข้อมูล |
+
+ดอกเบี้ยพันธบัตรจาก FRED ไม่ต้องใช้ key ส่วน `FEATURE_ANALYST_CONSENSUS` เลิกใช้แล้ว ลบได้
+
+## เปิดใช้ครั้งแรก
+
+1. รัน `202612250001_fair_value.sql` แล้ว `202612250002_fair_value_cron.sql` ใน Supabase SQL editor
+2. deploy โค้ดขึ้น production (ตัวตั้งเวลาเรียก URL ของ production)
+3. รัน
+
+```sql
+select public.start_valuation_cron();
+```
+
+รอบแรกต้องอ่านงบราว 950 บริษัทและใช้เวลาหลายชั่วโมง ค่าของหุ้นที่อ่านก่อนอาจขยับ เพราะกลุ่มเปรียบเทียบยังไม่ครบ
+ก่อนรัน migration การ์ดจะแสดงว่าโหลดไม่สำเร็จ ส่วนอื่นของหน้าไม่กระทบ
+
+## ตรวจสุขภาพ
+
+```sql
+select status, as_of, count(*) from valuations group by 1, 2 order by 2 desc;
+select result->>'reason' as reason, count(*) from valuations where status = 'unavailable' group by 1 order by 2 desc;
+select count(*) filter (where digest is not null) as read, count(*) as total from valuation_companies;
+select symbol, attempts, last_error, next_attempt_at from valuation_companies where last_error is not null order by checked_at desc limit 20;
+select key, updated_at from valuation_state;
+select jobname, schedule, active from cron.job where jobname = 'portkheaw-valuation';
+```
+
+log ที่ควรดู: `valuation_run` (สรุปทุกรอบ), `valuation_run_failed`, `valuation_not_configured` (บอกว่าขาด env ตัวไหน), `valuation_company_failed`, `valuation_unpriced`, `valuation_yield_failed`
+
+## หยุดระบบ
+
+```sql
+select public.stop_valuation_cron();
+```
+
+ค่าที่เก็บไว้ยังแสดงพร้อมวันที่เดิม
+
+## เปลี่ยนสูตร
+
+แก้ `config.ts` แล้วเปลี่ยน `MODEL_VERSION` รัน backtest ใหม่ด้วย `--write` และอัปเดตตารางใน [../fair-value.md](../fair-value.md)
+ถ้าแก้วิธีอ่านงบใน `facts.ts` ให้เปลี่ยน `DIGEST_VERSION` ใน `job.ts` ด้วย ระบบจะอ่านงบทุกบริษัทใหม่เอง

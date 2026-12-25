@@ -18,9 +18,9 @@ import {
  * `features.test.ts` proves `featureFlagEnabled` itself — that the PARSER
  * treats an unset variable as off. That is a different claim from "every one of
  * these six is off by default", and the gap between them is exactly one
- * character: a second argument. `analystConsensusEnabled` passes `true` as the
- * default and is on unless disabled, which is legitimate and is precisely why
- * the parser test cannot stand in for this one — the same helper produces
+ * character: a second argument. A flag that passes `true` there is on unless
+ * disabled, which is legitimate and is precisely why the parser test cannot
+ * stand in for this one — the same helper produces
  * default-on and default-off flags depending on a call site nobody re-reads.
  *
  * So each of the six is called here with its variable genuinely absent, and the

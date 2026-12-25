@@ -102,6 +102,11 @@ this schema from zero and observed the result.
 
 None known.
 
+`202612250001_fair_value.sql` and `202612250002_fair_value_cron.sql` were run in
+production by the owner on 2026-12-25, as reported by them, and
+`start_valuation_cron()` answered with a job id. The tables have not been read back
+from the catalogue; see [fair-value.md](fair-value.md).
+
 `202612240005_news_market_overview.sql` was run in production by the owner on
 2026-12-24, as reported by them; it has not been read back from the catalogue.
 
