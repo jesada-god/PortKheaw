@@ -87,6 +87,10 @@ export function useOverlayMotion({ isOpen, close, closeDisabled, panelRef }: {
    * An on-screen keyboard covers the page without resizing it, so a sheet standing
    * on the bottom edge would have its buttons underneath. While one is up, the
    * layer is exactly the part of the screen that can be seen.
+   *
+   * What is covered is judged against the backdrop, which fills the page whether or
+   * not there is a keyboard. `innerHeight` alone will not do: on some phones it shrinks
+   * together with the visible part, and the keyboard would look like nothing at all.
    */
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -94,13 +98,13 @@ export function useOverlayMotion({ isOpen, close, closeDisabled, panelRef }: {
     if (phase !== 'open' || !viewport || !layer) return;
     let raised = false;
     const fit = () => {
-      const covered = window.innerHeight - viewport.height;
+      const covered = Math.max(window.innerHeight, scrimRef.current?.offsetHeight ?? 0) - viewport.height;
       const up = viewport.scale < 1.05 && covered > KEYBOARD_MIN_PX;
       if (!up && !raised) return;
       layer.style.top = up ? `${viewport.offsetTop}px` : '';
       layer.style.bottom = up ? 'auto' : '';
       layer.style.height = up ? `${viewport.height}px` : '';
-      if (panelRef.current) panelRef.current.style.maxHeight = up ? `${viewport.height}px` : '';
+      if (panelRef.current) panelRef.current.style.maxHeight = up ? '100%' : '';
       const field = document.activeElement;
       if (up && !raised && field && panelRef.current?.contains(field)) field.scrollIntoView?.({ block: 'center' });
       raised = up;
@@ -108,9 +112,11 @@ export function useOverlayMotion({ isOpen, close, closeDisabled, panelRef }: {
     fit();
     viewport.addEventListener('resize', fit);
     viewport.addEventListener('scroll', fit);
+    window.addEventListener('resize', fit);
     return () => {
       viewport.removeEventListener('resize', fit);
       viewport.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
     };
   }, [phase, panelRef]);
 

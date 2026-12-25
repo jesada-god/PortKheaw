@@ -272,11 +272,30 @@ describe('with a keyboard on screen', () => {
     act(() => { viewport.dispatchEvent(new Event('resize')); });
     expect(backdrop()!.style.height).toBe('420px');
     expect(backdrop()!.style.top).toBe('30px');
-    expect(dialog()!.style.maxHeight).toBe('420px');
+    expect(dialog()!.style.maxHeight).toBe('100%');
     Object.assign(viewport, { height: 768, offsetTop: 0 });
     act(() => { viewport.dispatchEvent(new Event('resize')); });
     expect(backdrop()!.style.height).toBe('');
     expect(dialog()!.style.maxHeight).toBe('');
+    Reflect.deleteProperty(window, 'visualViewport');
+  });
+
+  it('notices the keyboard on a phone whose innerHeight shrinks along with the visible part', () => {
+    const before = window.innerHeight;
+    const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 844 });
+    window.innerHeight = 844;
+    open();
+    viewport.height = 480;
+    window.innerHeight = 480;
+    act(() => { viewport.dispatchEvent(new Event('resize')); });
+    expect(backdrop()!.style.height).toBe('480px');
+    viewport.height = 844;
+    window.innerHeight = 844;
+    act(() => { viewport.dispatchEvent(new Event('resize')); });
+    expect(backdrop()!.style.height).toBe('');
+    window.innerHeight = before;
     Reflect.deleteProperty(window, 'visualViewport');
   });
 });
