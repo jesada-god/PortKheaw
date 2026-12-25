@@ -103,12 +103,14 @@ export async function readOpsEvidence(options: {
     }),
     part(async () => {
       const [usage, tokens] = await Promise.all([
-        rows(client.from('news_quota_usage').select('used').eq('bucket', 'gemini').eq('day', quotaDay).limit(1).abortSignal(signal)),
+        rows(client.from('news_quota_usage').select('bucket, used').in('bucket', ['gemini', 'gemini-brief']).eq('day', quotaDay).limit(2).abortSignal(signal)),
         rows(client.from('news_articles').select('input_tokens, output_tokens').gte('summarized_at', `${quotaDay}T00:00:00Z`).limit(1_000).abortSignal(signal)),
       ]);
+      const used = (bucket: string) => Number(usage.find((row) => row.bucket === bucket)?.used ?? 0);
       const total = (column: string) => tokens.reduce((all, row) => all + (Number(row[column]) || 0), 0);
       return {
-        usedToday: Number(usage[0]?.used ?? 0), limit: serverEnv.GEMINI_NEWS_DAILY_LIMIT,
+        usedToday: used('gemini'), limit: serverEnv.GEMINI_NEWS_DAILY_LIMIT,
+        briefsToday: used('gemini-brief'), briefsLimit: serverEnv.GEMINI_BRIEF_DAILY_LIMIT,
         tokensIn: total('input_tokens'), tokensOut: total('output_tokens'),
       };
     }),

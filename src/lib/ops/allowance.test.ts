@@ -31,5 +31,8 @@ describe('one supplier’s allowance', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ id: 'gemini', today: 200, limit: 200, failedToday: 4, backAt: Date.parse('2026-12-17T00:00:00Z') });
     expect(of(null)).toEqual([]);
+    const both = of([row({ id: 'gemini' })], [], { ...quota, usedToday: 5, briefsToday: 60, briefsLimit: 60 });
+    expect(both.map((item) => [item.id, item.today, item.word])).toEqual([['gemini-brief', 60, 'เต็ม'], ['gemini', 5, 'ใช้ได้']]);
+    expect(both[0]!.backAt).toBe(Date.parse('2026-12-17T00:00:00Z'));
   });
 });

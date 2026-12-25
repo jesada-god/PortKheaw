@@ -51,9 +51,12 @@ export function allowances(view: OpsLiveView): Allowance[] {
   // The count that stops the calls wins over the one that only watches them.
   const rows = view.quota ? [{
     ...(model ?? { id: 'gemini', failedToday: 0, usual: null }), name: view.names.gemini.name, today: view.quota.usedToday, limit: view.quota.limit || null,
-  }, ...counted.filter((row) => row.id !== 'gemini')] : counted;
+  }, ...(!view.quota.briefsLimit ? [] : [{
+    id: 'gemini-brief', failedToday: 0, usual: null, name: `${view.names.gemini.name} · สรุปข่าวรายหุ้น`,
+    today: view.quota.briefsToday ?? 0, limit: view.quota.briefsLimit,
+  }]), ...counted.filter((row) => row.id !== 'gemini')] : counted;
   return rows.map((row): Allowance => {
-    const ours = view.quota !== null && row.id === 'gemini';
+    const ours = view.quota !== null && (row.id === 'gemini' || row.id === 'gemini-brief');
     const refused = refusal(view, row.id);
     const spent = refused !== null || (row.limit !== null && row.today >= row.limit);
     const near = !spent && row.limit !== null && row.today >= row.limit * 0.8;

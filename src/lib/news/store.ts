@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { ProviderArticle } from './providers/contract';
 import { newsContentHash, sourceDepthOf } from './text';
-import { newsOverviewSchema, newsSummarySchema, type NewsOverview, type NewsArticle, type NewsArticleDetail, type NewsSummary } from './types';
+import { newsBriefSchema, newsOverviewSchema, newsSummarySchema, type NewsBrief, type NewsOverview, type NewsArticle, type NewsArticleDetail, type NewsSummary } from './types';
 import { newsUrlKey, safeExternalUrl } from './url';
 
 /** Calls one SQL function and returns its JSON. Tests bind it to a local Postgres. */
@@ -32,6 +32,14 @@ const claimSchema = z.object({
   published_at: timestamp, source_depth: z.enum(['full', 'limited']), attempts: z.number(), symbols: z.array(z.string()),
 });
 export type ClaimedNews = z.infer<typeof claimSchema>;
+
+const briefRowSchema = z.object({ brief: newsBriefSchema, story_keys: z.array(z.string()) });
+/** One stock's summary and the stories it was written from; no summary when it has none. */
+export interface SymbolBriefRecord { brief: NewsBrief | null; storyKeys: string[] }
+const briefClaimSchema = z.discriminatedUnion('state', [
+  z.object({ state: z.literal('claimed'), token: z.string() }),
+  z.object({ state: z.enum(['current', 'writing', 'wait', 'limit']) }),
+]);
 
 export interface StoredNews extends NewsArticleDetail { isMarket: boolean }
 
@@ -85,6 +93,27 @@ export function createNewsStore(rpc: NewsRpc) {
       })),
     completeOverview: async (token: string, fingerprint: string, overview: Omit<NewsOverview, 'generated_at'>) =>
       z.boolean().parse(await rpc('complete_news_market_overview', { p_token: token, p_fingerprint: fingerprint, p_overview: overview })),
+
+    brief: async (symbol: string): Promise<SymbolBriefRecord> => {
+      const row = briefRowSchema.safeParse(await rpc('get_news_symbol_brief', { p_symbol: symbol }));
+      return row.success ? { brief: row.data.brief, storyKeys: row.data.story_keys } : { brief: null, storyKeys: [] };
+    },
+    claimBrief: async (symbol: string, storyKeys: readonly string[], options: {
+      reader: string; minSeconds: number; staleSeconds: number; retrySeconds: number; readerLimit: number; dailyLimit: number;
+    }) => briefClaimSchema.parse(await rpc('claim_news_symbol_brief', {
+      p_symbol: symbol, p_story_keys: storyKeys, p_reader: options.reader, p_min_seconds: options.minSeconds,
+      p_stale_seconds: options.staleSeconds, p_retry_seconds: options.retrySeconds,
+      p_reader_limit: options.readerLimit, p_daily_limit: options.dailyLimit,
+    })),
+    completeBrief: async (symbol: string, token: string, result: {
+      storyKeys: readonly string[]; brief: Omit<NewsBrief, 'generated_at'>; model: string; promptVersion: string;
+      inputTokens: number | null; outputTokens: number | null;
+    }) => z.boolean().parse(await rpc('complete_news_symbol_brief', {
+      p_symbol: symbol, p_token: token, p_story_keys: result.storyKeys, p_brief: result.brief, p_model: result.model,
+      p_prompt_version: result.promptVersion, p_input_tokens: result.inputTokens, p_output_tokens: result.outputTokens,
+    })),
+    failBrief: async (symbol: string, token: string) =>
+      z.boolean().parse(await rpc('fail_news_symbol_brief', { p_symbol: symbol, p_token: token })),
 
     followedSymbols: async () => z.array(z.string()).parse(await rpc('list_news_followed_symbols', {})),
     ingestState: async (provider: string) =>

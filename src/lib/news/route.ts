@@ -3,13 +3,14 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { recordOpsEvent } from '@/src/lib/ops/record';
 import { symbolSchema } from '@/src/lib/market-data/validation';
+import { briefDue, briefStories, visibleBrief } from './brief';
 import { NEWS_MAX_COUNT, selectLatestNews } from './feed';
 import { MARKET_WIDE_NEWS_LIMIT } from './market-wide';
 import { loadMarketStories } from './market-list';
 import { loadPersonalizedNews, NEWS_READ_MARGIN } from './personalized';
-import { getNewsStore, NewsStoreError, toListArticle, type NewsStore } from './store';
+import { getNewsStore, NewsStoreError, toListArticle, type NewsStore, type StoredNews } from './store';
 import { canonicalNewsSymbol } from './symbols';
-import type { NewsArticle, NewsOverview } from './types';
+import type { NewsArticle, NewsBrief, NewsOverview } from './types';
 
 /**
  * The news a page shows.
@@ -112,6 +113,26 @@ export async function handleNewsRequest(
   }
 }
 
+/**
+ * The stored summary of these stories, and whether the page should ask for a
+ * newer one (`POST /api/news/brief/{symbol}`). An extra: without it the list
+ * stands alone.
+ */
+async function currentBrief(deps: NewsRouteDependencies, symbol: string, stories: readonly StoredNews[]): Promise<{ brief: NewsBrief | null; briefDue: boolean }> {
+  const none = { brief: null, briefDue: false };
+  if (!stories.length) return none;
+  try {
+    const now = deps.now().getTime();
+    return await readNews(deps.getStore, none, async (store) => {
+      const record = await store.brief(symbol);
+      return { brief: visibleBrief(record, now), briefDue: briefDue(record, briefStories(stories, now), now) };
+    });
+  } catch (cause) {
+    console.error(JSON.stringify({ event: 'news_brief_read_failed', detail: cause instanceof NewsStoreError ? cause.message : 'unknown error' }));
+    return none;
+  }
+}
+
 /** What a chart asks for: as far back as one read of the store goes. */
 export const CHART_NEWS_LIMIT = 200;
 
@@ -133,9 +154,11 @@ export async function handleSymbolNewsRequest(
   }
   try {
     const [read, limit] = view === 'chart' ? [CHART_NEWS_LIMIT, CHART_NEWS_LIMIT] : [NEWS_MAX_COUNT * NEWS_READ_MARGIN, NEWS_MAX_COUNT];
-    const news = await readNews<NewsArticle[]>(deps.getStore, [], (store) =>
-      latest(store.listBySymbols([canonicalNewsSymbol(symbol.data)], read), limit));
-    return NextResponse.json({ symbol: symbol.data, news, error: null }, {
+    const canonical = canonicalNewsSymbol(symbol.data);
+    const stories = await readNews<StoredNews[]>(deps.getStore, [], (store) => store.listBySymbols([canonical], read));
+    const news = selectLatestNews(stories.map(toListArticle), limit);
+    const brief = view === 'chart' ? {} : await currentBrief(deps, canonical, stories);
+    return NextResponse.json({ symbol: symbol.data, news, ...brief, error: null }, {
       headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300' },
     });
   } catch (cause) {

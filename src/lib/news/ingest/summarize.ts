@@ -100,6 +100,13 @@ export interface NewsModelAnswer {
 /** The one call that costs money, isolated so tests never reach the network. */
 export type NewsModelCall = (prompt: string) => Promise<NewsModelAnswer>;
 
+/** A fixed word for the operations centre. A provider's own text is never one. */
+export const modelErrorCode = (cause: unknown): string => {
+  const status = (cause as { status?: unknown } | null)?.status;
+  if (typeof status === 'number') return `http_${status}`;
+  return cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError') ? 'timeout' : 'request_failed';
+};
+
 export function createGeminiNewsCall(
   apiKey: string, model: string,
   systemInstruction: string = NEWS_SYSTEM_INSTRUCTION, responseSchema: Schema = NEWS_RESPONSE_SCHEMA,

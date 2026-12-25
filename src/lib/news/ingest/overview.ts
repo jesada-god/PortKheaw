@@ -56,7 +56,7 @@ export function overviewStories(stories: readonly StoredNews[], now: number): Ov
     story.summary !== null && now - Date.parse(story.publishedAt) <= OVERVIEW_MAX_AGE_MS).slice(0, OVERVIEW_MAX_STORIES);
 }
 
-const storyText = ({ title, summary }: OverviewStory) => [
+export const storyText = ({ title, summary }: Pick<OverviewStory, 'title' | 'summary'>) => [
   title, summary.title_th, summary.one_liner, summary.what_happened,
   ...summary.key_numbers.map((item) => `${item.label}: ${item.value}${item.context ? ` (${item.context})` : ''}`),
   summary.why_it_matters?.text ?? '',

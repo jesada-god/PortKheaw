@@ -107,7 +107,11 @@ export interface OpsEvidence {
     /** Summarised in the last 24 hours. */
     doneToday: number;
   } | null;
-  gemini: { usedToday: number; limit: number; tokensIn: number; tokensOut: number } | null;
+  gemini: {
+    usedToday: number; limit: number; tokensIn: number; tokensOut: number;
+    /** Per-stock summaries, which have an allowance of their own. */
+    briefsToday?: number; briefsLimit?: number;
+  } | null;
   /** Requests sent to outside services today. */
   usage: OpsUsageRow[] | null;
 }

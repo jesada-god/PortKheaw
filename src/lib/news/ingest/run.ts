@@ -10,7 +10,7 @@ import { canonicalNewsSymbol, isNewsQuerySymbol } from '../symbols';
 import {
   buildOverviewPrompt, checkOverview, overviewFingerprint, overviewStories, OVERVIEW_MAX_STORIES, OVERVIEW_MIN_STORIES,
 } from './overview';
-import { buildNewsPrompt, NEWS_PROMPT_VERSION, type NewsModelCall } from './summarize';
+import { buildNewsPrompt, modelErrorCode as errorCode, NEWS_PROMPT_VERSION, type NewsModelCall } from './summarize';
 import { checkNewsSummary } from './validate';
 
 /** Stories summarised per run, split evenly; an unused share goes to the other side. */
@@ -69,13 +69,6 @@ export interface NewsIngestReport {
 function chunk<T>(values: readonly T[], size: number): T[][] {
   return Array.from({ length: Math.ceil(values.length / size) }, (_, index) => values.slice(index * size, (index + 1) * size));
 }
-
-/** A fixed word for the operations centre. A provider's own text is never one. */
-const errorCode = (cause: unknown): string => {
-  const status = (cause as { status?: unknown } | null)?.status;
-  if (typeof status === 'number') return `http_${status}`;
-  return cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError') ? 'timeout' : 'request_failed';
-};
 
 const errorName = (cause: unknown): string => {
   const status = (cause as { status?: unknown } | null)?.status;

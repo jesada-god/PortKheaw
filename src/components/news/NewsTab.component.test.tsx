@@ -9,6 +9,9 @@ import type { NewsArticle } from '@/src/lib/news/types';
 import { NEWS_REFRESH_MS } from './news-policy';
 import { NewsTab } from './NewsTab';
 
+const account = vi.hoisted(() => ({ authenticated: false }));
+vi.mock('@/src/components/subscription/EntitlementProvider', () => ({ useEntitlement: () => account }));
+
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function buildArticles(count: number): NewsArticle[] {
@@ -42,6 +45,7 @@ const button = (label: string) => [...container.querySelectorAll('button')].find
 
 beforeEach(() => { onToggleWatch.mockReset(); });
 afterEach(async () => {
+  account.authenticated = false;
   await act(async () => { root.unmount(); });
   container.remove();
   vi.useRealTimers();
@@ -94,5 +98,70 @@ describe('NewsTab', () => {
     await mount();
     expect(button('ลองใหม่')).toBeDefined();
     expect(container.textContent).not.toContain('ยังไม่มีข่าวของหุ้นนี้');
+  });
+});
+
+describe('the summary of the stories', () => {
+  const brief = (headline: string, at = '2026-12-25T11:00:00.000Z') =>
+    ({ headline, summary: 'รายละเอียด', overall_impact: 'mixed', story_count: 8, generated_at: at });
+  const list = (extra: object) => ({ symbol: 'AAA', news: buildArticles(3), error: null, ...extra });
+  const card = () => container.querySelector('[data-testid="news-brief"]');
+  /** Answers the list and, one after another, the requests for a summary. */
+  function answers(first: unknown, ...posts: unknown[]) {
+    fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+      new Response(JSON.stringify(init?.method === 'POST' ? posts.length > 1 ? posts.shift() : posts[0] : first), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+  }
+  const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+  const settle = () => act(async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve(); });
+
+  it('is shown as stored, without asking for another', async () => {
+    account.authenticated = true;
+    answers(list({ brief: brief('ใจความเดิม'), briefDue: false }));
+    await mount();
+    expect(card()!.textContent).toContain('ใจความเดิม');
+    expect(card()!.textContent).toContain('สรุปโดย AI จาก 8 ข่าว');
+    expect(posts()).toEqual([]);
+  });
+
+  it('is never asked for by a signed-out reader, who still sees the stored one', async () => {
+    answers(list({ brief: brief('ใจความเดิม'), briefDue: true }));
+    await mount();
+    expect(card()!.textContent).toContain('ใจความเดิม');
+    expect(posts()).toEqual([]);
+  });
+
+  it('is asked for once when it is due, and replaces the old one', async () => {
+    account.authenticated = true;
+    answers(list({ brief: brief('ใจความเดิม'), briefDue: true }), { state: 'done', brief: brief('ใจความใหม่', '2026-12-25T12:00:00.000Z') });
+    await mount();
+    await settle();
+    expect(posts()).toEqual(['/api/news/brief/AAA']);
+    expect(card()!.textContent).toContain('ใจความใหม่');
+    expect(card()!.textContent).not.toContain('กำลังอัปเดต');
+  });
+
+  it('waits for another reader’s request, saying so, then shows the same summary', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    account.authenticated = true;
+    answers(list({ brief: null, briefDue: true }), { state: 'writing', brief: null }, { state: 'done', brief: brief('ใจความ') });
+    await mount();
+    await settle();
+    expect(card()).toBeNull();
+    await act(async () => { vi.advanceTimersByTime(600); });
+    expect(card()!.textContent).toContain('กำลังสรุปข่าวล่าสุด');
+    await act(async () => { vi.advanceTimersByTime(3_000); });
+    await settle();
+    expect(card()!.textContent).toContain('ใจความ');
+    expect(posts()).toHaveLength(2);
+  });
+
+  it('leaves the list alone when it cannot be written', async () => {
+    account.authenticated = true;
+    answers(list({ brief: null, briefDue: true }), { state: 'idle', brief: null });
+    await mount();
+    await settle();
+    expect(card()).toBeNull();
+    expect(links()).toHaveLength(3);
   });
 });

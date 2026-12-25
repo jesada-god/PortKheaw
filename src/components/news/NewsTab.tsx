@@ -8,13 +8,16 @@ import type { NewsArticle } from '@/src/lib/news/types';
 import { useAppVisible } from '@/src/hooks/useAppVisible';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { useStore } from '@/src/store/useStore';
+import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { NEWS_REFRESH_MS, newsErrorMessage } from './news-policy';
+import { NewsBriefCard } from './NewsBriefCard';
 import { NewsStoryRow } from './NewsStoryRow';
+import { useSymbolBrief, type SymbolBriefSource } from './useSymbolBrief';
 
 const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400';
 
 type ApiError = { code: string; message: string; retryable?: boolean; retryAfterSeconds?: number };
-type SymbolNewsResponse = { symbol: string | null; news: NewsArticle[]; error: ApiError | null };
+type SymbolNewsResponse = SymbolBriefSource & { symbol: string | null; news: NewsArticle[]; error: ApiError | null };
 
 function useDataSaver() {
   const requested = useStore((state) => state.dataSaver);
@@ -74,6 +77,7 @@ export function NewsTab({
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<{ symbol: string; error: ApiError }>();
   const [expandedFor, setExpandedFor] = useEntryState<string | null>('stock-news-expanded', null);
+  const { authenticated } = useEntitlement();
   const saveData = useDataSaver();
   const visible = useAppVisible();
   const isOnline = useOnlineStatus();
@@ -113,6 +117,8 @@ export function NewsTab({
     const timer = window.setInterval(() => void fetchNews(), NEWS_REFRESH_MS);
     return () => window.clearInterval(timer);
   }, [visible, isOnline, fetchNews]);
+
+  const { brief, writing } = useSymbolBrief(symbol, response, authenticated);
 
   const articles = response?.news ?? [];
   const shown = expanded ? articles : articles.slice(0, NEWS_PREVIEW_COUNT);
@@ -160,6 +166,7 @@ export function NewsTab({
 
   return (
     <div className="space-y-4">
+      <NewsBriefCard symbol={symbol} brief={brief} writing={writing} />
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-slate-300">ข่าวล่าสุด</h3>
         {shown.map((article, index) => (

@@ -31,6 +31,14 @@ export const newsOverviewSchema = z.object({
 });
 export type NewsOverview = z.infer<typeof newsOverviewSchema>;
 
+/** What one stock's recent stories add up to. Written when first asked for, one for everybody. */
+export const newsBriefSchema = z.object({
+  headline: z.string().min(1), summary: z.string().min(1), overall_impact: newsImpactSchema,
+  story_count: z.number(),
+  generated_at: z.string().transform((value) => new Date(value).toISOString()),
+});
+export type NewsBrief = z.infer<typeof newsBriefSchema>;
+
 export const newsPageSchema = z.object({ articles: z.array(newsArticleSchema), nextCursor: z.string().nullable(), overview: newsOverviewSchema.nullish() });
 export type NewsArticle = z.infer<typeof newsArticleSchema>;
 export type NewsPage = z.infer<typeof newsPageSchema>;

@@ -30,6 +30,12 @@ const dailyLimit = z.preprocess(
   z.coerce.number().int().min(0).max(10_000),
 );
 
+export const DEFAULT_GEMINI_BRIEF_DAILY_LIMIT = 60;
+const briefDailyLimit = z.preprocess(
+  (value) => value === undefined || value === '' ? DEFAULT_GEMINI_BRIEF_DAILY_LIMIT : value,
+  z.coerce.number().int().min(0).max(10_000),
+);
+
 const newsProvider = z.preprocess(
   (value) => typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : 'alpaca',
   z.enum(['alpaca', 'newsapi']),
@@ -94,6 +100,8 @@ export function parseServerEnv(input: Record<string, unknown>) {
        */
       NEWS_PROVIDER: read('NEWS_PROVIDER', newsProvider, 'alpaca'),
       GEMINI_NEWS_DAILY_LIMIT: read('GEMINI_NEWS_DAILY_LIMIT', dailyLimit, DEFAULT_GEMINI_NEWS_DAILY_LIMIT),
+      /** Per-stock news summaries, on top of the job's own allowance. 0 switches them off. */
+      GEMINI_BRIEF_DAILY_LIMIT: read('GEMINI_BRIEF_DAILY_LIMIT', briefDailyLimit, DEFAULT_GEMINI_BRIEF_DAILY_LIMIT),
       SUPABASE_SERVICE_ROLE_KEY: read('SUPABASE_SERVICE_ROLE_KEY', optionalSecret, undefined),
       CRON_SECRET: read('CRON_SECRET', optionalSecret, undefined),
       /*

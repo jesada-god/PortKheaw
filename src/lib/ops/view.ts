@@ -116,7 +116,7 @@ export function stateWord(state: OpsServiceState, names: OpsLiveView['names'], s
 const STAGES: Readonly<Record<string, string>> = {
   quote: 'ดึงราคา', 'quote-fallback': 'ดึงราคาสำรอง', 'extended-hours-quote': 'ดึงราคานอกเวลา', breadth: 'คิดภาพรวมตลาด',
   'options-snapshots': 'ดึงข้อมูลออปชัน', fetch: 'ดึงข่าว', dedupe: 'ตัดข่าวซ้ำ', save: 'ตรวจและบันทึกข่าว',
-  'news-summary': 'แปลและสรุปข่าว', 'news-overview': 'สรุปภาพรวมข่าว', 'company-profile-translation': 'แปลข้อมูลบริษัท',
+  'news-summary': 'แปลและสรุปข่าว', 'news-overview': 'สรุปภาพรวมข่าว', 'news-brief': 'สรุปข่าวรายหุ้น', 'company-profile-translation': 'แปลข้อมูลบริษัท',
   'page-load': 'เปิดหน้าเว็บบนเครื่องผู้ใช้', 'news-read': 'แสดงข่าวให้ผู้อ่าน', financials: 'ส่งงบการเงิน', 'key-statistics': 'ส่งสถิติสำคัญ', 'options-signal': 'ส่งสัญญาณออปชัน', 'valuation-read': 'ส่งมูลค่าเหมาะสม',
   overview: 'ส่งหน้าภาพรวม', 'industry-chart': 'ส่งกราฟอุตสาหกรรม', fx: 'ส่งอัตราแลกเปลี่ยน', 'stock-plans': 'แผนหุ้นของผู้ใช้', 'planner-price': 'ส่งราคาให้แผนหุ้น',
   simulations: 'ผลจำลองของผู้ใช้', 'simulations-run': 'คำนวณผลจำลอง', 'profile-translate': 'ส่งคำแปลข้อมูลบริษัท',
