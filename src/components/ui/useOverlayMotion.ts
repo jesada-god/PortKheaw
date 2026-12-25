@@ -12,6 +12,8 @@ const FLING = 450;
 const SLOP_PX = 4;
 /** Speed is read over the last moments of the drag, not over all of it. */
 const VELOCITY_WINDOW_MS = 90;
+/** A finger that rested this long before lifting was putting the sheet down, not throwing it. */
+const REST_MS = 100;
 /** Anything less is a browser toolbar, not a keyboard. */
 const KEYBOARD_MIN_PX = 120;
 
@@ -134,18 +136,24 @@ export function useOverlayMotion({ isOpen, close, closeDisabled, panelRef }: {
     const track = (moved: PointerEvent) => {
       if (moved.pointerId !== pointerId) return;
       if (moved.type !== 'pointercancel') {
-        trail = [...trail.filter((point) => moved.timeStamp - point.at < VELOCITY_WINDOW_MS), { at: moved.timeStamp, y: moved.clientY }];
         dragging ||= Math.abs(moved.clientY - startY) > SLOP_PX;
         if (dragging) {
           y = withResistance(base + moved.clientY - startY);
           place(panel, scrim, y);
         }
-        if (moved.type === 'pointermove') return;
+        if (moved.type === 'pointermove') {
+          // The point before this one always counts, however far apart a busy phone sends them.
+          trail = [...trail.filter((point, index) => index === trail.length - 1 || moved.timeStamp - point.at < VELOCITY_WINDOW_MS), { at: moved.timeStamp, y: moved.clientY }];
+          return;
+        }
       }
       detach();
+      // Read up to the last movement. Lifting off comes a little later, and counting
+      // that wait would make every throw look slower than it was.
       const first = trail[0];
-      const elapsed = moved.timeStamp - first.at;
-      const speed = elapsed > 0 ? ((trail[trail.length - 1].y - first.y) / elapsed) * 1000 : 0;
+      const last = trail[trail.length - 1];
+      const rested = moved.timeStamp - last.at > REST_MS;
+      const speed = !rested && last.at > first.at ? ((last.y - first.y) / (last.at - first.at)) * 1000 : 0;
       const far = y > panel.offsetHeight * CLOSE_SHARE && speed > -FLING / 2;
       const thrown = y > SLOP_PX && speed > FLING;
       const { reducedMotion: instant, closeDisabled: held } = latest.current;

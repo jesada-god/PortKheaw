@@ -194,6 +194,28 @@ describe('pulling a sheet down', () => {
     expect(dialog()).toBeNull();
   });
 
+  it('reads the speed up to the last movement, not up to the moment the finger lifts', () => {
+    open();
+    const title = dialog()!.querySelector('h2')!;
+    pointer('pointerdown', 100, 0, title);
+    pointer('pointermove', 125, 40);
+    pointer('pointermove', 150, 80);
+    pointer('pointerup', 150, 150);
+    wait(400);
+    expect(dialog()).toBeNull();
+  });
+
+  it('does not take a finger that stopped before lifting for a throw', () => {
+    open();
+    const title = dialog()!.querySelector('h2')!;
+    pointer('pointerdown', 100, 0, title);
+    pointer('pointermove', 125, 40);
+    pointer('pointermove', 150, 80);
+    pointer('pointerup', 150, 400);
+    wait(400);
+    expect(dialog()).not.toBeNull();
+  });
+
   it('springs back when neither', () => {
     open();
     drag(60, 1000);
