@@ -55,7 +55,7 @@ export function OpsShell({ counts, children }: { counts: Promise<OpsCounts | nul
   }, []);
 
   const brand = (
-    <Link href="/admin" prefetch={false} className="ops-brand">
+    <Link href="/" className="ops-brand" aria-label="PortKheaw กลับไปที่แอป" title="กลับไปที่แอป">
       <Image src="/ops/kheaw.webp" alt="" width={42} height={42} unoptimized />
       <div>Port<i>Kheaw</i><small>ศูนย์ปฏิบัติการ</small></div>
     </Link>

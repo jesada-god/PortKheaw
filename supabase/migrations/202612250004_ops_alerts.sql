@@ -2,7 +2,7 @@
 -- THE OPERATIONS CENTRE: WHEN IT BROKE, WHO WAS TOLD, AND THE LAST SEVEN DAYS.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
+-- STATUS: APPLIED 2026-12-25 (run by the owner)
 -- VERIFIED: 2026-12-25, by running it on a local Postgres in the test suite.
 --
 -- Needs 202612250003. The app works without this file: incidents then start at

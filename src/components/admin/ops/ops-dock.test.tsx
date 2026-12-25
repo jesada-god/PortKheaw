@@ -55,6 +55,11 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.useRealTimers(); document.documentElement.removeAttribute('data-reduce-motion'); });
 
+it('goes back to the app from the logo, on a phone and on a wide screen', async () => {
+  await render('/admin/billing');
+  expect(Array.from(container.querySelectorAll('.ops-brand')).map((logo) => logo.getAttribute('href'))).toEqual(['/', '/']);
+});
+
 describe('the console bar', () => {
   it('opens the slot a held finger is released on', async () => {
     await render('/admin');
