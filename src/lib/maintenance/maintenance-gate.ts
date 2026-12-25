@@ -62,6 +62,7 @@ const EXEMPT_EXACT = new Set<string>([
   MAINTENANCE_PATH,
   '/auth',
   '/api/health',
+  '/api/health/ops',
   '/api/version',
   '/icon.svg',
   '/favicon.ico',

@@ -375,14 +375,14 @@ begin
     execute format('revoke all on function public.%s from public, anon, authenticated', fn);
     execute format('grant execute on function public.%s to service_role', fn);
   end loop;
-  foreach fn in array array[
-    'admin_ops_snapshot(bigint)', 'admin_ops_retry_news(uuid, text)', 'admin_ops_pause_ai(uuid, integer, text)'
-  ] loop
-    execute format('revoke all on function public.%s from public, anon', fn);
-    execute format('grant execute on function public.%s to authenticated', fn);
-  end loop;
 end;
 $$;
+revoke all on function public.admin_ops_snapshot(bigint) from public, anon;
+revoke all on function public.admin_ops_retry_news(uuid, text) from public, anon;
+revoke all on function public.admin_ops_pause_ai(uuid, integer, text) from public, anon;
+grant execute on function public.admin_ops_snapshot(bigint) to authenticated;
+grant execute on function public.admin_ops_retry_news(uuid, text) to authenticated;
+grant execute on function public.admin_ops_pause_ai(uuid, integer, text) to authenticated;
 revoke all on function public.platform_readiness() from public;
 grant execute on function public.platform_readiness() to anon, authenticated;
 

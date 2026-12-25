@@ -90,6 +90,7 @@ describe('system paths are never gated', () => {
     '/api/cron/alerts',
     '/api/alerts/evaluate',
     '/api/health',
+    '/api/health/ops',
     '/api/version',
     '/api/maintenance/state',
     '/icon.svg',
