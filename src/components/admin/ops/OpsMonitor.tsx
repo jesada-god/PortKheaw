@@ -9,6 +9,7 @@ import {
 } from '@/src/lib/ops/view';
 import { OpsControls } from './OpsControls';
 import { OpsScene, type OpsScenePlayer } from './OpsScene';
+import { OpsWeekCard } from './OpsWeek';
 import { TROUBLE_TEXT, useOpsLive, type OpsLost } from './useOpsLive';
 
 const TABS = [['live', 'ภาพสด'], ['news', 'ข่าวและ AI'], ['data', 'ความเร็วและข้อมูล'], ['log', 'Log'], ['fix', 'ดูแลระบบ']] as const;
@@ -340,6 +341,7 @@ function DataTab({ view, selected, onSelect }: { view: OpsLiveView; selected: Op
         <p>{state.headline} <span className="ops-dim">· {state.detail}</span></p>
         <Speed view={view} service={selected} />
       </section>
+      <OpsWeekCard names={view.names} />
       <div className="ops-two">
         <section className="ops-card">
           <h2 className="ops-h2">ความสดของข้อมูล</h2>

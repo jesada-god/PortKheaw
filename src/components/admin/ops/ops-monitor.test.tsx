@@ -117,6 +117,30 @@ describe('a store that is not there yet', () => {
   });
 });
 
+describe('the last seven days', () => {
+  const answer = (week: unknown) => fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(String(url).includes('view=week') ? week : look())));
+  it('is asked for only when its part is opened, and starts on the latest trouble', async () => {
+    const row = (slot: number, passed: number, failed: number) => ({ slot, service: 'price', passed, failed, empty: 0, msTotal: 400, msCount: 2 });
+    answer({ state: 'ready', week: { slot: 100, rows: [row(98, 7, 5), row(100, 30, 0)] } });
+    await show(look());
+    expect(fetchMock).not.toHaveBeenCalled();
+    await press('ความเร็วและข้อมูล');
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/admin-0123456789abcdef01234567/live?view=week']);
+    expect(box.querySelectorAll('.ops-week-bars i')).toHaveLength(9 * 28);
+    expect($('ops-week-detail')?.textContent).toContain('พัง 5');
+    await press('ถัดไป');
+    expect($('ops-week-detail')?.textContent).toContain('ไม่มีการเรียก');
+    await press('ถัดไป');
+    expect($('ops-week-detail')?.textContent).toContain('ผ่าน 30');
+  });
+  it('says there is no data before its migration is run', async () => {
+    answer({ state: 'missing' });
+    await show(look());
+    await press('ความเร็วและข้อมูล');
+    expect($('ops-week')?.textContent).toContain('ยังไม่มีข้อมูล');
+  });
+});
+
 describe('the two buttons', () => {
   it('asks first, and sends the same id when the first answer never came back', async () => {
     retry.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ok: true, message: 'ส่งแล้ว' });

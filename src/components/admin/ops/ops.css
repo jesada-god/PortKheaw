@@ -250,3 +250,30 @@
 }
 @keyframes ops-rise { from { opacity: 0; transform: translateY(24px); } }
 @keyframes ops-bob { 50% { transform: translateY(-6px) rotate(2deg); } }
+
+/* --- seven days --------------------------------------------------------- */
+/* Height says the same as colour, so neither has to be told apart alone. */
+.ops-week-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 14px; font-size: 14px; color: var(--text-muted); }
+.ops-week-key li { display: inline-flex; align-items: flex-end; gap: 7px; line-height: 20px; }
+.ops-week-key i { width: 7px; margin-bottom: 1px; }
+.ops-week { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ops-week-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; font-size: 15px; }
+.ops-week-row > b { font-weight: 500; color: var(--text-secondary); }
+.ops-week-bars { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(28, minmax(0, 1fr)); gap: 2px; align-items: end; height: 32px; cursor: pointer; touch-action: manipulation; }
+.ops-week i { border-radius: 2px 2px 0 0; }
+.ops-week i[data-level=ok], .ops-week-key i[data-level=ok] { height: 50%; background: var(--ok); }
+.ops-week i[data-level=some], .ops-week-key i[data-level=some] { height: 75%; background: var(--warn); }
+.ops-week i[data-level=most], .ops-week-key i[data-level=most] { height: 100%; background: var(--bad); }
+.ops-week i[data-level=none], .ops-week-key i[data-level=none] { height: 3px; background: var(--border-strong); }
+.ops-week-key i[data-level=ok] { height: 9px; } .ops-week-key i[data-level=some] { height: 13px; } .ops-week-key i[data-level=most] { height: 18px; }
+.ops-week i[data-on] { box-shadow: 0 0 0 1px var(--surface), 0 0 0 2.5px var(--text); }
+.ops-week-ends { display: flex; justify-content: space-between; }
+.ops-week-pick { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0 4px; }
+.ops-week-pick b { min-width: 0; text-align: center; font-size: 15px; font-weight: 600; }
+.ops-week-pick button:disabled { opacity: .4; cursor: default; }
+@media (min-width: 960px) {
+  .ops-week-row { grid-template-columns: 150px minmax(0, 1fr) 64px; }
+  .ops-week-row > b { grid-column: 3; grid-row: 1; text-align: right; }
+  .ops-week-bars { grid-column: 2; grid-row: 1; }
+  .ops-week-ends { padding: 0 76px 0 162px; }
+}
