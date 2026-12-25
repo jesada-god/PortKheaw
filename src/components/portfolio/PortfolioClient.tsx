@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, useTransition, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, useTransition, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -76,7 +76,7 @@ import { PortfolioManager, type PortfolioManagerRequest } from './PortfolioManag
 import { PortfolioValueSheet, type PortfolioValueSubmission } from './PortfolioValueSheet';
 import { HoldingReconcileSheet, type HoldingReconcileSubmission } from './HoldingReconcileSheet';
 import { CsvImportSheet } from './CsvImportSheet';
-import { TransactionFormModal, type TransactionFormState } from './TransactionFormModal';
+import { TransactionFormModal, transactionDisplayLabel, type TransactionFormState } from './TransactionFormModal';
 import { AssetCategoryCard } from './tracker/AssetCategoryCard';
 import { DailyInsightCard } from './tracker/DailyInsightCard';
 import { FilterChips } from './tracker/FilterChips';
@@ -84,6 +84,7 @@ import { HoldingCard } from './tracker/HoldingCard';
 import { OptionPositionCard } from './tracker/OptionPositionCard';
 import { PositionToolAction } from './PositionToolAction';
 import { PortfolioSummaryCard } from './tracker/PortfolioSummaryCard';
+import { usePanelContinuity } from './tracker/usePanelContinuity';
 import { PortfolioValueHistory } from './tracker/PortfolioValueHistory';
 import { PortfolioMoodKheaw } from './PortfolioMoodKheaw';
 import {
@@ -107,6 +108,9 @@ import {
   portfolioWriteBlock,
 } from '@/src/lib/subscription/portfolio-write-access';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
+
+/** The rows whose symbol means something; any other may still carry one typed earlier. */
+const SYMBOL_TYPES = new Set<PortfolioTransactionType>(['acquisition', 'disposal', 'initial_position', 'dividend', 'split']);
 
 const emptyForm = (portfolioId = '', timezone = 'Asia/Bangkok'): TransactionFormState => ({
   portfolioId,
@@ -138,6 +142,8 @@ function transactionDate(value: string, timezone: string) {
   return new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })
     .format(parsed);
 }
+
+const HERO_SELECTOR = '[data-testid="portfolio-hero"]';
 
 /** One colour per asset class, all theme tokens, none of them a market direction. */
 const allocationColor: Record<AssetCategoryKey, string> = {
@@ -212,6 +218,8 @@ export function PortfolioClient({
   const { visible: showBalances, toggleVisibility } = usePortfolioPrivacy();
   const isOnline = useOnlineStatus();
   const [formOpen, setFormOpen] = useState(false);
+  /** The row the form has just saved, for as long as its tick is on screen. */
+  const [saved, setSaved] = useState<{ title: string; symbol?: string } | null>(null);
   const [selectedPortfolioId, setSelectedPortfolioId] = useEntryState<string>('portfolio-selected', portfolios.find((item) => item.archivedAt === null)?.id ?? portfolios[0]?.id ?? '');
   const portfolio = (portfolios.find((item) => item.id === selectedPortfolioId) ?? portfolios[0])!;
   const [currency, setCurrency] = useState<SupportedCurrency>(portfolio?.baseCurrency ?? 'USD');
@@ -248,6 +256,7 @@ export function PortfolioClient({
   const [accountingOpen, setAccountingOpen] = useEntryState('portfolio-accounting', false);
   const [insightOpen, setInsightOpen] = useEntryState('portfolio-insight', false);
   const [overflowOpen, setOverflowOpen] = useState(false);
+  const { rootRef, depart, arrive } = usePanelContinuity();
 
   const prices = useMemo(
     () => Object.fromEntries(Object.entries(marketPrices).filter((entry): entry is [string, MarketPriceInput] => entry[1] != null)),
@@ -516,6 +525,7 @@ export function PortfolioClient({
 
   function closeForm() {
     setFormOpen(false);
+    setSaved(null);
     setErrors({});
     setForm(emptyForm(portfolio.id, timezone));
   }
@@ -527,7 +537,7 @@ export function PortfolioClient({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending) return;
+    if (pending || saved) return;
     if (!isOnline) {
       addToast({ title: 'บันทึกไม่ได้ขณะออฟไลน์', message: 'เชื่อมต่ออินเทอร์เน็ตก่อนเพื่อป้องกันข้อมูลขัดแย้ง', type: 'error' });
       return;
@@ -571,7 +581,11 @@ export function PortfolioClient({
         }
         taxId = taxResult.transactionId;
       }
-      closeForm();
+      // The tick closes the form by itself. Nothing below waits for it.
+      setSaved({
+        title: transactionDisplayLabel(form),
+        symbol: SYMBOL_TYPES.has(form.type) ? (result.symbol ?? form.symbol).trim().toUpperCase() || undefined : undefined,
+      });
       /*
        * The logo the action resolved for a newly opened position, applied before
        * the refresh so the holding draws it on the very first frame it appears
@@ -646,7 +660,10 @@ export function PortfolioClient({
     });
   }
 
+  const cardSelector = (portfolioId: string) => `[data-testid="portfolio-card-${portfolioId}"]`;
+
   function openPortfolio(portfolioId: string) {
+    if (screen.kind === 'home') depart(cardSelector(portfolioId));
     setSelectedPortfolioId(portfolioId);
     setExpandedKey(null);
     closeForm();
@@ -660,10 +677,15 @@ export function PortfolioClient({
   }
 
   function goHome() {
+    if (screen.kind === 'portfolio') depart(HERO_SELECTOR);
     setScreen({ kind: 'home' });
     setExpandedKey(null);
     // Once the overview is back on screen and tall enough to scroll.
-    window.requestAnimationFrame(() => window.scrollTo({ top: overviewScroll }));
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: overviewScroll });
+      // After the scroll: where the card is on screen is where the hero goes back to.
+      if (screen.kind === 'portfolio') arrive(cardSelector(screen.id));
+    });
   }
 
   function requestManager(kind: PortfolioManagerRequest['kind'], portfolioId?: string) {
@@ -815,6 +837,8 @@ export function PortfolioClient({
     : screen;
   // One level inside this page, so the arrow and the browser's Back close it alike.
   useBackLayer(activeScreen.kind !== 'home', goHome);
+  // Before paint, and only when a card has just been opened: see `openPortfolio`.
+  useLayoutEffect(() => { if (activeScreen.kind === 'portfolio') arrive(HERO_SELECTOR); }, [activeScreen.kind, arrive]);
   const detailPortfolio = activeScreen.kind === 'portfolio'
     ? portfolios.find((item) => item.id === activeScreen.id) ?? portfolio
     : portfolio;
@@ -881,7 +905,7 @@ export function PortfolioClient({
     onActionRequestHandled={handleOptionActionRequest}
   />;
 
-  return <main className="mx-auto w-full max-w-5xl space-y-4 overflow-x-clip p-3 sm:p-4 md:p-6">
+  return <main ref={rootRef} className="mx-auto w-full max-w-5xl space-y-4 overflow-x-clip p-3 sm:p-4 md:p-6">
     {!isOnline && <aside className="rounded-xl border border-[color-mix(in_srgb,var(--warning)_35%,transparent)] bg-[color-mix(in_srgb,var(--warning)_10%,transparent)] p-3 text-sm text-[var(--warning)]">
       โหมดอ่านอย่างเดียวขณะออฟไลน์ — ปิดการเพิ่ม แก้ไข และลบเพื่อป้องกันข้อมูลขัดแย้ง
     </aside>}
@@ -1388,8 +1412,10 @@ export function PortfolioClient({
       portfolios={portfolios.filter((item) => item.archivedAt === null)}
       cashByPortfolioId={Object.fromEntries(portfolios.map((item) => [item.id, summaries[item.id].cashBalance]))}
       replacedTransaction={null}
+      saved={saved}
       onChange={change}
-      onClose={() => !pending && closeForm()}
+      // `pending` lasts until the refresh lands, which the tick does not wait for.
+      onClose={() => (saved || !pending) && closeForm()}
       onSubmit={submit}
     />
     {csvImportKey && <CsvImportSheet

@@ -21,6 +21,7 @@ import { livePortfolioOverview, liveWatchlistItem } from '@/src/lib/overview/liv
 import { useEntryState } from '@/src/hooks/useEntryState';
 import Header from '@/src/components/layout/Header';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
+import { StockPeekSheet, opensPeek } from '@/src/components/instruments/StockPeekSheet';
 import { stockDetailHref } from '@/src/lib/instruments/routes';
 import type {
   OverviewDashboardData,
@@ -477,6 +478,9 @@ function WatchlistSection({
       .join(' · ');
   const selected = preview?.lists.find((list) => list.id === preview.selectedId) ?? null;
   const router = useRouter();
+  const [peeked, setPeeked] = useState<string | null>(null);
+  const peekedItem = items.find((item) => item.symbol === peeked);
+  const peek = peekedItem && live(peekedItem);
   const [, startChoosing] = useTransition();
   const chooseList = useCallback((id: string) => {
     startChoosing(async () => {
@@ -581,7 +585,7 @@ function WatchlistSection({
             <ul className="mt-1 divide-y divide-[var(--hairline)] lg:hidden" data-testid="overview-watchlist-rows">
               {visible.map((item) => (
                 <li key={item.symbol}>
-                  <WatchlistRowLink item={live(item)} alerts={alertCounts?.[item.symbol]} />
+                  <WatchlistRowLink item={live(item)} alerts={alertCounts?.[item.symbol]} onPeek={setPeeked} />
                 </li>
               ))}
             </ul>
@@ -589,9 +593,56 @@ function WatchlistSection({
           </>
         )}
       </div>
+      <StockPeekSheet
+        stock={peek ? {
+          symbol: peek.symbol,
+          companyName: peek.instrument.companyName,
+          logoUrl: peek.instrument.logoUrl,
+          price: peek.price === null ? 'ยังไม่มีราคา' : formatNumber(peek.price),
+          change: <span className={`text-sm font-semibold tabular-nums ${percentTone(peek.changePercent)}`}>{signed(peek.changePercent, '%')}</span>,
+          chart: peek.sparkline.length >= 2 && (
+            <MiniLine
+              values={peek.sparkline}
+              previousClose={previousCloseOf(peek)}
+              changePercent={peek.changePercent}
+              className="h-20"
+            />
+          ),
+          details: <PeekNotes item={peek} alerts={alertCounts?.[peek.symbol]} />,
+        } : null}
+        onClose={() => setPeeked(null)}
+      />
     </section>
   );
 }
+
+/** What the row says under its price and its name, when it says anything. */
+function PeekNotes({ item, alerts }: { item: OverviewPrice; alerts?: number }) {
+  if (!item.extended && !alerts) return null;
+  return (
+    <dl className="space-y-2 text-[length:var(--text-caption)] leading-[var(--leading-thai)]">
+      {item.extended && (
+        <div className="flex justify-between gap-3">
+          <dt className="text-[var(--text-muted)]">{extendedLabel(item.extended)}</dt>
+          <dd className="tabular-nums text-[var(--text)]">
+            {formatNumber(item.extended.price)}{' '}
+            <span className={percentTone(item.extended.changePercent)}>{signed(item.extended.changePercent, '%')}</span>
+          </dd>
+        </div>
+      )}
+      {typeof alerts === 'number' && alerts > 0 && (
+        <div className="flex justify-between gap-3">
+          <dt className="text-[var(--text-muted)]">แจ้งเตือนที่ตั้งไว้</dt>
+          <dd className="tabular-nums text-[var(--text)]">{alerts}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
+const extendedLabel = (extended: NonNullable<OverviewPrice['extended']>) => (
+  extended.label === 'ก่อนตลาดเปิด' ? 'ก่อนเปิด' : 'หลังปิด'
+);
 
 /**
  * The row below 1024px; WatchlistWide draws the wider screens.
@@ -603,16 +654,27 @@ function WatchlistSection({
  * A strong mover (|%| ≥ STRONG_MOVE_PERCENT) gets a filled percentage, which
  * is how it stands out without a separate "ลงแรง" list. A move too small to
  * call is gray.
+ *
+ * A link at every width. Under 768px a plain tap shows the stock in a sheet first.
  */
-function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: number }) {
+function WatchlistRowLink({ item, alerts, onPeek }: {
+  item: OverviewPrice;
+  alerts?: number;
+  onPeek: (symbol: string) => void;
+}) {
   const strong = isStrongMove(item.changePercent);
   const name = displayCompanyName(item.instrument.companyName);
   return (
     <Link
       href={stockDetailHref(item.symbol)}
+      onClick={(event) => {
+        if (!opensPeek(event)) return;
+        event.preventDefault();
+        onPeek(item.symbol);
+      }}
       data-testid={`overview-watchlist-card-${item.symbol}`}
       data-strong={strong ? 'true' : undefined}
-      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      className="press-row grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
     >
       <span className="block size-9 overflow-hidden rounded-full">
         <InstrumentLogo
@@ -657,7 +719,7 @@ function WatchlistRowLink({ item, alerts }: { item: OverviewPrice; alerts?: numb
       </span>
       {item.extended && (
         <span className="col-span-3 col-start-2 -mt-1 block text-right text-[length:var(--text-caption)] leading-[var(--leading-thai)] tabular-nums text-[var(--text-muted)]" data-testid={`overview-watchlist-extended-${item.symbol}`}>
-          {item.extended.label === 'ก่อนตลาดเปิด' ? 'ก่อนเปิด' : 'หลังปิด'} {formatNumber(item.extended.price)}{' '}
+          {extendedLabel(item.extended)} {formatNumber(item.extended.price)}{' '}
           <span
             className={percentTone(item.extended.changePercent)}
             data-testid={`watchlist-extended-change-${item.symbol}`}

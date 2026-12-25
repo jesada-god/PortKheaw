@@ -71,3 +71,54 @@ describe('Toaster', () => {
     expect(toasts()).toHaveLength(0);
   });
 });
+
+describe('a toast on its way out', () => {
+  const animate = vi.fn(() => ({ playState: 'running', onfinish: null, cancel: () => undefined, commitStyles: () => undefined, finished: Promise.resolve() }));
+  beforeEach(() => {
+    animate.mockClear();
+    Object.defineProperty(Element.prototype, 'animate', { configurable: true, value: animate });
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 300 });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(Element.prototype, 'animate');
+    Reflect.deleteProperty(HTMLElement.prototype, 'offsetWidth');
+    document.documentElement.removeAttribute('data-reduce-motion');
+  });
+
+  function swipe(distance: number, ms: number) {
+    const send = (type: string, x: number, at: number, target: EventTarget) => {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x });
+      Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true }, pointerType: { value: 'touch' }, timeStamp: { value: 1000 + at } });
+      act(() => { target.dispatchEvent(event); });
+    };
+    send('pointerdown', 100, 0, toasts()[0].querySelector('h4')!);
+    send('pointermove', 100 + distance, ms, window);
+    send('pointerup', 100 + distance, ms, window);
+  }
+
+  it('is over for the store at once, cannot be pressed, and then leaves the page', () => {
+    const undo = vi.fn();
+    add({ title: 'บันทึกแล้ว', type: 'success', action: { label: 'ย้อนกลับ', onClick: undo } });
+    act(() => toasts()[0].querySelector<HTMLButtonElement>('button')!.click());
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(useToast.getState().toasts).toHaveLength(0);
+    expect(toasts()[0].hasAttribute('inert')).toBe(true);
+    act(() => { vi.advanceTimersByTime(200); });
+    expect(toasts()).toHaveLength(0);
+  });
+
+  it('can be swiped away, and stays when the swipe is only a nudge', () => {
+    add({ title: 'บันทึกแล้ว', type: 'success' });
+    swipe(40, 400);
+    expect(useToast.getState().toasts).toHaveLength(1);
+    swipe(-140, 400);
+    expect(useToast.getState().toasts).toHaveLength(0);
+  });
+
+  it('is gone at once under reduced motion', () => {
+    document.documentElement.setAttribute('data-reduce-motion', '');
+    add({ title: 'บันทึกแล้ว', type: 'success' });
+    act(() => useToast.getState().removeToast(useToast.getState().toasts[0].id));
+    expect(toasts()).toHaveLength(0);
+  });
+});

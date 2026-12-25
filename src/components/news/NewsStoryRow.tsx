@@ -6,8 +6,8 @@ import { NewsThumbnail } from './NewsThumbnail';
 
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-[var(--focus-ring)]';
 const FRAME = {
-  home: `-mx-2 flex gap-3 rounded-[var(--radius-control)] px-2 py-3 ${FOCUS}`,
-  card: `flex gap-3 rounded-xl border border-slate-800 bg-[#151B28] p-3 transition-colors hover:border-slate-700 ${FOCUS}`,
+  home: `press-row -mx-2 flex gap-3 rounded-[var(--radius-control)] px-2 py-3 ${FOCUS}`,
+  card: `press-row flex gap-3 rounded-xl border border-slate-800 bg-[#151B28] p-3 hover:border-slate-700 ${FOCUS}`,
 } as const;
 
 /**

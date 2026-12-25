@@ -101,7 +101,7 @@ export function OptionPositionCard({
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}
-      className="flex min-h-[4.5rem] w-full min-w-0 items-start gap-3 rounded-2xl p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+      className="press-row flex min-h-[4.5rem] w-full min-w-0 items-start gap-3 rounded-2xl p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
     >
       <span className="min-w-0 flex-1">
         <strong className="block break-words text-base font-bold text-[var(--text)]">{optionPositionTitle(position)}</strong>

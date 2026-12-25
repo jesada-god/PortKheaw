@@ -9,6 +9,7 @@ import type {
   PortfolioType,
 } from '@/src/lib/portfolio/types';
 import { DecimalInput, Field } from './FormControls';
+import { SavedMark } from './SavedMark';
 import { SymbolPreview } from './SymbolPreview';
 import { estimateCashAfterTransaction } from '@/src/lib/portfolio/cash-preview';
 import { maximumTransactionDateTimeLocal } from '@/src/lib/portfolio/transaction-datetime';
@@ -144,7 +145,7 @@ const helpers: Partial<Record<PortfolioTransactionType, string>> = {
   adjustment: 'ปรับยอดเพื่อแก้ข้อมูลย้อนหลัง จำนวนบวกเพิ่มเงินสด จำนวนลบลดเงินสด และไม่สร้าง P&L',
 };
 
-export function TransactionFormModal({ open, editing, form, errors, pending, portfolios, cashByPortfolioId, replacedTransaction, onChange, onClose, onSubmit }: {
+export function TransactionFormModal({ open, editing, form, errors, pending, portfolios, cashByPortfolioId, replacedTransaction, saved = null, onChange, onClose, onSubmit }: {
   open: boolean;
   editing: boolean;
   form: TransactionFormState;
@@ -153,6 +154,8 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
   portfolios: Array<{ id: string; name: string; type: PortfolioType }>;
   cashByPortfolioId: Record<string, number>;
   replacedTransaction?: PortfolioTransaction | null;
+  /** Set once the server has confirmed the row: the form is over and says so. */
+  saved?: { title: string; symbol?: string } | null;
   onChange: (name: keyof TransactionFormState, value: string) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent) => void;
@@ -172,8 +175,9 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
     initialFocusRef={firstFieldRef}
     title={editing ? 'แก้ไขรายการใน Transaction Ledger' : 'เพิ่มรายการใน Transaction Ledger'}
     className="scroll-pb-40"
+    cover={saved && <SavedMark title={saved.title} symbol={saved.symbol} onDone={onClose} />}
   >
-    <form onSubmit={onSubmit} className="space-y-4 pb-2" data-testid="portfolio-transaction-form">
+    <form onSubmit={onSubmit} inert={saved !== null} className="space-y-4 pb-2" data-testid="portfolio-transaction-form">
       <Field label="พอร์ตปลายทาง" error={errors.portfolioId} helper={editing ? 'รายการเดิมเปลี่ยนพอร์ตไม่ได้ เพื่อรักษา audit trail' : 'รายการนี้จะบันทึกใน Transaction Ledger ของพอร์ตที่เลือกเท่านั้น'}>
         <select
           ref={firstFieldRef}
@@ -270,7 +274,9 @@ export function TransactionFormModal({ open, editing, form, errors, pending, por
         <p>เงินสดหลังรายการ: <strong className="font-mono">{cashAfter === null ? 'คำนวณไม่ได้จนกว่าข้อมูลจำนวนเงินจะครบ' : `$${cashAfter.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</strong></p>
         {cashAfter !== null && cashAfter < 0 && <p className="mt-1 text-xs">เงินสดติดลบ โปรดตรวจเงินฝากย้อนหลังหรือสถานะ Margin</p>}
       </div>
-      <div className="sticky bottom-0 -mx-1 flex gap-2 bg-[var(--surface)] px-1 pb-[max(.25rem,env(safe-area-inset-bottom))] pt-2">
+      {/* Sticky stops at the body's padding, so it reaches down over it: fields used to
+          show through the strip that was left under the buttons. */}
+      <div className="sticky -bottom-4 -mx-1 flex gap-2 bg-[var(--surface)] px-1 pb-[max(1rem,env(safe-area-inset-bottom))] pt-2 sm:-bottom-6 sm:pb-6">
         <Button type="button" variant="outline" className="flex-1" disabled={pending} onClick={onClose}>ยกเลิก</Button>
         <Button type="submit" className="flex-1" disabled={pending}>{pending ? 'กำลังบันทึก…' : 'บันทึกรายการ'}</Button>
       </div>

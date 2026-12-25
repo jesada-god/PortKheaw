@@ -101,7 +101,7 @@ export function HoldingCard({
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}
-      className="flex min-h-[4.5rem] w-full min-w-0 items-center gap-3 rounded-[var(--radius-panel)] p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
+      className="press-row flex min-h-[4.5rem] w-full min-w-0 items-center gap-3 rounded-[var(--radius-panel)] p-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"
     >
       <InstrumentLogo symbol={holding.symbol} companyName={companyName ?? holding.symbol} size={40} />
       <span className="min-w-0 flex-1">

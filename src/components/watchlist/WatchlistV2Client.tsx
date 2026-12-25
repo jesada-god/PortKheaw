@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, Pencil, Pin, Plus, Star, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Pencil, Pin, Plus, Star, Trash2 } from 'lucide-react';
 import {
   createWatchlistAction,
   deleteWatchlistAction,
@@ -14,6 +14,7 @@ import { Button } from '@/src/components/ui/Button';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { useToast } from '@/src/components/ui/Toast';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
+import { StockPeekSheet } from '@/src/components/instruments/StockPeekSheet';
 import { useLivePrices } from '@/src/hooks/useLivePrices';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
 import { STATUS_PRESENTATION } from '@/src/lib/presentation/status';
@@ -32,8 +33,8 @@ import type { WatchlistSummary } from '@/src/lib/watchlist/types';
  * Symbol, price, today, trend. That is what somebody scanning twelve holdings
  * is scanning for, and every extra column is paid for by all twelve rows at
  * once. The support level, the resistance, the volume and the report date are
- * real and are kept — one symbol at a time, in the expanded row, where a reader
- * has stopped scanning and started looking.
+ * real and are kept — one symbol at a time, in the expanded row (a sheet, on a
+ * phone), where a reader has stopped scanning and started looking.
  *
  * The trend cell is a mark and a Thai word and nothing else. No score, no
  * percentage, no confidence: `trend.ts` has the measurement that settles why.
@@ -90,7 +91,7 @@ function TrendMark({ row }: { row: WatchlistRow }) {
   );
 }
 
-function DetailRow({ row }: { row: WatchlistRow }) {
+function DetailRow({ row, className = 'px-4 py-3' }: { row: WatchlistRow; className?: string }) {
   const { expanded } = row;
   const entries: [string, string][] = [
     ['แนวรับ', expanded.support === null ? 'ยังไม่มีข้อมูล' : expanded.support.toLocaleString('th-TH', { maximumFractionDigits: 4 })],
@@ -101,7 +102,7 @@ function DetailRow({ row }: { row: WatchlistRow }) {
       : expanded.earningsDays === 0 ? 'วันนี้' : `อีก ${expanded.earningsDays} วัน`],
   ];
   return (
-    <div className="bg-[var(--surface-elevated)] px-4 py-3" data-testid={`watchlist-detail-${row.symbol}`}>
+    <div className={`bg-[var(--surface-elevated)] ${className}`} data-testid={`watchlist-detail-${row.symbol}`}>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
         {entries.map(([label, value]) => (
           <div key={label} className="min-w-0">
@@ -138,6 +139,7 @@ export function WatchlistV2Client({
   const { addToast } = useToast();
   const isOnline = useOnlineStatus();
   const [expanded, setExpanded] = useEntryState<string | null>('watchlist-expanded', null);
+  const [peeked, setPeeked] = useState<string | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [nameDraft, setNameDraft] = useState(watchlist.name);
   const [creating, setCreating] = useState(false);
@@ -152,6 +154,8 @@ export function WatchlistV2Client({
     [renderedRows, livePrices],
   );
   const cardRows = useMemo(() => sortRowsByTrend(rows), [rows]);
+  // Looked up rather than kept, so the sheet follows the live price as the row does.
+  const peek = rows.find((row) => row.symbol === peeked);
   /*
     The last list cannot be deleted. The rule is enforced in
     `public.delete_watchlist` under a lock — this only decides whether to OFFER
@@ -360,9 +364,9 @@ export function WatchlistV2Client({
                 <li key={row.id}>
                   <button
                     type="button"
-                    onClick={() => setExpanded((current) => (current === row.symbol ? null : row.symbol))}
-                    aria-expanded={expanded === row.symbol}
-                    className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left"
+                    onClick={() => setPeeked(row.symbol)}
+                    aria-haspopup="dialog"
+                    className="press-row flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left"
                     data-testid={`watchlist-card-${row.symbol}`}
                   >
                     <InstrumentLogo symbol={row.symbol} companyName={row.companyName} logoUrl={row.logoUrl} size={36} appearance="plain" />
@@ -376,15 +380,34 @@ export function WatchlistV2Client({
                         {formatPercent(row.day.changePercent)}
                       </span>
                     </span>
-                    <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-[var(--text-muted)] ${expanded === row.symbol ? 'rotate-180' : ''}`} />
+                    <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--text-muted)]" />
                   </button>
-                  {expanded === row.symbol && <DetailRow row={row} />}
                 </li>
               ))}
             </ul>
           </>
         )}
       </section>
+
+      <StockPeekSheet
+        stock={peek ? {
+          symbol: peek.symbol,
+          companyName: peek.companyName,
+          logoUrl: peek.logoUrl,
+          price: <Price value={peek.price} currency={peek.currency} />,
+          change: (
+            <span className="flex flex-col items-end gap-0.5">
+              <span className={`figure text-sm font-bold ${percentTone(peek.day.changePercent)}`}>
+                {formatPercent(peek.day.changePercent)}{' '}
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">{peek.day.copy.label}</span>
+              </span>
+              <TrendMark row={peek} />
+            </span>
+          ),
+          details: <DetailRow row={peek} className="rounded-[var(--radius-control)] p-3.5" />,
+        } : null}
+        onClose={() => setPeeked(null)}
+      />
     </div>
   );
 }
