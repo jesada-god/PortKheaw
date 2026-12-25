@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ListChecks, MoreHorizontal, Pin, Trash2 } from 'lucide-react';
+import { ArrowUpToLine, ListChecks, MoreHorizontal, Pin, Trash2 } from 'lucide-react';
 import { MiniLine, previousCloseOf } from '@/src/components/dashboard/MiniLine';
 import { changePill, formatNumber, percentTone, signed } from '@/src/components/dashboard/overview-ui';
 import { InstrumentLogo } from '@/src/components/instruments/InstrumentLogo';
@@ -67,7 +67,7 @@ export function WatchlistRow({ row, line, trend, withTrend, onPeek }: {
 }) {
   const days = row.expanded.earningsDays;
   return (
-    <li className="flex min-w-0 items-center hover:bg-[var(--surface-hover)]" data-testid={`watchlist-row-${row.symbol}`}>
+    <li className="flex min-w-0 items-center hover:bg-[var(--surface-hover)]" data-symbol={row.symbol} data-testid={`watchlist-row-${row.symbol}`}>
       <Link
         href={stockDetailHref(row.symbol)}
         prefetch={false}
@@ -137,11 +137,13 @@ export function WatchlistRowPending({ symbol }: { symbol: string }) {
 const level = (value: number | null) => (value === null ? 'ยังไม่มีข้อมูล' : formatNumber(value));
 
 /** The sheet's lower half: the numbers a row leaves out, then what can be done with the stock. */
-export function WatchlistRowDetail({ row, trend, onChoose, onPin, onRemove }: {
+export function WatchlistRowDetail({ row, trend, onChoose, onPin, onTop, onRemove }: {
   row: RowData;
   trend: TrendState;
   onChoose: () => void;
   onPin: () => void;
+  /** Absent when it is first already. The way to arrange a list without dragging. */
+  onTop?: () => void;
   onRemove: () => void;
 }) {
   const { support, resistance, volume, earningsDays } = row.expanded;
@@ -172,13 +174,18 @@ export function WatchlistRowDetail({ row, trend, onChoose, onPin, onRemove }: {
         )}
         <p className="mt-2 text-[11px] text-[var(--text-muted)]">{row.day.copy.caption}</p>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className={`grid gap-2 ${onTop ? 'grid-cols-2' : 'grid-cols-3'}`}>
         <button type="button" onClick={onChoose} data-testid={`watchlist-choose-${row.symbol}`} className={`${action} text-[var(--text)]`}>
           <ListChecks size={18} aria-hidden="true" /> เลือกรายการ
         </button>
         <button type="button" onClick={onPin} aria-pressed={row.pinned} data-testid={`watchlist-pin-${row.symbol}`} className={`${action} ${row.pinned ? 'text-[var(--accent)]' : 'text-[var(--text)]'}`}>
           <Pin size={18} aria-hidden="true" fill={row.pinned ? 'currentColor' : 'none'} /> {row.pinned ? 'เลิกปักหมุด' : 'ปักหมุดหน้าแรก'}
         </button>
+        {onTop && (
+          <button type="button" onClick={onTop} data-testid={`watchlist-top-${row.symbol}`} className={`${action} text-[var(--text)]`}>
+            <ArrowUpToLine size={18} aria-hidden="true" /> ย้ายขึ้นบนสุด
+          </button>
+        )}
         <button type="button" onClick={onRemove} data-testid={`watchlist-remove-${row.symbol}`} className={`${action} text-[var(--negative)]`}>
           <Trash2 size={18} aria-hidden="true" /> เอาออก
         </button>

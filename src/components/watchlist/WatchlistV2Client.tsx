@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState, useTransition, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { MoreHorizontal, Plus, Star } from 'lucide-react';
 import {
@@ -8,6 +9,7 @@ import {
   createWatchlistAction,
   deleteWatchlistAction,
   renameWatchlistAction,
+  setWatchlistOrderAction,
   setWatchlistPinAction,
 } from '@/app/watchlist/actions';
 import { MiniLine, previousCloseOf } from '@/src/components/dashboard/MiniLine';
@@ -19,13 +21,16 @@ import { percentTone } from '@/src/components/dashboard/overview-ui';
 import { useEntryState } from '@/src/hooks/useEntryState';
 import { useLivePrices } from '@/src/hooks/useLivePrices';
 import { useOnlineStatus } from '@/src/hooks/useOnlineStatus';
+import { useReducedMotion } from '@/src/hooks/useReducedMotion';
 import { moveOf } from '@/src/lib/presentation/move';
 import { sortWatchlistRows, WATCHLIST_SORT_LABELS, type WatchlistSortKey } from '@/src/lib/watchlist/context';
 import { withLivePrice } from '@/src/lib/watchlist/live';
 import { checkWatchlistName, WATCHLIST_NAME_MAX } from '@/src/lib/watchlist/naming';
+import { moveWithin } from '@/src/lib/watchlist/order';
 import type { WatchlistRow as RowData } from '@/src/lib/watchlist/rows';
 import type { WatchlistSignals } from '@/src/lib/watchlist/service';
 import type { WatchlistActionResult, WatchlistChoices } from '@/src/lib/watchlist/types';
+import { attachRowReorder } from './row-reorder';
 import { useWatchlistPicker } from './useWatchlistPicker';
 import { WatchlistAddBox } from './WatchlistAddBox';
 import { WatchlistManageSheet } from './WatchlistManageSheet';
@@ -70,7 +75,8 @@ function useStreamed<T>(promise: Promise<T>): T | null {
 export function WatchlistV2Client({
   watchlist, choices, rows: renderedRows, homeListId, showsTrend, showsEarnings, signals: streamedSignals, lines: streamedLines,
 }: {
-  watchlist: { id: string; name: string };
+  /** `order` is the reader's own arrangement, absent when they never made one. */
+  watchlist: { id: string; name: string; order?: string[] };
   choices: WatchlistChoices;
   rows: RowData[];
   /** The list the home page shows. */
@@ -87,7 +93,14 @@ export function WatchlistV2Client({
   const picker = useWatchlistPicker(choices);
   const signals = useStreamed(streamedSignals);
   const lines = useStreamed(streamedLines);
-  const [sort, setSort] = useEntryState<WatchlistSortKey>('watchlist-sort', 'newest');
+  const reducedMotion = useReducedMotion();
+  const [chosenSort, setSort] = useEntryState<WatchlistSortKey | null>('watchlist-sort', null);
+  /** An arrangement the server has not repeated back yet. */
+  const [arranged, setArranged] = useState<string[] | null>(null);
+  const [savingOrders, setSavingOrders] = useState(0);
+  if (arranged && savingOrders === 0 && arranged.join() === watchlist.order?.join()) setArranged(null);
+  const order = arranged ?? watchlist.order;
+  const sort = chosenSort === 'mine' && !order ? 'newest' : chosenSort ?? (order ? 'mine' : 'newest');
   const [filter, setFilter] = useState<Filter>('all');
   const [peeked, setPeeked] = useState<string | null>(null);
   const [managing, setManaging] = useState(false);
@@ -120,8 +133,9 @@ export function WatchlistV2Client({
       renderedRows.filter((row) => inside.has(row.symbol))
         .map((row) => ({ row, symbol: row.symbol, createdAt: row.createdAt, price: row.price, changePercent: row.day.changePercent })),
       sort,
+      order,
     ).map(({ row }) => row);
-  }, [renderedRows, symbols, sort]);
+  }, [renderedRows, symbols, sort, order]);
   const rows = sorted.map((row) => withLivePrice({ ...row, ...signals?.[row.symbol] }, livePrices.get(row.symbol)));
   const known = new Set(renderedRows.map((row) => row.symbol));
   const arriving = symbols.filter((symbol) => !known.has(symbol));
@@ -141,8 +155,9 @@ export function WatchlistV2Client({
     startSwitch(() => router.replace(`/watchlist?list=${encodeURIComponent(id)}`, { scroll: false }));
   }
 
-  function run(action: () => Promise<WatchlistActionResult>, success: string | null, after?: (result: WatchlistActionResult & { ok: true }) => void) {
+  function run(action: () => Promise<WatchlistActionResult>, success: string | null, after?: (result: WatchlistActionResult & { ok: true }) => void, undo?: () => void) {
     if (!isOnline) {
+      undo?.();
       addToast({ title: 'แก้ไขรายการติดตามไม่ได้ขณะออฟไลน์', type: 'error' });
       return;
     }
@@ -150,6 +165,7 @@ export function WatchlistV2Client({
       const result = await action().catch((): WatchlistActionResult => (
         { ok: false, code: 'database', message: 'บันทึกรายการติดตามไม่สำเร็จ กรุณาลองอีกครั้ง' }));
       if (!result.ok) {
+        undo?.();
         addToast({ title: 'ไม่สำเร็จ', message: result.message, type: 'error' });
         return;
       }
@@ -157,6 +173,35 @@ export function WatchlistV2Client({
       after?.(result);
     });
   }
+
+  const inOrder = [...arriving, ...sorted.map((row) => row.symbol)];
+
+  /** Shown at once. Whatever the list was sorted by, it is now in the reader's own order. */
+  function arrange(next: string[], success: string | null) {
+    setArranged(next);
+    setSort('mine');
+    setSavingOrders((now) => now + 1);
+    run(async () => {
+      try {
+        return await setWatchlistOrderAction(watchlist.id, next);
+      } finally {
+        setSavingOrders((now) => now - 1);
+      }
+    }, success, undefined, () => {
+      setArranged((now) => (now === next ? arranged : now));
+      setSort((now) => (now === 'mine' ? chosenSort : now));
+    });
+  }
+
+  const latest = useRef({ reducedMotion, drop: (_shown: string[], _moved: string) => {} });
+  useLayoutEffect(() => {
+    latest.current = { reducedMotion, drop: (shown, moved) => arrange(moveWithin(inOrder, shown, moved), null) };
+  });
+  const arrangeable = useCallback((element: HTMLUListElement | null) => (element ? attachRowReorder(element, {
+    instant: () => latest.current.reducedMotion,
+    // At once, so the rows are in place in the frame they stop being held there.
+    onDrop: (shown, moved) => flushSync(() => latest.current.drop(shown, moved)),
+  }) : undefined), []);
 
   function submitCreate(event: FormEvent) {
     event.preventDefault();
@@ -283,17 +328,20 @@ export function WatchlistV2Client({
                 data-testid="watchlist-sort"
                 className="ml-auto min-h-11 rounded-[var(--radius-control)] bg-transparent px-2 text-xs font-semibold text-[var(--text-secondary)]"
               >
-                {(['newest', 'change', 'symbol', 'price'] as const).map((key) => (
+                {([...(order ? ['mine'] as const : []), 'newest', 'change', 'symbol', 'price'] as const).map((key) => (
                   <option key={key} value={key}>{WATCHLIST_SORT_LABELS[key]}</option>
                 ))}
               </select>
             </div>
             {rows[0] && (
-              <p className="px-3.5 pt-2 text-right text-[11px] text-[var(--text-muted)]" data-testid="watchlist-day-label">
-                % เปลี่ยนแปลง · <span>{rows[0].day.copy.label}</span>
-              </p>
+              <div className="flex flex-wrap justify-between gap-x-3 px-3.5 pt-2 text-[11px] text-[var(--text-muted)]">
+                {visible.length > 1 && <p>กดค้างที่หุ้นเพื่อย้ายตำแหน่ง</p>}
+                <p className="ml-auto" data-testid="watchlist-day-label">
+                  % เปลี่ยนแปลง · <span>{rows[0].day.copy.label}</span>
+                </p>
+              </div>
             )}
-            <ul className="divide-y divide-[var(--hairline)]" data-testid="watchlist-rows">
+            <ul ref={arrangeable} className="arrangeable divide-y divide-[var(--hairline)]" data-testid="watchlist-rows">
               {filter === 'all' && arriving.map((symbol) => <WatchlistRowPending key={symbol} symbol={symbol} />)}
               {visible.map((row) => (
                 <WatchlistRow
@@ -344,6 +392,10 @@ export function WatchlistV2Client({
               onPin={() => {
                 setPeeked(null);
                 run(() => setWatchlistPinAction(peek.watchlistId, peek.symbol, !peek.pinned), peek.pinned ? 'เลิกปักหมุดแล้ว' : 'ปักหมุดไว้หน้าแรกแล้ว');
+              }}
+              onTop={inOrder[0] === peek.symbol ? undefined : () => {
+                setPeeked(null);
+                arrange([peek.symbol, ...inOrder.filter((symbol) => symbol !== peek.symbol)], `ย้าย ${peek.symbol} ขึ้นบนสุดแล้ว`);
               }}
               onRemove={() => {
                 setPeeked(null);

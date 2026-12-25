@@ -218,7 +218,8 @@ export interface Database {
         Relationships: [];
       };
       watchlists: {
-        Row: { id: string; user_id: string; name: string; created_at: string; updated_at: string };
+        /** `symbol_order` is the order the reader dragged the list into (`202612260001`); null when never arranged. */
+        Row: { id: string; user_id: string; name: string; created_at: string; updated_at: string; symbol_order: string[] | null };
         Insert: { id?: string; user_id: string; name?: string; created_at?: string; updated_at?: string };
         Update: { name?: string; updated_at?: string };
         Relationships: [];
@@ -1170,6 +1171,10 @@ export interface Database {
       /** Null clears the choice. Checks ownership of a non-null id. */
       set_overview_watchlist: {
         Args: { target_watchlist_id: string | null };
+        Returns: undefined;
+      };
+      set_watchlist_order: {
+        Args: { target_watchlist_id: string; input_symbols: string[] };
         Returns: undefined;
       };
       set_watchlist_item_pinned: {

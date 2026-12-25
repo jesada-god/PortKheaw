@@ -8,6 +8,8 @@
  * a symbol with neither shows no context line rather than a placeholder.
  */
 
+import { arrangeRows } from './order';
+
 /**
  * How large a single day's move has to be before it is worth naming.
  *
@@ -20,9 +22,10 @@ export const STRONG_MOVE_PERCENT = 5;
 /** How soon a report is close enough to mention beside a watched symbol. */
 export const EARNINGS_NOTICE_DAYS = 14;
 
-export type WatchlistSortKey = 'newest' | 'symbol' | 'price' | 'change';
+export type WatchlistSortKey = 'mine' | 'newest' | 'symbol' | 'price' | 'change';
 
 export const WATCHLIST_SORT_LABELS: Readonly<Record<WatchlistSortKey, string>> = {
+  mine: 'จัดเอง',
   change: 'การเปลี่ยนแปลง',
   symbol: 'ตัวอักษร',
   newest: 'เพิ่มล่าสุด',
@@ -58,9 +61,11 @@ export interface WatchlistSortRow {
 
 /**
  * Sorts a copy, never the caller's array. A row with no priced value sorts last
- * on every price-driven order rather than being treated as zero.
+ * on every price-driven order rather than being treated as zero. `order` is the
+ * reader's own arrangement, for `mine`; without one that sort is the newest first.
  */
-export function sortWatchlistRows<T extends WatchlistSortRow>(rows: readonly T[], sort: WatchlistSortKey): T[] {
+export function sortWatchlistRows<T extends WatchlistSortRow>(rows: readonly T[], sort: WatchlistSortKey, order: readonly string[] = []): T[] {
+  if (sort === 'mine') return arrangeRows(rows, order);
   return [...rows].sort((left, right) => {
     if (sort === 'symbol') return left.symbol.localeCompare(right.symbol);
     if (sort === 'price') return (right.price ?? -Infinity) - (left.price ?? -Infinity) || left.symbol.localeCompare(right.symbol);

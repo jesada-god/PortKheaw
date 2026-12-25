@@ -20,6 +20,8 @@ export interface WatchlistRecord {
   /** ISO instant the list was created. The tie-break every ordering shares. */
   createdAt: string;
   items: WatchlistItemRecord[];
+  /** Symbols as the reader arranged them. Absent when they never did. */
+  order?: string[];
 }
 
 /** One list without its rows, for the switcher and the Overview selector. */

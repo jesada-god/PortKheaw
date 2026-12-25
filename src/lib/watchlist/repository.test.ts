@@ -40,6 +40,24 @@ describe('WatchlistRepository', () => {
     });
   });
 
+  it('still loads a list where the order column does not exist yet', async () => {
+    const list = { id: 'watchlist-1', name: 'รายการโปรด', created_at: '2026-07-18T00:00:00.000Z' };
+    const watchlistQuery = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn()
+        .mockResolvedValueOnce({ data: null, error: { code: '42703' } })
+        .mockResolvedValueOnce({ data: list, error: null }),
+    };
+    const itemQuery = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const repo = new WatchlistRepository(clientWith(vi.fn((table: string) => table === 'watchlists' ? watchlistQuery : itemQuery)));
+    const record = await repo.getById('watchlist-1');
+    expect(record).toMatchObject({ id: 'watchlist-1', items: [] });
+    expect(record?.order).toBeUndefined();
+  });
+
   it('supports create and surfaces the database duplicate constraint', async () => {
     const insertQuery = {
       insert: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),

@@ -98,7 +98,7 @@ export class WatchlistRepository {
   /** One list and its rows, or null when the id is not this reader's. */
   async getById(watchlistId: string): Promise<WatchlistRecord | null> {
     const [{ data: watchlist, error: watchlistError }, { data: items, error: itemsError }] = await Promise.all([
-      this.client.from('watchlists').select('id, name, created_at').eq('id', watchlistId).maybeSingle(),
+      this.readList(watchlistId),
       this.client.from('watchlist_items').select('id, symbol, created_at, pinned')
         .eq('watchlist_id', watchlistId).order('created_at', { ascending: false }),
     ]);
@@ -115,7 +115,18 @@ export class WatchlistRepository {
       name: watchlist.name,
       createdAt: watchlist.created_at,
       items: (items ?? []).map(toItem),
+      order: watchlist.symbol_order ?? undefined,
     };
+  }
+
+  private async readList(watchlistId: string): Promise<{
+    data: { id: string; name: string; created_at: string; symbol_order?: string[] | null } | null; error: unknown;
+  }> {
+    const read = await this.client.from('watchlists')
+      .select('id, name, created_at, symbol_order').eq('id', watchlistId).maybeSingle();
+    // 42703: 202612260001 has not run here yet. A list without its order beats no list.
+    if (read.error?.code !== '42703') return read;
+    return this.client.from('watchlists').select('id, name, created_at').eq('id', watchlistId).maybeSingle();
   }
 
   /** The default list, resolved and loaded. */
@@ -202,6 +213,14 @@ export class WatchlistRepository {
       .from('user_settings').select('overview_watchlist_id').maybeSingle();
     if (error) throw error;
     return data?.overview_watchlist_id ?? null;
+  }
+
+  /** The order the reader dragged one list into. */
+  async setOrder(watchlistId: string, symbols: string[]): Promise<void> {
+    const { error } = await this.client.rpc('set_watchlist_order', {
+      target_watchlist_id: watchlistId, input_symbols: symbols,
+    });
+    if (error) throw error;
   }
 
   async setPinned(watchlistId: string, symbol: string, pinned: boolean): Promise<void> {

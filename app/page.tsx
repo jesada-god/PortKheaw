@@ -149,7 +149,7 @@ export default async function Home() {
     if (watchlistV2Enabled() && watchlistResult.status === 'fulfilled') {
       const selected = watchlistResult.value;
       const lists = await new WatchlistRepository(client).listAll().catch(() => []);
-      const preview = overviewPreview(selected.items);
+      const preview = overviewPreview(selected.items, selected.order);
       watchlistSymbols = preview.map((item) => item.symbol);
       watchlistPreview = {
         lists,

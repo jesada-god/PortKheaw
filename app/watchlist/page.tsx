@@ -74,7 +74,7 @@ export default async function WatchlistPage({
         <div className="mx-auto w-full max-w-5xl space-y-4 p-4 md:p-8">
           <WatchlistV2Client
             key={watchlist.id}
-            watchlist={{ id: watchlist.id, name: watchlist.name }}
+            watchlist={{ id: watchlist.id, name: watchlist.name, order: watchlist.order }}
             choices={choices}
             homeListId={homeListId}
             rows={view.rows}

@@ -15,6 +15,10 @@
  *   1. WHAT THE READER PINNED, oldest pin first.
  *   2. THEN EVERYTHING ELSE, oldest in the list first.
  *
+ * A reader who has arranged the list themselves has said more than either rule:
+ * within each of the two, their order comes first, and only stocks they have not
+ * placed yet fall back to the oldest.
+ *
  * with `symbol` breaking every tie so the order is TOTAL. Two renders of the
  * same list produce the same five rows in the same order, on any device, for
  * any reader — which is the property "deterministic" actually has to mean if
@@ -76,8 +80,11 @@ export function comparePreviewCandidates(left: PreviewCandidate, right: PreviewC
  * fields and reads nothing else, and in particular reads NOTHING about price or
  * trend, which is what keeps the order independent of the market.
  */
-export function overviewPreview<T extends PreviewCandidate>(rows: readonly T[]): T[] {
-  return [...rows].sort(comparePreviewCandidates).slice(0, OVERVIEW_PREVIEW_LIMIT);
+export function overviewPreview<T extends PreviewCandidate>(rows: readonly T[], order: readonly string[] = []): T[] {
+  const places = new Map(order.map((symbol, place) => [symbol, place]));
+  const placeOf = (row: T) => places.get(row.symbol) ?? order.length;
+  return [...rows].sort((left, right) => (
+    left.pinned === right.pinned && placeOf(left) - placeOf(right)) || comparePreviewCandidates(left, right)).slice(0, OVERVIEW_PREVIEW_LIMIT);
 }
 
 /**

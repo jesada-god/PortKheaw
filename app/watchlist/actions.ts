@@ -215,6 +215,28 @@ export async function chooseOverviewWatchlistAction(
   }
 }
 
+/** Keep the order the reader dragged one list into. */
+export async function setWatchlistOrderAction(
+  watchlistId: string,
+  rawSymbols: string[],
+): Promise<WatchlistActionResult> {
+  if (!idSchema.safeParse(watchlistId).success) {
+    return { ok: false, code: 'invalid', message: 'ไม่พบรายการติดตามนี้' };
+  }
+  const parsed = z.array(symbolSchema).min(1).max(2000).safeParse(rawSymbols);
+  if (!parsed.success) return { ok: false, code: 'invalid', message: 'Symbol ไม่ถูกต้อง' };
+  const repo = await repository();
+  if (!repo) return unauthorized;
+  try {
+    await repo.setOrder(watchlistId, parsed.data);
+    revalidatePath('/');
+    revalidatePath('/watchlist');
+    return { ok: true };
+  } catch (error) {
+    return failure(error);
+  }
+}
+
 /** Pin or unpin one symbol for the Overview preview. */
 export async function setWatchlistPinAction(
   watchlistId: string,

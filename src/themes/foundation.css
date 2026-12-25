@@ -734,6 +734,42 @@ html {
 }
 
 /* =========================================================================
+ * ARRANGING ROWS BY HAND (src/components/watchlist/row-reorder.ts)
+ *
+ * The held row floats over the others, which slide aside. A phone's own answer to
+ * a long press, a menu or selected text, would get in the way of the hold.
+ * ========================================================================= */
+@layer components {
+  @media (pointer: coarse) {
+    .arrangeable [data-symbol] {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+  }
+
+  .arrangeable[data-reordering] {
+    -webkit-user-select: none;
+    user-select: none;
+    cursor: grabbing;
+  }
+
+  .arrangeable[data-reordering] [data-symbol] {
+    transition: transform var(--duration-base) var(--ease-enter);
+  }
+
+  .arrangeable [data-symbol][data-lifted] {
+    position: relative;
+    z-index: 2;
+    background: var(--surface-elevated);
+    box-shadow: var(--shadow);
+  }
+
+  .arrangeable [data-symbol][data-lifted='held'] { transition: none; }
+  .arrangeable[data-reordering] .press-row { transform: none; cursor: grabbing; }
+}
+
+/* =========================================================================
  * HOME SURFACES (Dec 2026 redesign)
  *
  * Flat, quiet and borderless: a card is a mid-gray surface on a near-black
