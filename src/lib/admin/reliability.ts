@@ -187,7 +187,7 @@ export function buildReliabilityReport(input: ReliabilityInput): ReliabilityRepo
     label: 'ข้อมูลตลาดเรียลไทม์ (WebSocket)',
     level: gatewayLevel,
     detail: gatewayLevel === 'ok'
-      ? 'Gateway เชื่อมต่อกับผู้ให้บริการต้นทางและส่งข้อมูลอยู่'
+      ? 'Gateway เชื่อมต่อกับผู้ให้บริการต้นทางแล้ว ส่วนราคาจะไหลมาเมื่อตลาดมีการซื้อขาย'
       : gatewayLevel === 'degraded'
         ? 'Gateway ทำงานอยู่ แต่ต้นทางยังไม่พร้อมส่งข้อมูล ระบบใช้ REST แทนระหว่างนี้'
         : gatewayLevel === 'down'

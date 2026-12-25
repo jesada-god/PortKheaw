@@ -22,7 +22,8 @@ import { setSecurityLockdownAction } from '@/app/admin/security/actions';
  */
 
 export interface SecurityLockdownControlProps {
-  enabled: boolean;
+  /** `null` when the switch could not be read. */
+  enabled: boolean | null;
   reason: string | null;
   startedAt: string | null;
   /**
@@ -106,8 +107,8 @@ export function SecurityLockdownControl({
           className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-3 py-1 text-sm font-medium text-[var(--text)]"
           data-testid="lockdown-status"
         >
-          <span aria-hidden="true">{shownEnabled ? '🔴' : '🟢'}</span>
-          {shownEnabled ? 'ล็อกดาวน์อยู่' : 'ปกติ'}
+          <span aria-hidden="true">{shownEnabled === null ? '⚪' : shownEnabled ? '🔴' : '🟢'}</span>
+          {shownEnabled === null ? 'อ่านสถานะไม่ได้' : shownEnabled ? 'ล็อกดาวน์อยู่' : 'ปกติ'}
         </p>
       </div>
 
@@ -160,7 +161,8 @@ export function SecurityLockdownControl({
 
           {!confirming && (
             <div className="flex min-w-0 flex-wrap gap-2">
-              {shownEnabled ? (
+              {/* Not known: both ways stay open, so an unreadable switch can still be thrown. */}
+              {shownEnabled !== false && (
                 <Button
                   type="button"
                   disabled={pending}
@@ -169,7 +171,8 @@ export function SecurityLockdownControl({
                 >
                   ปลดล็อกดาวน์
                 </Button>
-              ) : (
+              )}
+              {!shownEnabled && (
                 <Button
                   type="button"
                   variant="danger"

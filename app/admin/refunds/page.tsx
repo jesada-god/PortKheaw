@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react';
-import { OpsPage } from '@/src/components/admin/ops/OpsPage';
+import { OpsPage, OpsUnread } from '@/src/components/admin/ops/OpsPage';
 import { RefundRequestList } from '@/src/components/refunds/RefundRequestList';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
@@ -32,7 +32,8 @@ export default async function AdminRefundsPage({
   const before = typeof params.before === 'string' ? params.before : null;
 
   const supabase = await createClient();
-  let requests: Awaited<ReturnType<typeof listRefundRequestsForAdminPage>>['items'] = [];
+  // `null` is "could not be read", which must never be drawn as "nothing here".
+  let requests: Awaited<ReturnType<typeof listRefundRequestsForAdminPage>>['items'] | null = null;
   let nextCursor: string | null = null;
   if (supabase) {
     try {
@@ -40,7 +41,7 @@ export default async function AdminRefundsPage({
       requests = page.items;
       nextCursor = page.nextCursor;
     } catch {
-      requests = [];
+      requests = null;
     }
   }
 
@@ -69,11 +70,13 @@ export default async function AdminRefundsPage({
           </Button>
         </form>
 
-        <RefundRequestList
-          requests={requests}
-          hrefBase="/admin/refunds"
-          emptyMessage="ไม่มีคำขอที่ตรงกับเงื่อนไขนี้"
-        />
+        {requests ? (
+          <RefundRequestList
+            requests={requests}
+            hrefBase="/admin/refunds"
+            emptyMessage="ไม่มีคำขอที่ตรงกับเงื่อนไขนี้"
+          />
+        ) : <OpsUnread what="คำขอคืนเงิน" />}
         <OlderPageLink
           basePath="/admin/refunds"
           nextCursor={nextCursor}

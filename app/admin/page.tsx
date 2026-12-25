@@ -185,9 +185,8 @@ export default async function AdminDashboardPage({
               <ChevronRight aria-hidden="true" size={18} />
             </Link>
           ))}
-          {tasks.length === 0 && (stats
-            ? <OpsEmpty title="ไม่มีเรื่องค้าง" />
-            : <p className="ops-dim ops-gap">ยังไม่มีข้อมูล</p>)}
+          {tasks.length === 0 && stats && <OpsEmpty title="ไม่มีเรื่องค้าง" />}
+          {!stats && <p className="ops-dim ops-gap">{overview.unavailable ? 'อ่านจำนวนเรื่องค้างไม่ได้ อาจมีเรื่องรออยู่' : 'ยังไม่มีข้อมูล'}</p>}
         </section>
       </div>
 
@@ -294,6 +293,7 @@ export default async function AdminDashboardPage({
               {reveal ? 'ปิดบังอีเมลอีกครั้ง' : 'แสดงอีเมลเต็มชั่วคราว'}
             </Link>
             {reveal && <StatusChip label="กำลังแสดงอีเมลเต็ม" tone="waiting" />}
+            {!reveal && single('reveal') === '1' && <span role="alert" className="ops-bad">บันทึกการเปิดดูไม่สำเร็จ จึงยังปิดบังอีเมลไว้</span>}
           </div>
 
           {activity.unavailable && <ReadFailed what="ความเคลื่อนไหว" />}
@@ -447,7 +447,7 @@ function Lines({ items }: { items: readonly { label: string; value: string; atte
 }
 
 function ReadFailed({ what }: { what: string }) {
-  return <p className="ops-card ops-bad" role="alert">อ่าน{what}ไม่สำเร็จ ส่วนอื่นของหน้านี้ยังใช้งานได้ตามปกติ</p>;
+  return <p className="ops-card ops-bad" role="alert">อ่าน{what}ไม่สำเร็จ กรุณาโหลดหน้านี้ใหม่</p>;
 }
 
 function Unavailable() {

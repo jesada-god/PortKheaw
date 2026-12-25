@@ -28,11 +28,12 @@ export function BetaStageControl({
   currentStage,
   currentCap,
 }: {
-  currentStage: BetaStage;
+  /** `null` when no stage has been set yet. */
+  currentStage: BetaStage | null;
   currentCap: number | null;
 }) {
   const router = useRouter();
-  const [stage, setStage] = useState<BetaStage>(currentStage);
+  const [stage, setStage] = useState<BetaStage>(currentStage ?? 'closed');
   const [cap, setCap] = useState<string>(currentCap ? String(currentCap) : '');
   const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);

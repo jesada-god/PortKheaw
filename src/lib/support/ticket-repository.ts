@@ -307,7 +307,7 @@ export async function readTicketAudit(
   client: SupabaseClient<Database>,
   ticketId: string,
   limit = 50,
-): Promise<ThreadAuditEntry[]> {
+): Promise<ThreadAuditEntry[] | null> {
   try {
     const { data, error } = await client.rpc('admin_thread_audit', {
       input_ticket_id: ticketId,
@@ -324,6 +324,6 @@ export async function readTicketAudit(
       createdAt: row.created_at,
     }));
   } catch {
-    return [];
+    return null; // Unread, which is not the same as nothing recorded.
   }
 }
