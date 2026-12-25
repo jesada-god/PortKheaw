@@ -2,8 +2,8 @@
 -- THE OPERATIONS CENTRE: WHEN IT BROKE, WHO WAS TOLD, AND THE LAST SEVEN DAYS.
 -- ============================================================================
 --
--- STATUS: APPLIED 2026-12-25 (run by the owner)
--- VERIFIED: 2026-12-25, by running it on a local Postgres in the test suite.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-25, by the owner's report of running it in the production SQL editor; not read back.
 --
 -- Needs 202612250003. The app works without this file: incidents then start at
 -- the time of the check, nobody is alerted and the week is "no data yet".

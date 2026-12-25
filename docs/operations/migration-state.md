@@ -100,11 +100,11 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-1. `202612250004_ops_alerts.sql`
+None known.
 
-When an incident began, who was told and the last seven days, for the operations
-centre. The app runs without it; see [ops-center.md](ops-center.md) for how to run
-it and [ops-alerts-rollback.sql](ops-alerts-rollback.sql) for how to undo it.
+`202612250004_ops_alerts.sql` was run in production by the owner on 2026-12-25, as
+reported by them; it has not been read back from the catalogue. To undo it:
+[ops-alerts-rollback.sql](ops-alerts-rollback.sql).
 
 `202612250003_ops_center.sql` was run in production by the owner on 2026-12-25.
 Their query on the same day showed price and chart events arriving, and a probe
