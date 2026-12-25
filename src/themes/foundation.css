@@ -690,6 +690,25 @@ html {
   }
 
   /*
+   * `.press-row` — the same answer for a whole row or card. It dips less than a
+   * button because it is wider: 3% of a full-width row would read as a jump. A
+   * control inside a pressed panel answers for itself and leaves the panel still.
+   */
+  .press-row {
+    transition:
+      transform var(--duration-slow) var(--ease-spring),
+      background-color var(--duration-fast) var(--ease-standard),
+      border-color var(--duration-fast) var(--ease-standard);
+  }
+
+  .press-row:active,
+  .panel-interactive:active:not(:has(:is(a, button):active)) {
+    transform: scale(0.985);
+    transition-duration: var(--duration-instant);
+    transition-timing-function: var(--ease-standard);
+  }
+
+  /*
    * `.panel-interactive` — a panel that IS a link or a button (a stock row card,
    * a news item, an asset tile). It answers the pointer with a background tint
    * and its border, never with a lift or a shadow: a hovered card is not more
@@ -698,6 +717,7 @@ html {
    */
   .panel-interactive {
     transition:
+      transform var(--duration-slow) var(--ease-spring),
       border-color var(--duration-fast) var(--ease-standard),
       background-color var(--duration-fast) var(--ease-standard);
   }

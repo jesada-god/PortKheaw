@@ -674,7 +674,7 @@ function WatchlistRowLink({ item, alerts, onPeek }: {
       }}
       data-testid={`overview-watchlist-card-${item.symbol}`}
       data-strong={strong ? 'true' : undefined}
-      className="grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+      className="press-row grid min-h-[var(--row-height)] min-w-0 grid-cols-[36px_minmax(0,1fr)_56px_auto] items-center gap-3 py-2 sm:grid-cols-[36px_minmax(0,1fr)_120px_auto] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
     >
       <span className="block size-9 overflow-hidden rounded-full">
         <InstrumentLogo

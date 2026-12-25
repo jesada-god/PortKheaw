@@ -366,7 +366,7 @@ export function WatchlistV2Client({
                     type="button"
                     onClick={() => setPeeked(row.symbol)}
                     aria-haspopup="dialog"
-                    className="flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left"
+                    className="press-row flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left"
                     data-testid={`watchlist-card-${row.symbol}`}
                   >
                     <InstrumentLogo symbol={row.symbol} companyName={row.companyName} logoUrl={row.logoUrl} size={36} appearance="plain" />
