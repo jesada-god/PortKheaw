@@ -13,6 +13,7 @@ import { TROUBLE_TEXT, useOpsLive, type OpsLost } from './useOpsLive';
 
 const TABS = [['live', 'ภาพสด'], ['news', 'ข่าวและ AI'], ['data', 'ความเร็วและข้อมูล'], ['log', 'Log'], ['fix', 'ดูแลระบบ']] as const;
 type TabId = typeof TABS[number][0];
+type UsageRow = NonNullable<OpsLiveView['usage']>[number];
 
 const OVERALL: Readonly<Record<OpsLevel, string>> = { ok: 'ทุกระบบปกติ', slow: 'มีจุดต้องเฝ้าดู', down: 'มีปัญหา ต้องแก้', none: 'ยังไม่มีข้อมูล' };
 function overallText({ report }: OpsLiveView): string {
@@ -130,12 +131,47 @@ function Waiting({ lost }: { lost: OpsLost | null }) {
 }
 
 function Notices({ view, lost }: { view: OpsLiveView; lost: OpsLost | null }) {
+  const tight = view.usage?.filter((row) => ['slow', 'down'].includes(usageLevel(row))) ?? [];
   return (
     <>
       {lost && <p className="ops-notice" role="status" data-testid="ops-lost">อ่านข้อมูลไม่ได้ตั้งแต่ {timeText(lost.since)} น. ภาพด้านล่างเป็นของเดิม · {TROUBLE_TEXT[lost.why]}</p>}
       {!lost && view.store === 'missing' && <p className="ops-notice" data-testid="ops-missing">ยังไม่ได้เปิดที่เก็บเหตุการณ์ (ต้องรัน SQL ก่อน) บริการที่ไม่มีหลักฐานอื่นจึงขึ้นว่า “ยังไม่มีข้อมูล”</p>}
+      {!lost && tight.length > 0 && <p className="ops-notice" data-testid="ops-tight">โควตาวันนี้ใกล้หมดหรือหมดแล้ว: {tight.map((row) => `${row.name} ${whole(row.today)}/${whole(row.limit!)}`).join(' · ')} · เริ่มนับใหม่ 07:00 น.</p>}
       {!lost && view.store === 'unavailable' && <p className="ops-notice">อ่านที่เก็บเหตุการณ์ไม่ได้ตอนนี้ สถานะด้านล่างมาจากข้อมูลส่วนอื่นที่ยังอ่านได้</p>}
     </>
+  );
+}
+
+const usageLevel = ({ today, limit }: UsageRow): OpsLevel => !limit ? 'none' : today >= limit ? 'down' : today >= limit * 0.8 ? 'slow' : 'ok';
+const whole = (value: number) => value.toLocaleString('en-US');
+
+/** Requests sent to each outside service since 07:00, Thai time. */
+function Usage({ rows }: { rows: OpsLiveView['usage'] }) {
+  return (
+    <section className="ops-card ops-gap" data-testid="ops-usage">
+      <div className="ops-row"><h2 className="ops-h2">การเรียกบริการภายนอกวันนี้</h2><span className="ops-dim">เริ่มนับใหม่ 07:00 น.</span></div>
+      {!rows?.length ? <p className="ops-dim">{rows ? 'ยังไม่มีข้อมูล ตัวเลขจะขึ้นเมื่อเว็บเรียกบริการภายนอกครั้งแรก' : 'อ่านข้อมูลไม่ได้ตอนนี้'}</p> : (
+        <table className="ops-table">
+          <thead><tr><th>บริการ</th><th>วันนี้</th><th>ไม่สำเร็จ</th><th>ปกติต่อวัน</th></tr></thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.id}>
+                <td data-l="บริการ"><b>{row.name}</b></td>
+                <td data-l="วันนี้">
+                  <div className="ops-use">
+                    <span className="ops-num">{whole(row.today)}{row.limit ? ` / ${whole(row.limit)}` : ''}</span>
+                    {row.limit ? <Bar share={row.today / row.limit} level={usageLevel(row)} /> : null}
+                  </div>
+                </td>
+                <td data-l="ไม่สำเร็จ"><span className={`ops-num ${row.failedToday ? 'ops-warn' : ''}`}>{whole(row.failedToday)}</span></td>
+                <td data-l="ปกติต่อวัน"><span className="ops-num">{row.usual === null ? 'รอข้อมูลวันแรก' : whole(row.usual)}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <p className="ops-dim">นับทุกครั้งที่เซิร์ฟเวอร์เว็บเรียกออกไปจริง รวมการลองซ้ำ ไม่นับคำตอบที่ใช้ของเก่าในแคช ไม่รวมตัวส่งราคาสดบน Railway บริการที่ไม่มีตัวเลขหลัง / คือยังไม่รู้เพดานจริง</p>
+    </section>
   );
 }
 
@@ -340,6 +376,7 @@ function DataTab({ view, selected, onSelect }: { view: OpsLiveView; selected: Op
         <p>{state.headline} <span className="ops-dim">· {state.detail}</span></p>
         <Speed view={view} service={selected} />
       </section>
+      <Usage rows={view.usage} />
       <div className="ops-two">
         <section className="ops-card">
           <h2 className="ops-h2">ความสดของข้อมูล</h2>

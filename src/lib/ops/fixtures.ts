@@ -18,6 +18,7 @@ export function healthyEvidence(now: number, overrides: Partial<OpsEvidence> = {
       due: 0, pending: 0, processing: 0, failed: 0, doneToday: 40,
     },
     gemini: { usedToday: 50, limit: 200, tokensIn: 1_000, tokensOut: 500 },
+    usage: [],
     ...overrides,
   };
 }

@@ -237,6 +237,11 @@ describe('allowances', () => {
     expect(await store.listBySymbols(['NVDA'], 10)).toHaveLength(6);
   });
 
+  it('adds up the plain request counts other servers send, with no ceiling', async () => {
+    await Promise.all([3, 4, 5].map((amount) => store.reserveQuota('use:yahoo', 2_000_000_000, amount)));
+    expect(await rows("select used from public.news_quota_usage where bucket = 'use:yahoo'")).toEqual([{ used: 12 }]);
+  });
+
   it('hands out a counted allowance exactly, whoever asks', async () => {
     const granted = await Promise.all(Array.from({ length: 12 }, () => store.reserveQuota('newsapi', 10, 1)));
     expect(granted.filter((value) => value === 1)).toHaveLength(10);

@@ -13,7 +13,7 @@ describe('nothing observed is never healthy', () => {
   it('says there is no data for what was not measured, and gives no score', () => {
     const now = OPEN_AT;
     const report = evaluateOps({
-      evidence: { db: { ok: true, ms: 20 }, alertRuns: null, pay: null, news: null, gemini: null },
+      evidence: { db: { ok: true, ms: 20 }, alertRuns: null, pay: null, news: null, gemini: null, usage: null },
       store: emptyStore({ state: 'missing' }), now,
     });
     const levels = Object.fromEntries(report.services.map((state) => [state.id, state.level]));
@@ -145,7 +145,7 @@ describe('cause and consequence', () => {
     const report = evaluateOps({
       evidence: {
         db: { ok: false, ms: null }, alertRuns: [{ status: 'completed', startedAt: OPEN_AT - 60 * MIN, completedAt: OPEN_AT - 59 * MIN }],
-        pay: null, news: null, gemini: null,
+        pay: null, news: null, gemini: null, usage: null,
       },
       store: emptyStore({ state: 'unavailable' }), now: OPEN_AT,
     });

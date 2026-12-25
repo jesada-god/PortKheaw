@@ -11,7 +11,7 @@ const view = (store: Partial<OpsStoreData> = {}, at = OPEN_AT): OpsLiveView => {
   return {
     at, store: data.state, report: evaluateOps({ evidence: healthyEvidence(at), store: data, now: at }), names: {} as never,
     lastId: data.lastId, events: data.events, minutes: data.minutes, jobs: [], incidents: [], news: { steps: [], facts: null },
-    quota: null, aiPausedUntil: null, webhookAt: null, deploy: { build: null, at: null },
+    quota: null, usage: null, aiPausedUntil: null, webhookAt: null, deploy: { build: null, at: null },
   };
 };
 

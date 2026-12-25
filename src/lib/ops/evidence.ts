@@ -5,6 +5,7 @@ import { serverEnv } from '@/src/config/env/server';
 import { billingConfigResult } from '@/src/lib/billing/billing-server';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { OpsEvidence } from './types';
+import { USAGE_DAYS, usageRows } from './usage-view';
 
 /*
  * What the product's own tables say about the services, needing no event store.
@@ -21,7 +22,7 @@ const time = (value: unknown) => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
-const UNREACHABLE = (ms: number | null): OpsEvidence => ({ db: { ok: false, ms }, alertRuns: null, pay: null, news: null, gemini: null });
+const UNREACHABLE = (ms: number | null): OpsEvidence => ({ db: { ok: false, ms }, alertRuns: null, pay: null, news: null, gemini: null, usage: null });
 
 /** A part that throws is `null`, so one missing table never hides the others. */
 async function part<T>(read: () => Promise<T>): Promise<T | null> {
@@ -68,7 +69,7 @@ export async function readOpsEvidence(options: {
       return result;
     }, (cause: unknown) => { answered = false; throw cause; });
 
-  const [alertRuns, pay, news, gemini] = await Promise.all([
+  const [alertRuns, pay, news, gemini, usage] = await Promise.all([
     part(async () => (await rows(probe)).map((row) => ({
       status: row.status as 'running' | 'completed' | 'partial' | 'failed',
       startedAt: time(row.started_at) ?? 0, completedAt: time(row.completed_at),
@@ -111,7 +112,9 @@ export async function readOpsEvidence(options: {
         tokensIn: total('input_tokens'), tokensOut: total('output_tokens'),
       };
     }),
+    part(async () => usageRows(await rows(client.from('news_quota_usage').select('bucket, day, used')
+      .gte('day', new Date(now - (USAGE_DAYS - 1) * DAY_MS).toISOString().slice(0, 10)).limit(1_000).abortSignal(signal)), quotaDay)),
   ]);
   if (!answered) return UNREACHABLE(ms);
-  return { db: { ok: true, ms }, alertRuns, pay, news, gemini };
+  return { db: { ok: true, ms }, alertRuns, pay, news, gemini, usage };
 }

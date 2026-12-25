@@ -50,6 +50,22 @@ looked before the tables existed waits up to 10 minutes before it tries again.
 `ops_cleanup()` runs with the first batch of each day and about once in 2,000
 rows. It needs no schedule.
 
+## Requests to outside services
+
+`src/lib/ops/usage.ts` wraps `fetch` once when a server starts and counts every
+request to the services in `usage-catalog.ts`, retries included. Answers served
+from a cache are not requests and are not counted, nor is the Railway price
+gateway. The day's totals are rows of `news_quota_usage`: `use:<service>` and
+`bad:<service>`. No migration is needed. A day starts at 00:00 UTC, 07:00 in
+Thailand; a service may reset its own allowance at another hour.
+
+Only Alpha Vantage has a known limit. Add others with `PROVIDER_DAILY_LIMITS` in
+Vercel, then redeploy. The screen warns from 80% of a limit.
+
+```sql
+select day, bucket, used from news_quota_usage where bucket like 'use:%' order by day desc, used desc;
+```
+
 ## The outside check
 
 `GET /api/health/ops` answers `200 {"status":"ok"}` or `503 {"status":"problem"}`

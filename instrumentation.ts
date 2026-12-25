@@ -1,6 +1,7 @@
 /**
- * Next's boot hook. One job today: refuse to start on a database that cannot
- * store the labels this build writes.
+ * Next's boot hook. Two jobs: count the requests that leave for outside
+ * services, and refuse to start on a database that cannot store the labels this
+ * build writes.
  *
  * `register()` runs once per server instance, before the first request is
  * served, which is the only moment where "stop" is still cheaper than "serve
@@ -15,6 +16,9 @@
  */
 export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+
+  const { installUsageCounter } = await import('@/src/lib/ops/usage');
+  installUsageCounter();
 
   const { assertOptionsSignalSchemaReady } = await import(
     '@/src/lib/analytics/options-signal/schema-boot-guard'

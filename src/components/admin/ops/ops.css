@@ -142,6 +142,7 @@
 .ops-failures { grid-area: f; align-self: end; display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 0 18px; padding: 10px 14px; border: 1px solid #5d4a1c; border-radius: 14px; background: #1b1507; color: #ffd58c; font-size: 14px; }
 .ops-failures b { flex: 1 0 100%; font-weight: 600; } .ops-failures i { font-style: normal; font-weight: 600; }
 .ops-quota { font-size: 14px; }
+.ops-use { min-width: 110px; } .ops-use .ops-meter { margin: 6px 0 0; }
 .ops-hero .ops-quota { grid-area: q; align-self: end; margin: 0 18px; padding: 12px 14px; border: 1px solid #2b3d35; border-radius: 14px; background: #0c1512; }
 @container live (min-width: 620px) {
   .ops-hero { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "g g" "r l" "q f"; }
