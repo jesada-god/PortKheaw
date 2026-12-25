@@ -166,6 +166,8 @@ interface StockDetailClientProps {
    */
   extendedQuote: PriceHeaderExtendedQuote | null;
   providerConfigured: boolean;
+  /** False while the live price gateway is down, so the page never opens a socket to it. */
+  liveGatewayAvailable: boolean;
   initialWatched: boolean;
   technicalIndicatorsEnabled: boolean;
   advancedChartTypesEnabled: boolean;
@@ -266,6 +268,7 @@ export function StockDetailClient({
   evaluatedAt,
   extendedQuote: serverExtendedQuote,
   providerConfigured,
+  liveGatewayAvailable,
   initialWatched,
   technicalIndicatorsEnabled,
   advancedChartTypesEnabled,
@@ -415,7 +418,8 @@ export function StockDetailClient({
     enabled: true,
     // The live trade stream is a US-equity feed. A commodity contract is not on
     // it, so the page polls REST exactly as the crypto page does.
-    allowWebSocket: !nonEquityMarket,
+    // Without its gateway the page polls REST too, instead of failing a handshake.
+    allowWebSocket: !nonEquityMarket && liveGatewayAvailable,
     marketKind: nonEquityMarket ? 'continuous' : 'us-equity',
     transientPriceSinkRef,
     liveUpdateSinkRef,

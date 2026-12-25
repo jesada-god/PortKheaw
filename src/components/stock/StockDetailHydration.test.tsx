@@ -111,6 +111,7 @@ const props: React.ComponentProps<typeof StockDetailClient> = {
   evaluatedAt: '2026-07-20T06:00:00.000Z',
   extendedQuote: null,
   providerConfigured: true,
+  liveGatewayAvailable: true,
   initialWatched: true,
   technicalIndicatorsEnabled: false,
   advancedChartTypesEnabled: false,

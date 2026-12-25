@@ -10,6 +10,7 @@ import { isEarningsDateConfirmed, loadEarningsDateNotice } from '@/src/lib/analy
 import { loadEarningsSchedule } from '@/src/lib/analytics/earnings/service';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
+import { liveGatewayAvailable } from '@/src/lib/stock-detail/live-gateway';
 import { loadKeyFigures } from '@/src/lib/stock-detail/key-figures';
 import { loadMiniChart } from '@/src/lib/stock-detail/mini-chart';
 import { marketDataGatewayConfigured } from '@/src/lib/market-data/gateway/service';
@@ -80,6 +81,7 @@ export default async function StockDetailPage({
     earningsNoticeResult,
     keyFiguresResult,
     miniChartResult,
+    liveGatewayResult,
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
@@ -100,6 +102,7 @@ export default async function StockDetailPage({
     continuousMarketAsset(symbol) || commodityMarketAsset(symbol) ? null : loadKeyFigures(symbol),
     // The markets ตลาดวันนี้ shows bring their own chart to this page.
     market ? null : loadMiniChart(symbol),
+    liveGatewayAvailable(),
   ]);
 
   if (marketResult.status === 'rejected') {
@@ -138,6 +141,7 @@ export default async function StockDetailPage({
       evaluatedAt={new Date().toISOString()}
       extendedQuote={snapshot.extendedQuote}
       providerConfigured={snapshot.instrument.assetType === 'crypto' || marketDataGatewayConfigured()}
+      liveGatewayAvailable={liveGatewayResult.status !== 'fulfilled' || liveGatewayResult.value}
       initialWatched={watchResult.status === 'fulfilled' ? watchResult.value : false}
       technicalIndicatorsEnabled={technicalIndicatorsEnabled()}
       advancedChartTypesEnabled={advancedChartTypesEnabled()}
