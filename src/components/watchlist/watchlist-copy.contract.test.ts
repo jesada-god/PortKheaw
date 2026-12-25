@@ -15,6 +15,7 @@ const visibleSurfaces = [
   'src/components/stock/StockDetailClient.tsx',
   'src/components/ui/OfflineNotice.tsx',
   'src/components/watchlist/WatchlistClient.tsx',
+  'src/components/watchlist/useWatchlistPicker.tsx',
 ] as const;
 
 const stringLiteralWithEnglishWatchlist = /(['"`])(?!@\/)[^'"`\r\n]*Watchlist[^'"`\r\n]*\1/g;
@@ -49,7 +50,7 @@ describe('รายการติดตาม visible-copy contract', () => {
     for (const copy of [
       'รายการติดตาม',
       'รายการติดตามยังว่าง',
-      'เพิ่มในรายการติดตามแล้ว',
+      'เข้ารายการติดตามแล้ว',
       'ออกจากรายการติดตาม',
       'แก้ไขรายการติดตามไม่ได้ขณะออฟไลน์',
     ]) expect(source).toContain(copy);

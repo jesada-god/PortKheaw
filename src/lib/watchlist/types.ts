@@ -30,6 +30,19 @@ export interface WatchlistSummary {
   itemCount: number;
 }
 
+/** One list and what is in it, for the picker that asks which list a stock goes to. */
+export interface WatchlistMembership {
+  id: string;
+  name: string;
+  symbols: string[];
+}
+
+/** What a page hands its star or plus button. `multiple` is false while several lists are switched off. */
+export interface WatchlistChoices {
+  lists: WatchlistMembership[];
+  multiple: boolean;
+}
+
 export interface WatchlistQuote {
   quote: Quote | null;
   freshness: DataFreshness;
@@ -41,7 +54,7 @@ export type WatchlistActionResult =
    * response that created it, so the new row draws its picture immediately
    * instead of waiting for a later render to discover it.
    */
-  | { ok: true; item?: WatchlistItemRecord; logoUrl?: string | null; companyName?: string | null }
+  | { ok: true; item?: WatchlistItemRecord; logoUrl?: string | null; companyName?: string | null; watchlistId?: string }
   | { ok: false; code: WatchlistActionErrorCode; message: string };
 
 /**

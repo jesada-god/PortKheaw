@@ -27,8 +27,8 @@
  * ===========================================================================
  * WHY THIS IS NOT THE PAGE'S ORDER
  * ===========================================================================
- * The watchlist page's own mobile list sorts by trend prominence — see
- * `sortRowsByTrend` — and that is a DIFFERENT question deliberately answered
+ * The watchlist page is sorted however the reader asks — see
+ * `sortWatchlistRows` — and that is a DIFFERENT question deliberately answered
  * differently. On the page a reader has arrived to look at their symbols and
  * every one of them is reachable by scrolling, so leading with the ones that
  * are moving costs nothing. On the Overview the cut is real: rows six and

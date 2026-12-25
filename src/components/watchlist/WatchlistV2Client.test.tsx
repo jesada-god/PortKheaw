@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CARD_MUST_NOT_SAY, NEVER_SAY } from '@/src/lib/presentation/banned-copy';
 import type { WatchlistRow } from '@/src/lib/watchlist/rows';
+import type { WatchlistActionResult } from '@/src/lib/watchlist/types';
 
 /**
  * The screen, RENDERED AND HYDRATED — not read as source text.
@@ -22,21 +23,26 @@ import type { WatchlistRow } from '@/src/lib/watchlist/rows';
  * disclosure never opened.
  */
 
+const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn(), replace: vi.fn() }));
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useRouter: () => router,
 }));
 
 const actions = {
-  createWatchlistAction: vi.fn(async () => ({ ok: true as const })),
+  addWatchlistItemAction: vi.fn(async (): Promise<WatchlistActionResult> => ({ ok: true })),
+  removeWatchlistItemAction: vi.fn(async (): Promise<WatchlistActionResult> => ({ ok: true })),
+  chooseOverviewWatchlistAction: vi.fn(async () => ({ ok: true as const })),
+  createWatchlistAction: vi.fn(async () => ({ ok: true as const, watchlistId: 'list-3' })),
   deleteWatchlistAction: vi.fn(async () => ({ ok: true as const })),
   renameWatchlistAction: vi.fn(async () => ({ ok: true as const })),
   setWatchlistPinAction: vi.fn(async () => ({ ok: true as const })),
 };
 vi.mock('@/app/watchlist/actions', () => actions);
 
-const toasts: { title: string; message?: string }[] = [];
+type Said = { title: string; message?: string; action?: { label: string; onClick: () => void } };
+const toasts: Said[] = [];
 vi.mock('@/src/components/ui/Toast', () => ({
-  useToast: () => ({ addToast: (toast: { title: string; message?: string }) => { toasts.push(toast); } }),
+  useToast: () => ({ addToast: (toast: Said) => { toasts.push(toast); } }),
 }));
 
 vi.mock('@/src/hooks/useOnlineStatus', () => ({ useOnlineStatus: () => true }));
@@ -54,6 +60,7 @@ let root: Root;
 
 beforeEach(() => {
   toasts.length = 0;
+  router.replace.mockClear();
   Object.values(actions).forEach((action) => action.mockClear());
   container = document.createElement('div');
   document.body.append(container);
@@ -89,264 +96,244 @@ function row(overrides: Partial<WatchlistRow> = {}): WatchlistRow {
   };
 }
 
-const LISTS = [
-  { id: 'list-1', name: 'รายการโปรด', createdAt: '2026-01-01T00:00:00.000Z', itemCount: 2 },
-  { id: 'list-2', name: 'ระยะยาว', createdAt: '2026-02-01T00:00:00.000Z', itemCount: 1 },
-];
+const LISTS = [{ id: 'list-1', name: 'รายการโปรด' }, { id: 'list-2', name: 'ระยะยาว' }];
 
-function render(rows: WatchlistRow[], lists = LISTS) {
-  act(() => {
+/** `list-1` is open and holds the rows; `list-2` is empty. */
+async function render(rows: WatchlistRow[], { lists = LISTS, covered = true, showsTrend = true, late = false } = {}) {
+  const signals = Object.fromEntries(rows.map((item) => [item.symbol, { trend: item.trend, expanded: item.expanded }]));
+  // As the server sends them: prices now, everything the signal knows later.
+  const priced = rows.map((item): WatchlistRow => ({
+    ...item,
+    trend: { level: 'unknown', word: 'ยังไม่มีข้อมูล', demoted: false },
+    expanded: { ...item.expanded, support: null, resistance: null },
+  }));
+  await act(async () => {
     root.render(
-      <WatchlistV2Client watchlist={{ id: 'list-1', name: 'รายการโปรด' }} lists={lists} rows={rows} />,
+      <WatchlistV2Client
+        watchlist={{ id: 'list-1', name: 'รายการโปรด' }}
+        choices={{ multiple: true, lists: lists.map((list) => ({ ...list, symbols: list.id === 'list-1' ? rows.map((item) => item.symbol) : [] })) }}
+        homeListId="list-1"
+        rows={priced}
+        showsTrend={showsTrend}
+        showsEarnings
+        signals={late ? new Promise(() => {}) : Promise.resolve(covered ? signals : {})}
+        lines={Promise.resolve({})}
+      />,
     );
   });
 }
 
-const text = () => container.textContent ?? '';
+const text = () => document.body.textContent ?? '';
+const list = () => container.textContent ?? '';
+const find = (selector: string) => document.body.querySelector<HTMLElement>(selector);
+const click = async (selector: string) => {
+  const element = find(selector);
+  if (!element) throw new Error(`no element for ${selector}`);
+  await act(async () => { element.click(); });
+};
+const more = (symbol: string) => click(`[data-testid="watchlist-more-${symbol}"]`);
+const order = () => [...container.querySelectorAll('[data-testid^="watchlist-open-"]')]
+  .map((node) => node.getAttribute('data-testid')!.replace('watchlist-open-', ''));
 
-/**
- * Type into a CONTROLLED input the way a person does.
- *
- * Assigning `input.value` directly does not work on a React-controlled field:
- * React tracks the last value it wrote on the node, sees no change, and drops
- * the event — so the component's state never updates and the assertion that
- * follows is testing the initial render. Going through the prototype's own
- * setter is what makes React's tracker observe a real change.
- */
-function type(selector: string, value: string) {
-  const input = container.querySelector<HTMLInputElement>(selector);
-  if (!input) throw new Error(`no input for ${selector}`);
+/** Through the prototype's setter, or React does not see a controlled field change. */
+async function type(selector: string, value: string) {
+  const input = find(selector) as HTMLInputElement;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
-  act(() => {
+  await act(async () => {
     setter.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
-const click = (selector: string) => {
-  const element = container.querySelector<HTMLElement>(selector);
-  if (!element) throw new Error(`no element for ${selector}`);
-  act(() => { element.click(); });
-};
+async function submit(selector: string) {
+  await act(async () => { find(selector)!.closest('form')!.requestSubmit(); });
+}
 
-describe('watchlist v2 — the main row', () => {
-  it('shows the symbol, the price, today and the trend word', () => {
-    render([row()]);
-    expect(text()).toContain('AAPL');
-    expect(text()).toContain('210.5');
-    expect(text()).toContain('1.01%');
-    expect(text()).toContain('ขาขึ้น');
-  });
-
-  /*
-   * The split this whole screen is built around. Before anybody clicks, the
-   * four extras must not be anywhere in the document — not hidden by CSS, not
-   * rendered and collapsed. Absent.
-   */
-  it('keeps support, resistance, volume and earnings out of the collapsed row', () => {
-    render([row()]);
-    expect(text()).not.toContain('แนวรับ');
-    expect(text()).not.toContain('แนวต้าน');
-    expect(text()).not.toContain('ปริมาณซื้อขาย');
-    expect(container.querySelector('[data-testid="watchlist-detail-AAPL"]')).toBeNull();
-  });
-
-  it('shows them once the row is expanded, and hides them again', () => {
-    render([row()]);
-    click('[data-testid="watchlist-row-AAPL"]');
-    expect(text()).toContain('แนวรับ');
-    expect(text()).toContain('แนวต้าน');
-    expect(text()).toContain('220');
-    expect(text()).toContain('1,200,000');
-    expect(text()).toContain('อีก 3 วัน');
-
-    click('[data-testid="watchlist-row-AAPL"]');
-    expect(container.querySelector('[data-testid="watchlist-detail-AAPL"]')).toBeNull();
-  });
-
-  it('publishes no score or confidence percentage anywhere on the screen', () => {
-    render([row()]);
-    click('[data-testid="watchlist-row-AAPL"]');
-    for (const banned of ['คะแนน', 'ความมั่นใจ', 'confidence', 'score']) {
-      expect(text().toLowerCase(), banned).not.toContain(banned.toLowerCase());
-    }
-  });
-
-  it('says nothing from either banned list, expanded or collapsed', () => {
-    render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: true } })]);
-    const collapsed = text();
-    click('[data-testid="watchlist-row-AAPL"]');
-    const opened = `${collapsed} ${text()}`;
-    for (const phrase of [...CARD_MUST_NOT_SAY, ...NEVER_SAY]) {
-      expect(opened, phrase).not.toContain(phrase);
-    }
-  });
+const move = (symbol: string, changePercent: number | null, extra: Partial<WatchlistRow> = {}) => row({
+  id: symbol, symbol, ...extra, day: { ...row().day, changePercent },
 });
 
-describe('watchlist v2 — missing data', () => {
-  it('never renders a null as text, and never as a calm zero', () => {
-    render([row({
-      price: null,
-      day: {
-        change: null, changePercent: null, sessionDate: null, source: null,
-        copy: { label: 'วันนี้', caption: 'ยังไม่ได้ราคาปิดของหุ้นตัวนี้ จึงยังคำนวณตัวเลขวันนี้ไม่ได้ ระบบจะอัปเดตให้เมื่อได้ราคามา' },
-      },
-      trend: { level: 'unknown', word: 'ยังไม่มีข้อมูล', demoted: false },
-      expanded: { support: null, resistance: null, volume: null, earningsDays: null },
-    })]);
-    click('[data-testid="watchlist-row-AAPL"]');
-    expect(text()).not.toContain('null');
-    expect(text()).not.toContain('NaN');
-    expect(text()).not.toContain('0.00%');
-    expect(text()).toContain('ยังไม่มีข้อมูล');
+describe('the row', () => {
+  it('shows the symbol, the price, the move and the trend', async () => {
+    await render([row()]);
+    for (const fact of ['AAPL', '210.50', '+1.01%', 'ขาขึ้น', 'งบอีก 3 วัน', 'วันนี้']) expect(list(), fact).toContain(fact);
+    expect(find('[data-testid="watchlist-open-AAPL"]')!.getAttribute('href')).toBe('/stock/AAPL');
+  });
+
+  it('keeps the other numbers for the sheet', async () => {
+    await render([row()]);
+    for (const extra of ['แนวรับ', 'แนวต้าน', 'ปริมาณซื้อขาย']) expect(text(), extra).not.toContain(extra);
+    await more('AAPL');
+    for (const fact of ['Apple', 'แนวรับ', '200.00', 'แนวต้าน', '220.00', '1,200,000', 'อีก 3 วัน', 'ตลาดกำลังซื้อขายอยู่']) {
+      expect(text(), fact).toContain(fact);
+    }
+  });
+
+  it('opens the sheet on a phone tap without asking the server for anything', async () => {
+    await render([row()]);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    await click('[data-testid="watchlist-open-AAPL"]');
+    expect(find('[role="dialog"]')).not.toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    fetchSpy.mockRestore();
+  });
+
+  it('never prints a null, a NaN or a calm zero for missing data', async () => {
+    await render([move('AAPL', null, { price: null, expanded: { support: null, resistance: null, volume: null, earningsDays: null } })]);
+    await more('AAPL');
+    for (const wrong of ['null', 'NaN', '0.00%']) expect(text(), wrong).not.toContain(wrong);
     expect(text()).toContain('ยังไม่มีราคา');
   });
 
-  it('explains a withheld trend rather than letting it read as a quiet tape', () => {
-    render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: true } })]);
-    click('[data-testid="watchlist-row-AAPL"]');
+  it('says nothing from either banned list, and publishes no score', async () => {
+    await render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: true } })]);
+    await more('AAPL');
     expect(text()).toContain('ข้อมูลบางส่วน');
+    for (const phrase of [...CARD_MUST_NOT_SAY, ...NEVER_SAY, 'คะแนน', 'ความมั่นใจ']) expect(text(), phrase).not.toContain(phrase);
+  });
+
+  it('names the day the figure came from once the market is shut', async () => {
+    await render([row({ day: { ...row().day, copy: { label: 'วันศุกร์', caption: 'ราคาปิดของวันศุกร์' } } })]);
+    expect(find('[data-testid="watchlist-day-label"]')!.textContent).toContain('วันศุกร์');
   });
 });
 
-describe('watchlist v2 — the session label', () => {
-  it('labels the column วันนี้ while the market is trading', () => {
-    render([row()]);
-    expect(text()).toContain('วันนี้');
-    click('[data-testid="watchlist-row-AAPL"]');
-    expect(text()).toContain('ตลาดกำลังซื้อขายอยู่');
+describe('what arrives after the prices', () => {
+  it('shows prices while the trend is still being worked out', async () => {
+    await render([row()], { late: true });
+    expect(list()).toContain('210.50');
+    expect(list()).not.toContain('ขาขึ้น');
+    await more('AAPL');
+    expect(text()).toContain('กำลังโหลด…');
   });
 
-  /*
-   * Closed. The column header takes the label the shared copy module produced,
-   * so a figure from Friday's close is headed วันศุกร์ rather than วันนี้ — the
-   * failure this replaces is a weekend page captioned "today" over Friday's
-   * numbers.
-   */
-  it('names the day the figure came from once the market is shut', () => {
-    render([row({
-      day: {
-        change: 2.1, changePercent: 1.01, sessionDate: '2026-08-28', source: 'snapshot',
-        copy: { label: 'วันศุกร์', caption: 'ตลาดยังไม่เปิด ตัวเลขนี้คือราคาปิดของวันศุกร์ที่ 28 ส.ค. 2026' },
-      },
-    })]);
-    expect(container.querySelector('[data-testid="watchlist-table"]')?.textContent).toContain('วันศุกร์');
-    click('[data-testid="watchlist-row-AAPL"]');
-    expect(text()).toContain('ราคาปิดของวันศุกร์');
+  it('draws no trend, no empty cell and no support level for a plan without them', async () => {
+    await render([row()], { showsTrend: false, covered: false });
+    expect(find('[data-testid="watchlist-trend-AAPL"]')).toBeNull();
+    await more('AAPL');
+    expect(text()).not.toContain('แนวรับ');
+    expect(text()).not.toContain('ยังไม่มีข้อมูล');
   });
 });
 
-describe('watchlist v2 — mobile order', () => {
-  it('puts the most pronounced trends first and a missing reading last', () => {
-    render([
-      row({ id: 'a', symbol: 'FLAT', trend: { level: 'neutral', word: 'ทรงตัว', demoted: false } }),
-      row({ id: 'b', symbol: 'GONE', trend: { level: 'unknown', word: 'ยังไม่มีข้อมูล', demoted: false } }),
-      row({ id: 'c', symbol: 'DOWN', trend: { level: 'bad', word: 'ขาลง', demoted: false } }),
-      row({ id: 'd', symbol: 'UPUP', trend: { level: 'good', word: 'ขาขึ้น', demoted: false } }),
-    ]);
-    const cards = [...container.querySelectorAll('[data-testid="watchlist-cards"] [data-testid^="watchlist-card-"]')];
-    const order = cards.map((card) => card.getAttribute('data-testid')!.replace('watchlist-card-', ''));
-    // A fall is as prominent as a rise; the tie between them breaks by symbol.
-    expect(order).toEqual(['DOWN', 'UPUP', 'FLAT', 'GONE']);
+describe('filter and sort', () => {
+  const rows = () => [
+    move('UPP', 2, { createdAt: '2026-01-01', expanded: { support: null, resistance: null, volume: null, earningsDays: 40 } }),
+    move('DWN', -3, { createdAt: '2026-01-03', expanded: { support: null, resistance: null, volume: null, earningsDays: null } }),
+    move('FLT', 0, { createdAt: '2026-01-02' }),
+  ];
+
+  it('counts what each filter holds and shows only that', async () => {
+    await render(rows());
+    expect(find('[data-testid="watchlist-filter-all"]')!.textContent).toBe('ทั้งหมด 3');
+    expect(find('[data-testid="watchlist-filter-up"]')!.textContent).toBe('ขึ้น 1');
+    await click('[data-testid="watchlist-filter-down"]');
+    expect(order()).toEqual(['DWN']);
+    await click('[data-testid="watchlist-filter-earnings"]');
+    expect(order()).toEqual(['FLT']);
   });
 
-  it('renders the same symbols in the table as in the cards', () => {
-    const rows = [row({ id: 'a', symbol: 'AAA' }), row({ id: 'b', symbol: 'BBB' })];
-    render(rows);
-    const inTable = [...container.querySelectorAll('[data-testid^="watchlist-row-"]')]
-      .map((node) => node.getAttribute('data-testid')!.replace('watchlist-row-', '')).sort();
-    const inCards = [...container.querySelectorAll('[data-testid^="watchlist-card-"]')]
-      .map((node) => node.getAttribute('data-testid')!.replace('watchlist-card-', '')).sort();
-    expect(inTable).toEqual(inCards);
+  it('starts with the newest and sorts by what the reader picks', async () => {
+    await render(rows());
+    expect(order()).toEqual(['DWN', 'FLT', 'UPP']);
+    const select = find('[data-testid="watchlist-sort"]') as HTMLSelectElement;
+    await act(async () => { select.value = 'change'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(order()).toEqual(['UPP', 'FLT', 'DWN']);
   });
 });
 
-describe('watchlist v2 — several lists', () => {
-  it('shows every list the reader owns with its count', () => {
-    render([row()]);
-    expect(text()).toContain('รายการโปรด');
-    expect(text()).toContain('ระยะยาว');
+describe('several lists', () => {
+  it('opens the list that is tapped', async () => {
+    await render([row()]);
+    expect(find('[data-testid="watchlist-tab-list-1"]')!.textContent).toBe('รายการโปรด 1');
+    await click('[data-testid="watchlist-tab-list-2"]');
+    expect(router.replace).toHaveBeenCalledWith('/watchlist?list=list-2', { scroll: false });
   });
 
-  it('refuses an empty name without calling the server', () => {
-    render([row()]);
-    click('[data-testid="watchlist-create-open"]');
-    type('#watchlist-create-name', '   ');
-    click('[data-testid="watchlist-create-submit"]');
+  it('refuses an empty name without calling the server', async () => {
+    await render([row()]);
+    await click('[data-testid="watchlist-create-open"]');
+    await type('#watchlist-create-name', '   ');
+    await submit('#watchlist-create-name');
     expect(actions.createWatchlistAction).not.toHaveBeenCalled();
     expect(toasts.at(-1)?.title).toBe('สร้างไม่ได้');
   });
 
-  it('sends a trimmed name for a valid create', () => {
-    render([row()]);
-    click('[data-testid="watchlist-create-open"]');
-    type('#watchlist-create-name', '  หุ้นเทค  ');
-    click('[data-testid="watchlist-create-submit"]');
+  it('creates a list by its trimmed name and goes to it', async () => {
+    await render([row()]);
+    await click('[data-testid="watchlist-create-open"]');
+    await type('#watchlist-create-name', '  หุ้นเทค  ');
+    await submit('#watchlist-create-name');
     expect(actions.createWatchlistAction).toHaveBeenCalledWith('หุ้นเทค');
+    expect(router.replace).toHaveBeenCalledWith('/watchlist?list=list-3', { scroll: false });
   });
 
-  it('renames the list that is open, named explicitly', () => {
-    render([row()]);
-    click('[aria-label="เปลี่ยนชื่อรายการติดตาม"]');
-    type('#watchlist-rename', 'ชื่อใหม่');
-    click('[data-testid="watchlist-rename-submit"]');
+  it('renames the list that is open, named explicitly', async () => {
+    await render([row()]);
+    await click('[data-testid="watchlist-manage-open"]');
+    await type('#watchlist-rename', 'ชื่อใหม่');
+    await submit('#watchlist-rename');
     expect(actions.renameWatchlistAction).toHaveBeenCalledWith('list-1', 'ชื่อใหม่');
   });
 
-  /*
-   * Deleting takes a list of symbols with it, so one click must not do it. The
-   * first click only opens a confirmation that NAMES the list and says what
-   * goes.
-   */
-  it('does not delete on the first click', () => {
-    render([row()]);
-    click('[data-testid="watchlist-delete-open"]');
+  it('deletes only after a second step that names the list', async () => {
+    await render([row()]);
+    await click('[data-testid="watchlist-manage-open"]');
+    await click('[data-testid="watchlist-delete-open"]');
     expect(actions.deleteWatchlistAction).not.toHaveBeenCalled();
-    const confirm = container.querySelector('[data-testid="watchlist-delete-confirm"]')!;
-    expect(confirm.textContent).toContain('รายการโปรด');
-    expect(confirm.textContent).toContain('ย้อนกลับไม่ได้');
-
-    click('[data-testid="watchlist-delete-submit"]');
+    const said = find('[data-testid="watchlist-delete-confirm"]')!.textContent;
+    expect(said).toContain('รายการโปรด');
+    expect(said).toContain('ย้อนกลับไม่ได้');
+    await click('[data-testid="watchlist-delete-submit"]');
     expect(actions.deleteWatchlistAction).toHaveBeenCalledWith('list-1');
+    expect(router.replace).toHaveBeenCalledWith('/watchlist');
   });
 
-  it('offers no delete control at all on the only list, and says why', () => {
-    render([row()], [LISTS[0]!]);
-    expect(container.querySelector('[data-testid="watchlist-delete-open"]')).toBeNull();
+  it('offers no delete on the only list, and says why', async () => {
+    await render([row()], { lists: [LISTS[0]!] });
+    await click('[data-testid="watchlist-manage-open"]');
+    expect(find('[data-testid="watchlist-delete-open"]')).toBeNull();
     expect(text()).toContain('ลบรายการสุดท้ายไม่ได้');
-  });
-
-  it('pins a row into the list the row belongs to', () => {
-    render([row({ watchlistId: 'list-2', pinned: false })]);
-    click('[data-testid="watchlist-pin-AAPL"]');
-    expect(actions.setWatchlistPinAction).toHaveBeenCalledWith('list-2', 'AAPL', true);
   });
 });
 
-describe('watchlist v2 — the preview sheet on a phone', () => {
-  const sheet = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
-
-  it('shows everything the row can say, and asks the server for nothing', () => {
-    render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: true } })]);
-    // The list's own live prices are already on their way. Only the tap is measured.
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    click('[data-testid="watchlist-card-AAPL"]');
-    const said = sheet()!.textContent ?? '';
-    for (const fact of [
-      'AAPL', 'Apple', '210.5', '1.01%', 'ทรงตัว', 'แนวรับ', '200', 'แนวต้าน', '220', '1,200,000', 'อีก 3 วัน',
-      'ข้อมูลบางส่วนของหุ้นตัวนี้ยังไม่ครบ', 'ตลาดกำลังซื้อขายอยู่',
-    ]) expect(said, fact).toContain(fact);
-    expect(sheet()!.querySelector('[data-testid="stock-peek-open"]')?.getAttribute('href')).toBe('/stock/AAPL');
-    // No list row has a real series, so there is no line to draw and none is invented.
-    expect(sheet()!.querySelector('[aria-label="กราฟราคาระหว่างวัน"]')).toBeNull();
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+describe('what a stock can do from its sheet', () => {
+  it('pins into the list the row belongs to', async () => {
+    await render([row()]);
+    await more('AAPL');
+    await click('[data-testid="watchlist-pin-AAPL"]');
+    expect(actions.setWatchlistPinAction).toHaveBeenCalledWith('list-1', 'AAPL', true);
   });
 
-  it('leaves the list as it was, with no row expanded underneath', () => {
-    render([row()]);
-    click('[data-testid="watchlist-card-AAPL"]');
-    expect(container.querySelector('[data-testid="watchlist-detail-AAPL"]')).toBeNull();
-    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
-    expect(sheet()).toBeNull();
+  it('leaves the open list at once, and undo puts it back with its pin', async () => {
+    await render([row({ pinned: true })]);
+    await more('AAPL');
+    await click('[data-testid="watchlist-remove-AAPL"]');
+    expect(actions.removeWatchlistItemAction).toHaveBeenCalledWith('AAPL', 'list-1');
+    expect(order()).toEqual([]);
+    expect(toasts.at(-1)?.action?.label).toBe('ย้อนกลับ');
+    await act(async () => { toasts.at(-1)!.action!.onClick(); });
+    expect(actions.addWatchlistItemAction).toHaveBeenCalledWith('AAPL', 'list-1');
+    expect(actions.setWatchlistPinAction).toHaveBeenCalledWith('list-1', 'AAPL', true);
+    expect(order()).toEqual(['AAPL']);
+  });
+
+  it('stays when the removal was not saved', async () => {
+    actions.removeWatchlistItemAction.mockResolvedValueOnce({ ok: false, code: 'database', message: 'พัง' });
+    await render([row()]);
+    await more('AAPL');
+    await click('[data-testid="watchlist-remove-AAPL"]');
+    expect(order()).toEqual(['AAPL']);
+    expect(toasts.at(-1)).toMatchObject({ title: 'ลบไม่สำเร็จ', message: 'พัง' });
+  });
+
+  it('copies into another list from the picker', async () => {
+    await render([row()]);
+    await more('AAPL');
+    await click('[data-testid="watchlist-choose-AAPL"]');
+    await click('[data-testid="watchlist-picker-list-2"]');
+    expect(actions.addWatchlistItemAction).toHaveBeenCalledWith('AAPL', 'list-2');
+    expect(find('[data-testid="watchlist-tab-list-2"]')!.textContent).toBe('ระยะยาว 1');
   });
 });

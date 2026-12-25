@@ -261,6 +261,6 @@ describe('Overview dashboard contracts', () => {
     expect(detail).toContain('/api/market/industry/');
     expect(detail).toContain('PAGE_SIZE = 20');
     expect(detail).toContain('visibleMembers.map');
-    expect(detail).toContain('rollbackWatchlistChange');
+    expect(detail).toContain('picker.press(price.symbol)');
   });
 });

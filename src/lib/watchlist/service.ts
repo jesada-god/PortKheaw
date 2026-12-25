@@ -6,6 +6,7 @@ import { loadEntitledMarketSignal } from '@/src/lib/analytics/market-signal/enti
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
 import { commodityMarketAsset } from '@/src/lib/overview/market-assets';
 import { resolveAssetPresentationPolicy } from '@/src/lib/stock-detail/profile-presentation';
+import { hasCapability } from '@/src/lib/subscription/capabilities';
 import type { SubscriptionTier } from '@/src/lib/subscription/subscription-types';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
 import { loadOverviewPrice, mapWithConcurrency } from '@/src/lib/overview/service';
@@ -127,7 +128,15 @@ async function signalFor(symbol: string, tier: SubscriptionTier): Promise<Market
   }
 }
 
-export async function loadWatchlistView(input: WatchlistViewInput): Promise<WatchlistView> {
+type SignalMap = Map<string, MarketSignalResult | null>;
+
+async function loadSignals(symbols: string[], tier: SubscriptionTier): Promise<SignalMap> {
+  return new Map(await mapWithConcurrency(symbols, SIGNAL_CONCURRENCY, async (symbol) =>
+    [symbol, await signalFor(symbol, tier)] as const));
+}
+
+/** Everything but the signals, which are slow; `rowsWith` adds whichever have arrived. */
+async function loadRowInputs(input: WatchlistViewInput) {
   const now = input.now ?? new Date();
   const symbols = input.watchlist.items.map((item) => item.symbol);
   const session = marketSession(now);
@@ -136,12 +145,12 @@ export async function loadWatchlistView(input: WatchlistViewInput): Promise<Watc
   const metadata = await getInstrumentPresentationMetadata(symbols);
 
   /*
-    The four loaders run together. `snapshots` and `earnings` are single
-    round trips for the whole list; the other two fan out per symbol under their
-    own caps. Nothing here depends on anything else here, so serialising them
+    The three loaders run together. `snapshots` and `earnings` are single
+    round trips for the whole list; the prices fan out per symbol under their
+    own cap. Nothing here depends on anything else here, so serialising them
     would only add latency.
   */
-  const [prices, snapshots, earnings, signals] = await Promise.all([
+  const [prices, snapshots, earnings] = await Promise.all([
     mapWithConcurrency(input.watchlist.items, 4, async (item) => {
       const instrument = metadata.get(item.symbol);
       if (!instrument) return [item.symbol, null] as const;
@@ -155,12 +164,9 @@ export async function loadWatchlistView(input: WatchlistViewInput): Promise<Watc
     }),
     loadDailySnapshots(input.client, symbols, now).catch(() => new Map()),
     loadUpcomingEarnings(upcomingEarningsSymbols([], symbols)).catch(() => []),
-    mapWithConcurrency(symbols, SIGNAL_CONCURRENCY, async (symbol) =>
-      [symbol, await signalFor(symbol, input.tier)] as const),
   ]);
 
   const priceBySymbol = new Map(prices);
-  const signalBySymbol = new Map(signals);
   /*
     `flatMap` rather than filter-then-map: the filter does not narrow the union
     for the map that follows, and an unavailable schedule carries no day count
@@ -170,7 +176,7 @@ export async function loadWatchlistView(input: WatchlistViewInput): Promise<Watc
   const earningsBySymbol = new Map(earnings.flatMap((schedule) =>
     schedule.status === 'available' ? [[schedule.symbol, schedule.daysToEarnings] as const] : []));
 
-  const rows = input.watchlist.items.map((item) => {
+  const rowsWith = (signalBySymbol: SignalMap) => input.watchlist.items.map((item) => {
     const loaded = priceBySymbol.get(item.symbol) ?? null;
     const price = loaded?.display ?? null;
     const instrument = metadata.get(item.symbol);
@@ -205,6 +211,14 @@ export async function loadWatchlistView(input: WatchlistViewInput): Promise<Watc
     });
   });
 
+  return { now, session, rowsWith };
+}
+
+type RowInputs = Awaited<ReturnType<typeof loadRowInputs>>;
+
+async function finishView(input: WatchlistViewInput, inputs: RowInputs, signalBySymbol: SignalMap): Promise<WatchlistView> {
+  const { now, session } = inputs;
+  const rows = inputs.rowsWith(signalBySymbol);
   /*
     Last, and after the rows, because it reads what they already resolved — the
     day figure, the trend, support and resistance, the report date — and adds
@@ -223,4 +237,48 @@ export async function loadWatchlistView(input: WatchlistViewInput): Promise<Watc
     : null;
 
   return { rows, session, renderedAt: now.toISOString(), whatChanged };
+}
+
+export async function loadWatchlistView(input: WatchlistViewInput): Promise<WatchlistView> {
+  const [inputs, signals] = await Promise.all([
+    loadRowInputs(input),
+    loadSignals(input.watchlist.items.map((item) => item.symbol), input.tier),
+  ]);
+  return finishView(input, inputs, signals);
+}
+
+/** What the signal adds to a row, sent after the prices are already on screen. */
+export type WatchlistSignals = Record<string, Pick<WatchlistRow, 'trend' | 'expanded'>>;
+
+export interface WatchlistPageView {
+  /** Priced rows with no trend yet. */
+  rows: WatchlistRow[];
+  /** Whether this reader's plan covers the trend of any stock in the list. */
+  showsTrend: boolean;
+  /** Only the symbols the plan covers. Never rejects. */
+  signals: Promise<WatchlistSignals>;
+  /** Never rejects; null when switched off or when it could not be read. */
+  whatChanged: Promise<WhatChangedSection | null>;
+}
+
+/**
+ * The watchlist page's rows: prices now, signals when they are ready.
+ *
+ * The signal reads five years of candles per symbol, so waiting for it would hold
+ * back a price the page already has.
+ */
+export async function loadWatchlistPage(input: WatchlistViewInput): Promise<WatchlistPageView> {
+  const symbols = input.watchlist.items.map((item) => item.symbol);
+  const covered = new Set(symbols.filter((symbol) => hasCapability(input.tier, capabilityFor(symbol))));
+  const loadingSignals = loadSignals(symbols, input.tier).catch((): SignalMap => new Map());
+  const inputs = await loadRowInputs(input);
+  const full = loadingSignals.then((signals) => finishView(input, inputs, signals));
+  return {
+    rows: inputs.rowsWith(new Map()),
+    showsTrend: covered.size > 0,
+    signals: loadingSignals.then((signals) => Object.fromEntries(inputs.rowsWith(signals)
+      .filter((row) => covered.has(row.symbol))
+      .map((row) => [row.symbol, { trend: row.trend, expanded: row.expanded }]))),
+    whatChanged: full.then((view) => view.whatChanged).catch(() => null),
+  };
 }

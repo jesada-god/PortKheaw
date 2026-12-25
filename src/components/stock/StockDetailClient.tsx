@@ -1,9 +1,10 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Bell, Share2, Star } from 'lucide-react';
-import { addWatchlistItemAction, removeWatchlistItemAction } from '@/app/watchlist/actions';
+import { useWatchlistPicker } from '@/src/components/watchlist/useWatchlistPicker';
+import type { WatchlistChoices } from '@/src/lib/watchlist/types';
 import { BackButton } from '@/src/components/layout/BackButton';
 import { useEntryState } from '@/src/hooks/useEntryState';
 import { BrandLockup } from '@/src/components/brand/BrandLockup';
@@ -169,7 +170,7 @@ interface StockDetailClientProps {
   providerConfigured: boolean;
   /** False while the live price gateway is down, so the page never opens a socket to it. */
   liveGatewayAvailable: boolean;
-  initialWatched: boolean;
+  watchlists: WatchlistChoices;
   technicalIndicatorsEnabled: boolean;
   advancedChartTypesEnabled: boolean;
   extendedIndicatorsEnabled: boolean;
@@ -269,7 +270,7 @@ export function StockDetailClient({
   extendedQuote: serverExtendedQuote,
   providerConfigured,
   liveGatewayAvailable,
-  initialWatched,
+  watchlists,
   technicalIndicatorsEnabled,
   advancedChartTypesEnabled,
   extendedIndicatorsEnabled,
@@ -285,8 +286,9 @@ export function StockDetailClient({
   const [tab, setTab] = useEntryState('stock-tab', 'Overview');
   const [chartHeaderSlot, setChartHeaderSlot] = useState<HTMLElement | null>(null);
   const [displayCurrency, setDisplayCurrency] = useState<PriceDisplayCurrency>('USD');
-  const [watched, setWatched] = useState(initialWatched);
-  const [pending, startTransition] = useTransition();
+  const picker = useWatchlistPicker(watchlists);
+  const watched = picker.isWatched(symbol);
+  const pending = picker.isPending(symbol);
   const [profileResource, setProfileResource] = useState(initialProfileResource);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileRetryAt, setProfileRetryAt] = useState(() => {
@@ -579,26 +581,7 @@ export function StockDetailClient({
     };
   })();
 
-  const toggleWatch = () => {
-    if (!isOnline) {
-      addToast({ title: 'แก้ไขรายการติดตามไม่ได้ขณะออฟไลน์', type: 'error' });
-      return;
-    }
-    startTransition(async () => {
-      const result = watched
-        ? await removeWatchlistItemAction(symbol)
-        : await addWatchlistItemAction(symbol);
-      if (result.ok) {
-        setWatched(!watched);
-        addToast({
-          title: watched ? 'นำออกจากรายการติดตามแล้ว' : 'เพิ่มในรายการติดตามแล้ว',
-          type: 'success',
-        });
-      } else {
-        addToast({ title: result.message, type: 'error' });
-      }
-    });
-  };
+  const toggleWatch = () => picker.press(symbol);
 
   const share = async () => {
     const url = window.location.href;
@@ -865,6 +848,7 @@ export function StockDetailClient({
         </section>
       </main>
       </PriceDisplayProvider>
+      {picker.sheet}
     </div>
     </>
   );
