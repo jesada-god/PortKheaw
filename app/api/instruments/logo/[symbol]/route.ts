@@ -1,5 +1,7 @@
 import { after, type NextRequest } from 'next/server';
+import { LOGO_INDEXING_MS } from '@/src/lib/instruments/logo-files';
 import { getLogoFiles } from '@/src/lib/instruments/logo-service';
+import { LOGO_INDEXING } from '@/src/lib/instruments/logo-source';
 import { parseLogoSymbol } from '@/src/lib/instruments/logo-url';
 import { guardBurst } from '@/src/lib/security/request-guard';
 
@@ -39,6 +41,13 @@ export async function GET(
   try {
     const logo = await files.resolve(symbol);
     if (logo.status === 'none') {
+      if (logo.reason === LOGO_INDEXING && logo.retryAfterMs <= LOGO_INDEXING_MS) {
+        // Asked again from here, so the next reader finds it instead of starting it over.
+        after(async () => {
+          await new Promise((resolve) => { setTimeout(resolve, logo.retryAfterMs + 500); });
+          await files.refresh(symbol).catch(() => undefined);
+        });
+      }
       // Never longer than five minutes, so a logo set by hand shows up promptly.
       const seconds = Math.max(1, Math.min(FIVE_MINUTES, Math.ceil(logo.retryAfterMs / 1_000)));
       return noLogo(404, `public, max-age=${seconds}, s-maxage=${seconds}`, logo.reason);

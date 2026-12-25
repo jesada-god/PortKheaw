@@ -1,5 +1,5 @@
 import { normalizeLogoImage } from './logo-image';
-import { logoDomain, type LogoSource } from './logo-source';
+import { LOGO_INDEXING, LOGO_NO_CREDITS, logoDomain, type LogoSource } from './logo-source';
 import { isCurrentLogoVersion } from './logo-url';
 
 /**
@@ -18,9 +18,20 @@ import { isCurrentLogoVersion } from './logo-url';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-export const LOGO_RECHECK_MS = 60 * DAY;
+/** Every check costs the provider's credits, changed or not; our copy is the main one. */
+export const LOGO_RECHECK_MS = 365 * DAY;
 export const LOGO_MISSING_MS = 3 * DAY;
 export const LOGO_UNAVAILABLE_MS = 5 * MINUTE;
+/** Out of credits: nothing changes until they renew or somebody buys more. */
+export const LOGO_NO_CREDITS_MS = 6 * 60 * MINUTE;
+/**
+ * A logo still being drawn is asked for again after 30 seconds, as the provider
+ * says, for the five minutes it keeps that work open. Asking only after that
+ * starts it over every time. Once the time is up it is left alone for an hour.
+ */
+export const LOGO_INDEXING_MS = 30_000;
+const INDEXING_WINDOW_MS = 5 * MINUTE;
+const LOGO_INDEXING_REST_MS = 60 * MINUTE;
 
 /** Longer than any fetch (two calls of 11s) plus the writes that follow it. */
 const LOCK_WINDOW_MS = 30_000;
@@ -46,6 +57,8 @@ interface LogoState {
   reason?: string | null;
   /** The website asked about instead of the ticker, if any. */
   domain?: string | null;
+  /** When the provider first said it was still drawing this logo. */
+  indexingSince?: number | null;
 }
 
 export type ResolvedLogo =
@@ -138,7 +151,10 @@ export class LogoFiles {
       if (bytes) return { status: 'found', version: manual.version, bytes, refreshDue: false };
     }
     if (!state) return null;
-    const due = state.nextCheckAt <= this.now();
+    // A held logo counts from its last good check, so files stored under a shorter rule wait too.
+    const dueAt = state.version && !state.reason
+      ? Math.max(state.nextCheckAt, state.checkedAt + LOGO_RECHECK_MS) : state.nextCheckAt;
+    const due = dueAt <= this.now();
     if (state.version) {
       const bytes = await this.deps.storage.read(filePath(symbol, state.version));
       if (bytes) {
@@ -218,11 +234,19 @@ export class LogoFiles {
     }
 
     const checkedAt = this.now();
+    let indexingSince: number | null = null;
+    if (fetched.status === 'unavailable' && fetched.reason === LOGO_INDEXING) {
+      const since = previous?.domain === logoDomain(symbol) ? previous.indexingSince ?? checkedAt : checkedAt;
+      const open = checkedAt - since < INDEXING_WINDOW_MS;
+      indexingSince = open ? since : null;
+      recheckIn = open ? LOGO_INDEXING_MS : LOGO_INDEXING_REST_MS;
+    }
+    if (fetched.status === 'unavailable' && fetched.reason === LOGO_NO_CREDITS) recheckIn = LOGO_NO_CREDITS_MS;
     const outcome = image ? (image.ok ? 'stored' : image.reason) : fetched.status;
     const reason = fetched.status === 'unavailable' ? fetched.reason
       : image?.ok || fetched.status === 'unchanged' ? null : outcome;
     const state: LogoState = {
-      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason, domain: logoDomain(symbol),
+      version, etag, checkedAt, nextCheckAt: checkedAt + recheckIn, reason, domain: logoDomain(symbol), indexingSince,
     };
     await this.deps.storage.write(statePath(symbol), encodeJson(state), 'application/json');
     this.deps.log?.({

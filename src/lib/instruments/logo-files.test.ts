@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  LOGO_MISSING_MS,
+  LOGO_INDEXING_MS, LOGO_MISSING_MS, LOGO_NO_CREDITS_MS,
   LOGO_RECHECK_MS,
   LOGO_UNAVAILABLE_MS,
   LogoFiles,
@@ -110,6 +110,41 @@ describe('LogoFiles', () => {
     expect((await instance().resolve('NVDA')).status).toBe('found');
   });
 
+  it('leaves the provider alone for six hours once the credits are spent', async () => {
+    source.mockResolvedValueOnce({ status: 'unavailable', reason: 'lookup-http-402' });
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'none', retryAfterMs: LOGO_NO_CREDITS_MS });
+    clock += LOGO_NO_CREDITS_MS - 1;
+    expect((await instance().resolve('NVDA')).status).toBe('none');
+    expect(source).toHaveBeenCalledTimes(1);
+    clock += 1;
+    expect((await instance().resolve('NVDA')).status).toBe('found');
+  });
+
+  it('keeps a logo stored under the old 60-day rule for a year too', async () => {
+    await instance().resolve('NVDA');
+    const state = JSON.parse(Buffer.from(storage.objects.get('NVDA/state.json')!).toString());
+    storage.objects.set('NVDA/state.json', Buffer.from(JSON.stringify({ ...state, nextCheckAt: clock + 60 * 86_400_000 })));
+    clock += 61 * 86_400_000;
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'found', refreshDue: false });
+    clock += 305 * 86_400_000;
+    expect(await instance().resolve('NVDA')).toMatchObject({ status: 'found', refreshDue: true });
+  });
+
+  it('asks for a logo still being drawn every 30 seconds for five minutes, then rests', async () => {
+    source.mockResolvedValue({ status: 'unavailable', reason: 'lookup-http-202' });
+    const files = instance();
+    expect(await files.resolve('NEWCO')).toMatchObject({ status: 'none', retryAfterMs: LOGO_INDEXING_MS });
+    for (let asked = 1; asked < 10; asked += 1) {
+      clock += LOGO_INDEXING_MS;
+      expect(await files.resolve('NEWCO')).toMatchObject({ retryAfterMs: LOGO_INDEXING_MS });
+    }
+    clock += LOGO_INDEXING_MS;
+    expect(await files.resolve('NEWCO')).toMatchObject({ retryAfterMs: 60 * 60_000 });
+    expect(source).toHaveBeenCalledTimes(11);
+    clock += 60 * 60_000;
+    expect(await files.resolve('NEWCO')).toMatchObject({ retryAfterMs: LOGO_INDEXING_MS });
+  });
+
   it('asks the source once for concurrent readers, within and across instances', async () => {
     const [a, b] = [instance(), instance()];
     const logos = await Promise.all([a, a, a, b, b, b].map((files) => files.resolve('NVDA')));
@@ -117,7 +152,7 @@ describe('LogoFiles', () => {
     expect(source).toHaveBeenCalledTimes(1);
   });
 
-  it('is due after 60 days, and keeps the old file when that check fails', async () => {
+  it('is due after a year, and keeps the old file when that check fails', async () => {
     const files = instance();
     const first = await files.resolve('NVDA');
     if (first.status !== 'found') throw new Error('expected a logo');
@@ -133,7 +168,7 @@ describe('LogoFiles', () => {
     }
   });
 
-  it('tells the source which picture it holds, and settles for 60 days when unchanged', async () => {
+  it('tells the source which picture it holds, and settles for a year when unchanged', async () => {
     const files = instance();
     const first = await files.resolve('NVDA');
     expect(source).toHaveBeenLastCalledWith('NVDA', null);
@@ -320,6 +355,12 @@ describe('createLogoSource', () => {
     const { calls, source: ask } = answering(found(), new Response(new Uint8Array([1])));
     expect(await ask('XOM', null)).toMatchObject({ status: 'found' });
     expect(calls[0]!.url).toBe('https://api.logo.dev/v2/brands/logo?domain=exxon.com');
+  });
+
+  it('uses the current website for Rocket Lab', async () => {
+    const { calls, source: ask } = answering(found(), new Response(new Uint8Array([1])));
+    await ask('RKLB', null);
+    expect(calls[0]!.url).toBe('https://api.logo.dev/v2/brands/logo?domain=rocketlabcorp.com');
   });
 
   it('does not download a picture it already holds', async () => {

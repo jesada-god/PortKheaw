@@ -14,11 +14,15 @@ import { MAX_LOGO_BYTES } from './logo-image';
 const LOOKUP_URL = 'https://api.logo.dev/v2/brands/logo';
 const DOWNLOAD_ORIGIN = 'https://img.logo.dev';
 /**
- * Companies the provider does not find by ticker, looked up by a website instead.
+ * Companies whose ticker brings no logo, looked up by a website instead.
  * XOM uses its Exxon brand: the exxonmobil.com logo is too wide to read in a circle.
+ * RKLB never got past "still indexing"; the company moved from rocketlabusa.com.
  */
-const DOMAINS = new Map([['XOM', 'exxon.com']]);
+const DOMAINS = new Map([['XOM', 'exxon.com'], ['RKLB', 'rocketlabcorp.com']]);
 export const logoDomain = (symbol: string): string | null => DOMAINS.get(symbol) ?? null;
+/** The provider is drawing this company for the first time, usually within a minute. */
+export const LOGO_INDEXING = 'lookup-http-202';
+export const LOGO_NO_CREDITS = 'lookup-http-402';
 /** Generous: a company the provider has not drawn before can take several seconds. */
 const REQUEST_TIMEOUT_MS = 11_000;
 
