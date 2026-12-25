@@ -4,11 +4,10 @@ import { startTransition, type ReactNode } from 'react';
 import { hydrateRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { afterEach, expect, it, vi } from 'vitest';
-import { OpsShell } from '@/src/components/admin/ops/OpsShell';
 import MainLayout from './MainLayout';
 
 const path = vi.hoisted(() => ({ value: '/stock/AAPL' }));
-vi.mock('next/navigation', () => ({ usePathname: () => path.value, useRouter: () => ({ push: vi.fn() }) }));
+vi.mock('next/navigation', () => ({ usePathname: () => path.value }));
 vi.mock('./FloatingDock', () => ({ default: () => null }));
 vi.mock('./AppRuntime', () => ({ AppRuntime: () => null }));
 
@@ -27,11 +26,9 @@ function streamed(node: ReactNode): ReactNode {
   } as unknown as ReactNode;
 }
 
-// Already arrived: `renderToString` cannot wait, and the badges are not what is tested here.
-const NO_COUNTS = Object.assign(Promise.resolve(null), { status: 'fulfilled', value: null });
 const layout = (slot: (node: ReactNode) => ReactNode) => (
   <MainLayout authenticated isAdmin={path.value.startsWith('/admin')} banner={slot(<p>banner</p>)} announcement={slot(<p>news</p>)}>
-    {path.value.startsWith('/admin') ? <OpsShell counts={NO_COUNTS}>{slot(<h1>page</h1>)}</OpsShell> : slot(<h1>page</h1>)}
+    {slot(<h1>page</h1>)}
   </MainLayout>
 );
 
