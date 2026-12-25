@@ -9,7 +9,6 @@
  * so opening it to look around never costs the reader their work.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
 import { LoaderCircle, Search } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
@@ -159,7 +158,7 @@ export function ContractPicker({ initialAsset, today, onPick, onManual, onCancel
       </div>}
     </div>
 
-    {!asset && <p className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">เลือกหุ้น แล้วแตะวันหมดอายุกับราคาใช้สิทธิ ระบบเติมราคาจากตลาดให้ ถ้าถือออปชันอยู่แล้ว เปิด<Link href="/portfolio" className="mx-1 font-semibold text-[var(--accent)] underline-offset-2 hover:underline">พอร์ตของคุณ</Link>แล้วกด “จำลองสถานการณ์” ที่สัญญานั้น</p>}
+    {!asset && <p className="mt-3 text-sm leading-relaxed text-[var(--text-muted)]">เลือกหุ้น แล้วแตะวันหมดอายุกับราคาใช้สิทธิ ระบบเติมราคาจากตลาดให้</p>}
 
     {asset && <>
       <div className="mt-4 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">

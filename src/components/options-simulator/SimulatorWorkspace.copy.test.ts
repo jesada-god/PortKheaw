@@ -420,7 +420,7 @@ describe('Options Portfolio Simulator copy', () => {
 
   it('recalculates a price on its own but only runs a simulation when asked', () => {
     // Dragging a slider must not fire a request per frame or queue simulations.
-    expect(source).toContain('analyzeLatest.current(true), AUTO_CALCULATE_DELAY_MS');
+    expect(source).toContain('analyzeLatest.current(true), Math.max(AUTO_CALCULATE_DELAY_MS');
     expect(source.match(/data-testid="run-simulation"/g)).toHaveLength(1);
     expect(source).toContain('ผลนี้มาจากตัวเลขเดิม กดจำลองใหม่เพื่อดูผลล่าสุด');
   });
