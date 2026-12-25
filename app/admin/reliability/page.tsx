@@ -10,6 +10,8 @@ import {
   type ReliabilityRow,
 } from '@/src/lib/admin/reliability';
 import { billingConfigResult } from '@/src/lib/billing/billing-server';
+import { readOpsEvidence } from '@/src/lib/ops/evidence';
+import { evaluateOps } from '@/src/lib/ops/health';
 import { createClient } from '@/src/lib/supabase/server';
 import { serverEnv } from '@/src/config/env/server';
 import { marketDataGatewayConfigured } from '@/src/lib/market-data/gateway/service';
@@ -108,7 +110,11 @@ export default async function AdminReliabilityPage() {
   // The gate, before anything is read. A non-operator produces no markup at all.
   await requireAdminPage();
 
-  const [readiness, gateway] = await Promise.all([readinessCheck(), gatewayCheck()]);
+  const [readiness, gateway, evidence] = await Promise.all([readinessCheck(), gatewayCheck(), readOpsEvidence()]);
+  const observed = Object.fromEntries(evaluateOps({
+    evidence, now: Date.now(),
+    store: { state: 'missing', lastId: 0, events: [], minutes: [], recent: [], jobs: [], incidents: [], aiPausedUntil: null },
+  }).services.map((state) => [state.id, state]));
   const report = buildReliabilityReport({
     database: readiness.database,
     scheduler: readiness.scheduler,
@@ -122,6 +128,7 @@ export default async function AdminReliabilityPage() {
       health: gateway,
     },
     deployment: deploymentRevision(),
+    observed,
   });
 
   return (

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { OpsLevel } from '@/src/lib/ops/types';
 import { buildReliabilityReport, gatewayHealthUrl, type ReliabilityInput } from './reliability';
 
 const pageSource = readFileSync(join(process.cwd(), 'app/admin/reliability/page.tsx'), 'utf8');
+
+const seen = (level: OpsLevel) => ({ level, headline: 'หัวข้อ', detail: 'รายละเอียด' });
 
 function input(overrides: Partial<ReliabilityInput> = {}): ReliabilityInput {
   return {
@@ -19,6 +22,7 @@ function input(overrides: Partial<ReliabilityInput> = {}): ReliabilityInput {
       },
     },
     deployment: { commitSha: 'a'.repeat(40), buildTime: '2026-08-16T00:00:00.000Z' },
+    observed: { cron: seen('ok'), price: seen('ok'), pay: seen('ok') },
     ...overrides,
   };
 }
@@ -70,6 +74,25 @@ describe('reliability status mapping', () => {
   it('leads with the worst line rather than an average', () => {
     expect(buildReliabilityReport(input({ database: 'unavailable', scheduler: 'lagging' })).overall).toBe('down');
     expect(buildReliabilityReport(input({ billing: 'degraded' })).overall).toBe('degraded');
+  });
+});
+
+describe('a configured service is not a working one', () => {
+  it('reports scheduler, prices and billing as unmeasured while nothing was observed', () => {
+    const report = buildReliabilityReport(input({ observed: {} }));
+    for (const id of ['scheduler', 'market-rest', 'billing']) expect(level(report, id)).toBe('unknown');
+    expect(report.overall).toBe('unknown');
+  });
+
+  it('reports a failed background run as down although one ended recently', () => {
+    const report = buildReliabilityReport(input({ scheduler: 'ok', observed: { cron: seen('down') } }));
+    expect(level(report, 'scheduler')).toBe('down');
+  });
+
+  it('follows what happened to prices and payments, whatever the configuration says', () => {
+    const report = buildReliabilityReport(input({ observed: { cron: seen('ok'), price: seen('down'), pay: seen('slow') } }));
+    expect(level(report, 'market-rest')).toBe('down');
+    expect(level(report, 'billing')).toBe('degraded');
   });
 });
 
