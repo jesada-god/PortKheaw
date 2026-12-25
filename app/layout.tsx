@@ -3,6 +3,7 @@ import { headers } from 'next/headers';
 import { IBM_Plex_Sans_Thai } from 'next/font/google';
 import './globals.css';
 import { PageSpeed } from '@/src/components/observability/PageSpeed';
+import { AccountSync } from '@/src/components/layout/AccountSync';
 import { NavigationRuntime } from '@/src/components/layout/NavigationRuntime';
 import MainLayout from '@/src/components/layout/MainLayout';
 import { StockBubblesRuntime } from '@/src/components/stock-bubbles/StockBubblesRuntime';
@@ -177,6 +178,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
               {children}
             </MainLayout>
             <NavigationRuntime />
+            <AccountSync authenticated={entitlement.authenticated} />
             <PageSpeed />
             <StockBubblesRuntime authenticated={entitlement.authenticated} />
             <Toaster />

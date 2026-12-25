@@ -47,7 +47,7 @@ import { ChartReadout, type ReadoutStudy } from './ChartReadout';
 import { ChartAttribution } from '../ChartAttribution';
 import { TechnicalChartHost, type CompareLineSpec, type EmaLineSpec, type VisibleLogicalRange } from './TechnicalChartHost';
 import { SupportResistancePanel, toSupplyDemandRow, type SupplyDemandRow } from './SupportResistancePanel';
-import { readDrawnLines } from '@/src/lib/stock-detail/drawn-lines';
+import { useDrawnLines } from '@/src/lib/stock-detail/drawn-lines';
 import { buildDrawnLevels, buildOptionLevels, buildPlanLevels, buildZoneLevels, costLine, currentPriceLine, volumeProfileLevels, type ChartOverlay } from './chart-levels';
 import { ChartPanelTabs } from './ChartPanelTabs';
 import { ZoneTradePlanCard } from './ZoneTradePlanCard';
@@ -365,7 +365,8 @@ export function TechnicalAnalysisChart({
   // The canvas needs literal colours, and the light tokens are much darker than
   // the dark ones, so they come from the live appearance.
   const themeColors = useChartThemeColors();
-  const drawnLines = useMemo(() => (tab === 'options' ? readDrawnLines(symbol) : []), [tab, symbol]);
+  const keptLines = useDrawnLines(symbol);
+  const drawnLines = useMemo(() => (tab === 'options' ? keptLines : []), [tab, keptLines]);
   const overlay = useMemo<ChartOverlay>(() => {
     const text = { precision: pricePrecision, scale: priceScale };
     const zoneLevels = tab === 'zone'

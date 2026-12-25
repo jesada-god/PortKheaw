@@ -21,6 +21,7 @@ import {
   type OptionFeeMode,
   type OptionPurchaseQuoteSnapshot,
 } from '@/src/lib/portfolio/options/purchase';
+import { readStoredFee, writeStoredFee } from '@/src/lib/portfolio/option-fee';
 import { currentDateTimeLocal, maximumTransactionDateTimeLocal } from '@/src/lib/portfolio/transaction-datetime';
 
 function money(value: number | null) {
@@ -29,34 +30,6 @@ function money(value: number | null) {
 
 function number(value: number | null) {
   return value === null ? '—' : value.toLocaleString('en-US', { maximumFractionDigits: 6 });
-}
-
-/**
- * The fee the reader last paid, offered as the next order's starting point.
- * Commission is a property of the broker, not of the contract, so the same
- * number is right nearly every time and re-typing it is pure friction.
- *
- * Storage is read defensively: it is absent during SSR and throws outright in
- * private-browsing modes, and neither is a reason to fail to open the sheet.
- */
-const FEE_STORAGE_KEY = 'options_default_fee';
-
-function readStoredFee(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const stored = window.localStorage.getItem(FEE_STORAGE_KEY);
-    return stored !== null && /^\d+(?:\.\d{1,8})?$/.test(stored.trim()) ? stored.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredFee(value: string) {
-  try {
-    window.localStorage.setItem(FEE_STORAGE_KEY, value);
-  } catch {
-    // A reader who blocks storage simply starts from 0 next time.
-  }
 }
 
 /** An empty box means no fee; anything else has to be a real, non-negative one. */
