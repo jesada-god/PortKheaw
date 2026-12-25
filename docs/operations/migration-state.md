@@ -100,10 +100,11 @@ this schema from zero and observed the result.
 
 ## Not yet applied
 
-1. `202612260002_news_symbol_briefs.sql`
+None known.
 
-It holds one news summary per stock. Apply it before deploying the application; until then the summary card is simply not shown. To undo
-it: [news-symbol-briefs-rollback.sql](news-symbol-briefs-rollback.sql).
+`202612260002_news_symbol_briefs.sql` was run in production by the owner on
+2026-12-26, as reported by them; it has not been read back from the catalogue. To
+undo it: [news-symbol-briefs-rollback.sql](news-symbol-briefs-rollback.sql).
 
 `202612250004_ops_alerts.sql` was run in production by the owner on 2026-12-25, as
 reported by them; it has not been read back from the catalogue. To undo it:

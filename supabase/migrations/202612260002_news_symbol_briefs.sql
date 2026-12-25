@@ -2,8 +2,8 @@
 -- ONE SUMMARY OF A STOCK'S LATEST NEWS, WRITTEN ONCE, FOR EVERYBODY.
 -- ============================================================================
 --
--- STATUS: NOT YET APPLIED
--- VERIFIED: 2026-12-25, by src/lib/news/brief.test.ts on a local Postgres (PGlite), never on a hosted project.
+-- STATUS: APPLIED
+-- VERIFIED: 2026-12-25, by the owner running it in production, not read back; src/lib/news/brief.test.ts on a local Postgres (PGlite).
 --
 -- One row per ticker. The first signed-in reader to open the news tab has it
 -- written; everybody after that reads the row, until a story it was not written
