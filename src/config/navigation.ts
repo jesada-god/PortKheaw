@@ -1,4 +1,5 @@
 import { Home, LogIn, PieChart, Search, ShieldCheck, Star, Wrench, type LucideIcon } from 'lucide-react';
+import { withoutConsoleCode } from '@/src/lib/auth/paths';
 
 export interface PrimaryNavItem {
   /** Thai label. Doubles as the link's accessible name and its tooltip. */
@@ -98,5 +99,6 @@ export function anonymousNavItems(currentPath: string): readonly PrimaryNavItem[
  */
 export function isNavItemActive(pathname: string, href: string): boolean {
   if (href === '/') return pathname === '/';
-  return pathname === href || pathname.startsWith(`${href}/`);
+  const route = withoutConsoleCode(pathname);
+  return route === href || route.startsWith(`${href}/`);
 }

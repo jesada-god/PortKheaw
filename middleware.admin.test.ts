@@ -33,6 +33,8 @@ let currentUser: MockUser | null = null;
 let currentRole: Role = 'user';
 let currentAal: Assurance = 'aal2';
 let accountAccessCalls = 0;
+/** Extra claims for the session's token. */
+let currentClaims: Record<string, unknown> = {};
 
 /**
  * An access token carrying one claim: `aal`.
@@ -43,7 +45,7 @@ let accountAccessCalls = 0;
  * `auth.getUser()`. Forging one here exercises exactly the path production uses.
  */
 function tokenWithAal(aal: Assurance): string {
-  const payload = Buffer.from(JSON.stringify({ aal, sub: 'reader-1' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ aal, sub: 'reader-1', ...currentClaims })).toString('base64url');
   return `eyJhbGciOiJIUzI1NiJ9.${payload}.signature`;
 }
 
@@ -80,9 +82,12 @@ let resetRuntimePostureCache: typeof import('./src/lib/security/posture-edge').r
 
 beforeEach(async () => {
   vi.resetModules();
+  // The plain address, whatever this machine happens to have configured.
+  vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
   currentUser = null;
   currentRole = 'user';
   currentAal = 'aal2';
+  currentClaims = {};
   accountAccessCalls = 0;
   ({ middleware } = await import('./middleware'));
   ({ resetRuntimePostureCache } = await import('./src/lib/security/posture-edge'));
@@ -90,6 +95,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   currentUser = null;
 });
 
@@ -190,14 +196,16 @@ describe('fail closed', () => {
   });
 
   /*
-   * A session cookie that no longer resolves to a user is a signed-out visitor,
-   * and the protected-path rule sends them to sign-in before the role is ever
-   * asked for. What must not happen is a 200.
+   * A session cookie that no longer resolves to a user is a signed-out visitor.
+   * They get the refusal everybody else gets, before the role is ever asked for:
+   * a redirect to sign-in would confirm that the path is real.
    */
   it('never serves the console to a request with no resolvable user', async () => {
-    const response = await request('/admin', { signedIn: false });
-    expect(response.status).toBe(307);
-    expect(response.headers.get('location')).toContain('/auth/sign-in');
+    for (const path of CONSOLE_PATHS) {
+      const response = await request(path, { signedIn: false });
+      expect(`${path} -> ${response.status}`).toBe(`${path} -> 404`);
+      expect(response.headers.get('location')).toBeNull();
+    }
     expect(accountAccessCalls).toBe(0);
   });
 });
@@ -300,5 +308,108 @@ describe('everything that is not the console', () => {
   it('does not mistake a lookalike path for the console', async () => {
     expect((await request('/administrators')).status).toBe(200);
     expect((await request('/adminx')).status).toBe(200);
+  });
+});
+
+describe('the address the console is served from', () => {
+  let base = '';
+
+  beforeEach(async () => {
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'a-server-only-key');
+    const { consoleBasePath } = await import('./src/lib/admin/console-address');
+    base = await consoleBasePath();
+  });
+
+  it('carries a code that follows the key and does not contain it', async () => {
+    const { consoleBasePath } = await import('./src/lib/admin/console-address');
+    // Still under the prefix the platform firewall challenges.
+    expect(base).toMatch(/^\/admin-[0-9a-f]{24}$/);
+    expect(await consoleBasePath('another-key')).not.toBe(base);
+    expect(await consoleBasePath('')).toBe('/admin');
+  });
+
+  it('serves an operator every console page', async () => {
+    for (const path of [...CONSOLE_PATHS, '/admin/security']) {
+      const response = await request(path.replace('/admin', base), { role: 'admin' });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-middleware-rewrite')).toBe(`https://portkheaw.app${path}`);
+      expect(response.headers.get('X-Robots-Tag')).toContain('noindex');
+    }
+  });
+
+  it('forwards an operator from the plain path, query included', async () => {
+    const response = await request('/admin/billing?q=abc', { role: 'admin' });
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toBe(`https://portkheaw.app${base}/billing?q=abc`);
+  });
+
+  it('tells nobody else the address, whichever path they try', async () => {
+    for (const path of ['/admin', '/admin/billing', base, `${base}/billing`]) {
+      for (const caller of [{ signedIn: false }, { role: 'user' }, { role: 'error' }] as const) {
+        const response = await request(path, caller);
+        expect(response.status).toBe(404);
+        expect(response.headers.get('X-Robots-Tag')).toContain('noindex');
+        expect(response.headers.get('x-middleware-rewrite')).toBeNull();
+        expect([...response.headers].join() + await bodyOf(response)).not.toContain(base);
+      }
+    }
+  });
+
+  it('requires the second factor at the new address too', async () => {
+    const page = await request(`${base}/system`, { role: 'admin', aal: 'aal1' });
+    expect(page.headers.get('location')).toBe(`https://portkheaw.app${base}/security?next=%2Fadmin%2Fsystem`);
+    const write = await request(`${base}/system`, { role: 'admin', aal: 'aal1', method: 'POST' });
+    expect(write.status).toBe(403);
+  });
+
+  it('bounds requests to the new address as console traffic', async () => {
+    let status = 0;
+    for (let count = 0; count < 200 && status !== 429; count += 1) {
+      status = (await request(base, { role: 'admin' })).status;
+    }
+    expect(status).toBe(429);
+  });
+
+  it('is recognised by the client without the client holding it', async () => {
+    const { withoutConsoleCode } = await import('./src/lib/auth/paths');
+    const { isNavItemActive } = await import('./src/config/navigation');
+    const { parentPath } = await import('./src/lib/navigation/hierarchy');
+    expect(withoutConsoleCode(`${base}/refunds/1`)).toBe('/admin/refunds/1');
+    expect(withoutConsoleCode('/admin-other')).toBe('/admin-other');
+    expect(isNavItemActive(`${base}/billing`, '/admin')).toBe(true);
+    expect(parentPath(`${base}/refunds/1`)).toBe('/admin/refunds');
+  });
+});
+
+describe('a console reopened with the device PIN', () => {
+  const now = Math.floor(Date.now() / 1000);
+  const HOUR = 3_600;
+
+  async function visit(options: { factorAge: number; session?: string; unlockFor?: string; aal?: Assurance }) {
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'a-server-only-key');
+    const { ADMIN_UNLOCK_COOKIE, sealUnlock } = await import('./src/lib/security/admin-pin');
+    const { consoleBasePath } = await import('./src/lib/admin/console-address');
+    currentUser = { id: 'reader-1', factors: [{ id: 'factor-1', status: 'verified' }] };
+    currentRole = 'admin';
+    currentAal = options.aal ?? 'aal2';
+    currentClaims = {
+      session_id: options.session ?? 's1', amr: [{ method: 'totp', timestamp: now - options.factorAge }],
+    };
+    const cookie = options.unlockFor ? await sealUnlock('reader-1', options.unlockFor, now) : 'forged.value';
+    const response = await middleware(new NextRequest(`https://portkheaw.app${await consoleBasePath()}/billing`, {
+      headers: { cookie: `${ADMIN_UNLOCK_COOKIE}=${cookie}` },
+    }));
+    return response.status;
+  }
+
+  it('opens for the session that was unlocked, and for no other', async () => {
+    expect(await visit({ factorAge: 13 * HOUR, unlockFor: 's1' })).toBe(200);
+    expect(await visit({ factorAge: 13 * HOUR, unlockFor: 's1', session: 's2' })).toBe(307);
+    expect(await visit({ factorAge: 13 * HOUR })).toBe(307);
+  });
+
+  it('never replaces the app: not without it, and not a month after it', async () => {
+    expect(await visit({ factorAge: 0, unlockFor: 's1', aal: 'aal1' })).toBe(307);
+    expect(await visit({ factorAge: 31 * 24 * HOUR, unlockFor: 's1' })).toBe(307);
   });
 });

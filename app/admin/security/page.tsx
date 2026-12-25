@@ -1,9 +1,12 @@
+import { cookies } from 'next/headers';
 import Header from '@/src/components/layout/Header';
 import { AdminSecurityControl } from '@/src/components/admin/AdminSecurityControl';
+import { AdminPinSettings } from '@/src/components/admin/AdminPinControl';
 import { SecurityLockdownControl } from '@/src/components/admin/SecurityLockdownControl';
 import { requireAdminPage } from '@/src/lib/admin/admin-guard';
 import { isAdminConsolePath } from '@/src/lib/auth/paths';
 import { resolveAdminAssurance } from '@/src/lib/security/admin-assurance-server';
+import { ADMIN_PIN_COOKIE, deviceHasPin } from '@/src/lib/security/admin-pin';
 import { createClient } from '@/src/lib/supabase/server';
 
 /**
@@ -45,11 +48,14 @@ export default async function AdminSecurityPage({
 }) {
   // The operator check, exactly as every console page runs it — but not the
   // assurance check, which this page exists to let them satisfy.
-  await requireAdminPage({ assurance: 'exempt' });
+  const access = await requireAdminPage({ assurance: 'exempt' });
   const params = await searchParams;
   const next = typeof params.next === 'string' ? params.next : undefined;
   const assurance = await resolveAdminAssurance();
   const lockdown = await readLockdownState();
+  const fresh = assurance.satisfied && assurance.fresh === true;
+  const hasPin = access.userId !== null
+    && await deviceHasPin((await cookies()).get(ADMIN_PIN_COOKIE)?.value, access.userId);
 
   return (
     <>
@@ -61,11 +67,14 @@ export default async function AdminSecurityPage({
            * destructive controls (step-up). Otherwise the operator is offered
            * the verify form again, which renews the factor time.
            */
-          requirement={assurance.satisfied && assurance.fresh
+          requirement={fresh
             ? 'satisfied'
             : assurance.satisfied || assurance.requirement === 'verify' ? 'verify' : 'enroll'}
           returnTo={safeConsoleReturn(next)}
+          pinUnlock={hasPin && assurance.pinEligible === true && !lockdown.enabled}
+          returnAfterVerify={hasPin && next !== undefined}
         />
+        {assurance.satisfied ? <AdminPinSettings hasPin={hasPin} canChange={fresh} /> : null}
         {/*
           * The incident switch lives on this page and nowhere else, for the same
           * reason this page is exempt from the assurance redirect: it is the one
@@ -77,7 +86,7 @@ export default async function AdminSecurityPage({
           enabled={lockdown.enabled}
           reason={lockdown.reason}
           startedAt={lockdown.startedAt}
-          assured={assurance.satisfied && assurance.fresh === true}
+          assured={fresh}
         />
       </main>
     </>

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import {
-  Activity, AlertTriangle, ChevronRight, ExternalLink, FlaskConical, LifeBuoy, ReceiptText, Search,
+  Activity, AlertTriangle, ChevronRight, ExternalLink, FlaskConical, LifeBuoy, ReceiptText, ShieldCheck, Search,
   Wallet, Wrench,
 } from 'lucide-react';
 import Header from '@/src/components/layout/Header';
@@ -95,6 +95,13 @@ const DESTINATIONS = [
     icon: Wrench,
     title: 'สถานะระบบและประกาศ',
     description: 'เปิด/ปิดแอปเพื่ออัปเดต และเขียนประกาศ “มีอะไรใหม่” ให้ผู้ใช้',
+    countKey: 'none',
+  },
+  {
+    href: '/admin/security',
+    icon: ShieldCheck,
+    title: 'ความปลอดภัยผู้ดูแลระบบ',
+    description: 'รหัสเข้าเร็ว 6 หลัก อุปกรณ์ยืนยันตัวตน และโหมดล็อกดาวน์',
     countKey: 'none',
   },
 ] as const;

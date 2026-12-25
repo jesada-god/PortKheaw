@@ -57,8 +57,12 @@ export interface EdgeAbuseDecision {
  * caller is bounded again, as themselves, by the per-identity limits inside the
  * routes; this layer only has to be cheap and blunt.
  */
-export function guardEdgeAbuse(request: NextRequest): EdgeAbuseDecision {
-  const abuseClass = abuseClassForPath(request.nextUrl.pathname, request.method);
+export function guardEdgeAbuse(
+  request: NextRequest,
+  /** The route being asked for, when the address in the request is not its name. */
+  pathname: string = request.nextUrl.pathname,
+): EdgeAbuseDecision {
+  const abuseClass = abuseClassForPath(pathname, request.method);
   if (!abuseClass || abuseClass === 'realtime') return { refusal: null, abuseClass };
 
   const address = clientAddressFromHeaders(request.headers);

@@ -44,6 +44,7 @@ export const rateLimitScopes = [
   'auth.password-update',
   // --- Class B/C: the operator console -------------------------------------
   'admin.read',
+  'admin.pin',
   // --- Class D: work that costs CPU seconds or provider quota ---------------
   'simulator.compute',
   'analytics.expensive',
@@ -100,6 +101,11 @@ export const RATE_LIMITS: Readonly<Record<RateLimitScope, RateLimitPolicy>> = {
   'auth.password-update': { limit: 8, windowSeconds: 900 },
 
   'admin.read': { limit: 90, windowSeconds: 60 },
+  /*
+   * Eight tries a day, right or wrong. With a million PINs and thirty days before
+   * the app is needed again, a thief holding the device has a 0.024% chance.
+   */
+  'admin.pin': { limit: 8, windowSeconds: 86_400 },
 
   /*
    * Expensive work. A Monte Carlo run is CPU seconds the platform pays for, and

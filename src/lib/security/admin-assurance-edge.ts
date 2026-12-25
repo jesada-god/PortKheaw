@@ -6,9 +6,11 @@ import {
   decideAssurance,
   factorPresentedAtFromToken,
   hasVerifiedFactor,
+  sessionIdFromToken,
   type AssuranceState,
   type MfaFactorLike,
 } from './admin-assurance';
+import { unlockedAt } from './admin-pin';
 
 /**
  * "Has this operator presented a second factor in this session?", answered in
@@ -30,6 +32,8 @@ import {
 export async function resolveAdminAssuranceForEdge(
   client: SupabaseClient<Database>,
   user: User | null,
+  /** The signed unlock cookie, checked against this user and session. */
+  unlockCookie?: string,
 ): Promise<AssuranceState> {
   const base = { isAdmin: true, currentLevel: null, hasVerifiedFactor: false } as const;
   if (!user) return decideAssurance({ ...base, currentLevel: 'aal1' });
@@ -44,6 +48,8 @@ export async function resolveAdminAssuranceForEdge(
         hasVerifiedFactor: hasVerifiedFactor(factors),
       }),
       factorPresentedAtFromToken(session?.access_token),
+      undefined,
+      await unlockedAt(unlockCookie, user.id, sessionIdFromToken(session?.access_token)),
     );
   } catch {
     return decideAssurance({ ...base, currentLevel: 'aal1' });

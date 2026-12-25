@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { isSupabaseConfigured, clientEnv } from '@/src/config/env/client';
 import { isPlatformAdminForEdge } from '@/src/lib/admin/admin-edge';
+import { consoleBasePath, toConsoleAddress, toConsoleRoute } from '@/src/lib/admin/console-address';
 import {
   getSafeReturnPath, isAdminConsolePath, isAuthFormPath, isProtectedPath,
 } from '@/src/lib/auth/paths';
@@ -9,6 +10,7 @@ import {
   ADMIN_SECURITY_PATH, ASSURANCE_DENIAL_MESSAGE, isAssuranceExemptAdminPath,
 } from '@/src/lib/security/admin-assurance';
 import { resolveAdminAssuranceForEdge } from '@/src/lib/security/admin-assurance-edge';
+import { ADMIN_UNLOCK_COOKIE } from '@/src/lib/security/admin-pin';
 import { guardEdgeAbuse } from '@/src/lib/security/edge-abuse';
 import {
   decideLockdown, isPrivilegedSurfacePath, LOCKDOWN_DENIAL_BODY,
@@ -196,8 +198,20 @@ const ADMIN_DENIAL_BODY = `<!doctype html><html lang="th"><head><meta charset="u
   + `text-decoration:none">กลับหน้าแรก</a>`
   + `</main></body></html>`;
 
+/**
+ * Keeps the console out of search engines. A header and not a `robots.txt` rule,
+ * because that file is public and would announce the path it is hiding.
+ */
+const CONSOLE_ROBOTS = 'noindex, nofollow, noarchive, nosnippet';
+
 export async function middleware(request: NextRequest) {
-  const pathname = request.nextUrl.pathname;
+  /*
+   * Every rule below reads the route, never the address the console is served
+   * from, so the console cannot be reached by a spelling one of them misses.
+   */
+  const consoleBase = await consoleBasePath();
+  const pathname = toConsoleRoute(request.nextUrl.pathname, consoleBase);
+  const atConsoleAddress = pathname !== request.nextUrl.pathname;
   const protectedRoute = isProtectedPath(pathname);
 
   /*
@@ -227,7 +241,10 @@ export async function middleware(request: NextRequest) {
     const headers = new Headers(request.headers);
     headers.set('x-nonce', nonce);
     headers.set('Content-Security-Policy', policy);
-    return NextResponse.next({ request: { headers } });
+    if (!atConsoleAddress) return NextResponse.next({ request: { headers } });
+    const url = request.nextUrl.clone();
+    url.pathname = pathname;
+    return NextResponse.rewrite(url, { request: { headers } });
   };
 
   /*
@@ -242,7 +259,7 @@ export async function middleware(request: NextRequest) {
    * It only ever answers for the guarded classes (auth forms, the console, the
    * expensive APIs, the API surface); ordinary page requests are not touched.
    */
-  const abuse = guardEdgeAbuse(request);
+  const abuse = guardEdgeAbuse(request, pathname);
   if (abuse.refusal) return withSecurityHeaders(abuse.refusal, nonce);
 
   if (!isSupabaseConfigured) {
@@ -376,6 +393,22 @@ export async function middleware(request: NextRequest) {
     }), nonce);
   }
 
+  /*
+   * The bare 404 a caller who may not see the console gets, signed in or not. A
+   * signed-out visitor used to be sent to the sign-in form, which said that the
+   * path was real; an operator signs in from the product like everybody else.
+   */
+  const denyConsole = () => withSecurityHeaders(new NextResponse(ADMIN_DENIAL_BODY, {
+    status: 404,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'private, no-store',
+      'X-Robots-Tag': CONSOLE_ROBOTS,
+    },
+  }), nonce);
+
+  if (isAdminConsolePath(pathname) && !user) return denyConsole();
+
   if (protectedRoute && !user) {
     const url = request.nextUrl.clone();
     url.pathname = '/auth/sign-in';
@@ -400,8 +433,8 @@ export async function middleware(request: NextRequest) {
    * would confirm the URL is real and gettable, and not a 403, which would
    * confirm the console exists and that this account is not on it.
    *
-   * Signed-out visitors never reach this — the rule above has already sent them
-   * to sign-in — so this only ever answers for a caller with a session, and it
+   * Signed-out visitors never reach this — they were refused above, with the
+   * same body and without a role lookup — so this only ever answers for a caller with a session, and it
    * answers false unless the database says otherwise.
    */
   if (isAdminConsolePath(pathname)) {
@@ -426,10 +459,7 @@ export async function middleware(request: NextRequest) {
         headers: request.headers,
         userId: user?.id ?? null,
       });
-      return withSecurityHeaders(new NextResponse(ADMIN_DENIAL_BODY, {
-        status: 404,
-        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store' },
-      }), nonce);
+      return denyConsole();
     }
 
     /*
@@ -453,7 +483,9 @@ export async function middleware(request: NextRequest) {
      * maintenance gate leaves behind.
      */
     if (!isAssuranceExemptAdminPath(pathname)) {
-      const assurance = await resolveAdminAssuranceForEdge(supabase, user);
+      const assurance = await resolveAdminAssuranceForEdge(
+        supabase, user, request.cookies.get(ADMIN_UNLOCK_COOKIE)?.value,
+      );
       if (!assurance.satisfied) {
         // An operator holding a session but not the device is the scenario
         // `aal2` exists for, so the repetition of this is the signal, not the
@@ -472,12 +504,28 @@ export async function middleware(request: NextRequest) {
           ), nonce);
         }
         const url = request.nextUrl.clone();
-        url.pathname = ADMIN_SECURITY_PATH;
+        url.pathname = toConsoleAddress(ADMIN_SECURITY_PATH, consoleBase);
         url.search = '';
         url.searchParams.set('next', pathname);
         return redirectCarryingSession(url);
       }
     }
+
+    /*
+     * An operator who followed one of our own links, or a notification stored
+     * with the plain path, is forwarded to the real address. A mutation is not:
+     * it has already passed every check above, and a redirect could turn it into
+     * a page render.
+     */
+    const address = toConsoleAddress(pathname, consoleBase);
+    if (!atConsoleAddress && address !== pathname && (request.method === 'GET' || request.method === 'HEAD')) {
+      const url = request.nextUrl.clone();
+      url.pathname = address;
+      const forwarded = redirectCarryingSession(url);
+      forwarded.headers.set('Cache-Control', 'private, no-store');
+      return forwarded;
+    }
+    response.headers.set('X-Robots-Tag', CONSOLE_ROBOTS);
   }
 
   /*

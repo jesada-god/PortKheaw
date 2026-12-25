@@ -123,3 +123,40 @@ recovery path.
 - **Authentication → Providers → Multi-Factor Authentication**: TOTP enabled.
 - **Maximum enrolled factors**: at least 2, or the backup-factor recovery path
   does not exist. This is the one setting whose default may need changing.
+
+## The quick-unlock PIN
+
+An operator can set a six-digit PIN at `/admin/security`. It reopens a console
+that locked after 12 hours, on the device it was set on, like a phone's screen
+lock. `src/lib/security/admin-pin.ts` holds the rules.
+
+| | |
+| --- | --- |
+| Setting or changing it | Needs the authenticator app within the last 30 minutes |
+| What it opens | The console, for another 12 hours |
+| What it never opens | A new sign-in, or a step-up action (maintenance, lockdown, refund paid). These need the app |
+| How long it works | 30 days after the app was last used in that session |
+| Wrong guesses | 8 tries a day per account, counted in the database. After that, or if the counter cannot be reached, only the app works |
+| During a lockdown | The PIN is refused |
+
+There is no table. The device cookie holds a digest keyed with
+`SUPABASE_SERVICE_ROLE_KEY`; rotating that key removes every PIN. Changing the
+PIN affects one device, so set it again on the others. For a lost device, end
+its sessions in Supabase Auth: a PIN is worth nothing without one.
+
+## The console's address
+
+The console is not served from `/admin`. Middleware serves it from
+`/admin-<24 hex characters>`, derived from `SUPABASE_SERVICE_ROLE_KEY` by
+`src/lib/admin/console-address.ts`, and answers `/admin` with a 404 for anybody
+who is not a signed-in operator. An operator is forwarded, so the profile
+button, the dock and old notifications keep working.
+
+- **Signed out?** `/admin` is a 404 for you too. Sign in first, then open the
+  console from the profile or the dock.
+- **Rotating the service-role key moves the console.** Links follow; bookmarks
+  do not.
+- **Do not add the path to `robots.txt`.** That file is public. Console responses
+  carry `X-Robots-Tag: noindex` instead.
+- The hidden address is not the protection. The role check, the second factor and
+  row-level security are.
