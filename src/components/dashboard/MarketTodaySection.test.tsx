@@ -7,6 +7,7 @@ import { BOARD_INSTRUMENTS } from '@/src/lib/market-overview/board-catalog';
 import { buildHeadline } from '@/src/lib/market-overview/headline';
 import type { MarketBoard } from '@/src/lib/market-overview/board-types';
 import { boardItem, testBoard } from '@/src/test/market-board';
+import { MarketHolidayNotice } from './MarketHolidayNotice';
 import { MarketTodayStrip } from './MarketTodaySection';
 
 /* A plain anchor with the navigation swallowed: jsdom cannot follow a link. */
@@ -160,5 +161,22 @@ describe('the headline', () => {
     expect(byId('market-today-sentence')!.textContent).toContain('วันนี้');
     render(board);
     expect(byId('market-today-sentence')).toBeNull();
+  });
+});
+
+describe('the holiday notice', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('explains a holiday and leaves by itself when the day is over', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<MarketHolidayNotice now="2026-12-26T04:30:00Z" />));
+    expect(byId('market-holiday-notice')!.textContent).toContain('วันคริสต์มาส');
+    act(() => { vi.advanceTimersByTime(45 * 60_000); });
+    expect(byId('market-holiday-notice')).toBeNull();
+  });
+
+  it('takes no room on an ordinary day', () => {
+    act(() => root.render(<MarketHolidayNotice now="2026-12-28T15:00:00Z" />));
+    expect(container.innerHTML).toBe('');
   });
 });

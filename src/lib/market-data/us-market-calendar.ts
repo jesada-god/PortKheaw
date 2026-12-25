@@ -107,6 +107,12 @@ function goodFriday(year: number): string {
   return isoDate(new Date(easterSunday(year).valueOf() - 2 * 86_400_000));
 }
 
+/** Which holiday a full-day closure is for. The words for it live with the screens. */
+export type UsMarketHolidayId =
+  | 'new-year' | 'mlk' | 'presidents' | 'good-friday' | 'memorial' | 'juneteenth'
+  | 'independence' | 'labor' | 'thanksgiving' | 'christmas';
+
+const holidayIdCache = new Map<number, ReadonlyMap<string, UsMarketHolidayId>>();
 const holidayCache = new Map<number, ReadonlySet<string>>();
 const earlyCloseCache = new Map<number, ReadonlySet<string>>();
 
@@ -120,25 +126,38 @@ const earlyCloseCache = new Map<number, ReadonlySet<string>>();
 export function usMarketHolidays(year: number): ReadonlySet<string> {
   const cached = holidayCache.get(year);
   if (cached) return cached;
-
-  const newYear = utcMidnight(year, 1, 1);
-  const dates: string[] = [];
-  if (weekdayIndex(newYear) === 0) dates.push(isoDate(utcMidnight(year, 1, 2)));
-  else if (weekdayIndex(newYear) !== 6) dates.push(isoDate(newYear));
-
-  if (year >= MLK_FIRST_YEAR) dates.push(nthWeekdayOfMonth(year, 1, 1, 3)); // MLK Jr. Day
-  dates.push(nthWeekdayOfMonth(year, 2, 1, 3)); // Washington's Birthday
-  dates.push(goodFriday(year));
-  dates.push(lastWeekdayOfMonth(year, 5, 1)); // Memorial Day
-  if (year >= JUNETEENTH_FIRST_YEAR) dates.push(observedFixedHoliday(year, 6, 19));
-  dates.push(observedFixedHoliday(year, 7, 4)); // Independence Day
-  dates.push(nthWeekdayOfMonth(year, 9, 1, 1)); // Labor Day
-  dates.push(nthWeekdayOfMonth(year, 11, 4, 4)); // Thanksgiving
-  dates.push(observedFixedHoliday(year, 12, 25)); // Christmas
-
-  const resolved: ReadonlySet<string> = new Set(dates);
+  const resolved: ReadonlySet<string> = new Set(namedHolidays(year).keys());
   holidayCache.set(year, resolved);
   return resolved;
+}
+
+/** The holiday `date` is a full-day closure for, or null when it is not one. */
+export function usMarketHolidayId(date: string): UsMarketHolidayId | null {
+  const parsed = parseDate(date);
+  return parsed === null ? null : namedHolidays(parsed.getUTCFullYear()).get(date) ?? null;
+}
+
+function namedHolidays(year: number): ReadonlyMap<string, UsMarketHolidayId> {
+  const cached = holidayIdCache.get(year);
+  if (cached) return cached;
+
+  const newYear = utcMidnight(year, 1, 1);
+  const dates = new Map<string, UsMarketHolidayId>();
+  if (weekdayIndex(newYear) === 0) dates.set(isoDate(utcMidnight(year, 1, 2)), 'new-year');
+  else if (weekdayIndex(newYear) !== 6) dates.set(isoDate(newYear), 'new-year');
+
+  if (year >= MLK_FIRST_YEAR) dates.set(nthWeekdayOfMonth(year, 1, 1, 3), 'mlk');
+  dates.set(nthWeekdayOfMonth(year, 2, 1, 3), 'presidents'); // Washington's Birthday
+  dates.set(goodFriday(year), 'good-friday');
+  dates.set(lastWeekdayOfMonth(year, 5, 1), 'memorial');
+  if (year >= JUNETEENTH_FIRST_YEAR) dates.set(observedFixedHoliday(year, 6, 19), 'juneteenth');
+  dates.set(observedFixedHoliday(year, 7, 4), 'independence');
+  dates.set(nthWeekdayOfMonth(year, 9, 1, 1), 'labor');
+  dates.set(nthWeekdayOfMonth(year, 11, 4, 4), 'thanksgiving');
+  dates.set(observedFixedHoliday(year, 12, 25), 'christmas');
+
+  holidayIdCache.set(year, dates);
+  return dates;
 }
 
 /**
