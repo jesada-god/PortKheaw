@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { cache } from 'react';
+import { cookies } from 'next/headers';
 import { createClient } from '@/src/lib/supabase/server';
 import {
   requireAdmin,
@@ -13,9 +14,11 @@ import {
   decideAssurance,
   factorPresentedAtFromToken,
   hasVerifiedFactor,
+  sessionIdFromToken,
   type AssuranceState,
   type MfaFactorLike,
 } from './admin-assurance';
+import { ADMIN_UNLOCK_COOKIE, unlockedAt } from './admin-pin';
 import type { LockdownClass } from './lockdown';
 import { assertMutationAllowed } from './lockdown-server';
 
@@ -61,6 +64,7 @@ async function resolveUncached(): Promise<AssuranceState> {
     if (error || !user) return { ...UNSATISFIED, isAdmin: true, requirement: 'enroll' };
 
     const { data: { session } } = await client.auth.getSession();
+    const unlockCookie = (await cookies()).get(ADMIN_UNLOCK_COOKIE)?.value;
     const factors = (user as { factors?: MfaFactorLike[] | null }).factors ?? null;
 
     return applyFactorAge(
@@ -70,6 +74,8 @@ async function resolveUncached(): Promise<AssuranceState> {
         hasVerifiedFactor: hasVerifiedFactor(factors),
       }),
       factorPresentedAtFromToken(session?.access_token),
+      undefined,
+      await unlockedAt(unlockCookie, user.id, sessionIdFromToken(session?.access_token)),
     );
   } catch {
     // An operator whose assurance could not be read is an operator who has not

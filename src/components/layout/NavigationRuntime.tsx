@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
+import { withoutConsoleCode } from '@/src/lib/auth/paths';
 import { commitNavigation } from '@/src/lib/navigation/history';
 
 /** Marks the element that slides when a page opens. */
@@ -26,13 +27,13 @@ export function NavigationRuntime() {
       const form = event.target;
       if (event.defaultPrevented || !(form instanceof HTMLFormElement) || form.method !== 'get') return;
       const action = new URL(form.getAttribute('action') || window.location.pathname, window.location.href);
-      if (action.origin !== window.location.origin || action.pathname !== window.location.pathname) return;
+      if (action.origin !== window.location.origin || withoutConsoleCode(action.pathname) !== withoutConsoleCode(window.location.pathname)) return;
       event.preventDefault();
       const query = new URLSearchParams();
       new FormData(form, event.submitter).forEach((value, name) => {
         if (typeof value === 'string') query.append(name, value);
       });
-      router.replace(`${action.pathname}?${query.toString()}`);
+      router.replace(`${window.location.pathname}?${query.toString()}`);
     };
     document.addEventListener('submit', onSubmit);
     return () => document.removeEventListener('submit', onSubmit);

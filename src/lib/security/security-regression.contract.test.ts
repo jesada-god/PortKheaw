@@ -523,11 +523,11 @@ describe('web security', () => {
   it('sets every header on every response the middleware returns', () => {
     // A refusal that skips the headers is a refusal served without a CSP.
     const returns = middleware.match(
-      /return (?!withSecurityHeaders|redirectCarryingSession|NextResponse\.next\(\{ request: \{ headers \} \}\))[^;]*Response[^;]*;/g,
+      /return (?!withSecurityHeaders|redirectCarryingSession|NextResponse\.(?:next\(|rewrite\(url, )\{ request: \{ headers \} \}\))[^;]*Response[^;]*;/g,
     ) ?? [];
     expect(returns).toEqual([]);
     /*
-     * The one construction the pattern above excuses is the nonce pass-through
+     * What the pattern above excuses is the two forms of the nonce pass-through
      * helper, which exists to put the nonce on the *request* so the layout and
      * the framework can read it. It is never itself an exit — every caller hands
      * its result to `withSecurityHeaders` — so returning it bare would be a page
