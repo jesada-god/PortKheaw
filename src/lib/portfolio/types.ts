@@ -206,6 +206,10 @@ export interface PortfolioSummary {
    * calculated summary carries it.
    */
   returnBasis?: number;
+  /** Set when `totalGainPercent` is growth without deposits and withdrawals — see `growth.ts`. */
+  growth?: PortfolioGrowth;
+  /** How many transactions, in ledger order, belong to cycles already closed off. */
+  closedTransactionCount?: number;
   /** Profit (or loss) closed off by earlier cycles, kept out of `totalGain`. */
   previousCyclesGain?: number;
   /** When the current cycle began, or null if the portfolio never went flat. */
@@ -238,6 +242,15 @@ export interface MarketPriceInput {
    * always did and gets the live behaviour it always got.
    */
   daySnapshot?: import('./day-change').DaySnapshotInput | null;
+}
+
+/**
+ * Growth locked in up to the last deposit or withdrawal, and what the portfolio was
+ * worth right after it. Worth V now, it has grown by `factor × V / base − 1`.
+ */
+export interface PortfolioGrowth {
+  factor: number;
+  base: number;
 }
 
 /** One finished investment cycle: from its start until the portfolio went flat. */

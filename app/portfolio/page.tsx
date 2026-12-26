@@ -3,6 +3,7 @@ import Header from '@/src/components/layout/Header';
 import { PortfolioClient } from '@/src/components/portfolio/PortfolioClient';
 import { InstrumentLogoProvider } from '@/src/components/instruments/InstrumentLogoProvider';
 import { createClient } from '@/src/lib/supabase/server';
+import { loadPortfolioGrowth } from '@/src/lib/portfolio/growth-service';
 import { PortfolioRepository } from '@/src/lib/portfolio/repository';
 import { getFxRate } from '@/src/lib/market-data/fx/service';
 import { loadPortfolioPrices } from '@/src/lib/overview/service';
@@ -153,6 +154,8 @@ export default async function PortfolioPage() {
     if (contractSymbol) quote.daySnapshot = daySnapshots.get(contractSymbol.toUpperCase()) ?? null;
   }
 
+  const growth = await loadPortfolioGrowth({ portfolios, marketPrices: Object.fromEntries(quotes), optionQuotes });
+
   await Promise.allSettled(targets.filter((target) => target.enabled && !target.triggeredAt).map(async (target) => {
     const position = optionPreviews.get(target.portfolioId)?.positions
       .find((item) => item.contractSymbol === target.contractSymbol && item.status === 'open');
@@ -169,6 +172,7 @@ export default async function PortfolioPage() {
         aggregateGoal={aggregateGoal}
         marketPrices={hideDataSources(Object.fromEntries(quotes))}
         optionQuotes={hideDataSources(optionQuotes)}
+        growth={growth}
         optionTargets={targets}
         recentlyDeleted={recentlyDeleted}
         fx={hideDataSources(fx)}

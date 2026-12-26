@@ -1,4 +1,5 @@
 import { fixed, fixedMultiply, fixedPercent, fixedToNumber } from '../money/fixed';
+import { growthPercent } from './growth';
 import type { MarketPriceInput, PortfolioSummary } from './types';
 
 export interface LiveHoldingPrice {
@@ -74,7 +75,9 @@ export function revaluePortfolioSummary(
     unrealizedGain: add(summary.unrealizedGain, value),
     totalValue,
     totalGain,
-    totalGainPercent: totalGain === null || basis <= 0
+    totalGainPercent: summary.growth && totalValue !== null
+      ? growthPercent(summary.growth, totalValue)
+      : totalGain === null || basis <= 0
       ? summary.totalGainPercent
       : fixedToNumber(fixedPercent(fixed(totalGain), fixed(basis))),
     todayChange,

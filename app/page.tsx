@@ -18,6 +18,7 @@ import {
   loadMarketBreadthSnapshot,
   warmMarketBreadth,
 } from '@/src/lib/overview/market-breadth';
+import { loadPortfolioGrowth } from '@/src/lib/portfolio/growth-service';
 import { buildOverviewPortfolio } from '@/src/lib/overview/portfolio-summary';
 import { marketSession } from '@/src/lib/market-data/market-session';
 import { loadDailySnapshots } from '@/src/lib/market-data/daily-snapshot';
@@ -292,6 +293,7 @@ export default async function Home() {
     optionQuotes,
     evaluatedAt: generatedAt,
     session: portfolioSession,
+    growth: await loadPortfolioGrowth({ portfolios, marketPrices, optionQuotes, now: overviewNow }),
   });
   /*
    * "สิ่งที่ควรรู้เร็ว ๆ นี้" — assembled from state this render already has.

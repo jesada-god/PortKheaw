@@ -151,9 +151,9 @@ function moodMessage(mood: PortfolioMascotMood): string {
  * Kheaw's mood is how the PORTFOLIO is doing: its gain or loss on the money put in.
  *
  * Never the day's move, so one red session does not make him cry over a portfolio
- * that is well up. And never the money itself: `totalGainPercent` leaves deposits
- * and withdrawals out of the gain, so putting money in cannot cheer him up and
- * taking it out cannot upset him.
+ * that is well up. And never the money itself: `totalGainPercent` is growth without
+ * deposits and withdrawals (`growth.ts`), so putting money in or taking it out
+ * cannot change his face.
  */
 export function resolvePortfolioMascotState({ totalReturnPct }: {
   totalReturnPct: number | null;

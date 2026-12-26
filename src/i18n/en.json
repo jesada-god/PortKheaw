@@ -1951,7 +1951,7 @@
  "จะบันทึกเป็น": "Will be recorded as",
  "เติมเงินเข้าพอร์ต": "Deposit into portfolio",
  "ถอนเงินออกจากพอร์ต": "Withdrawal from portfolio",
- "จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง และเงินเข้า–ออกนี้ไม่ถูกนับเป็นกำไรหรือขาดทุน": "The shares, contracts and cost of the assets you hold won't change, and this cash movement isn't counted as profit or loss",
+ "จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง และเงินเข้า–ออกนี้ไม่ถูกนับเป็นกำไรหรือขาดทุน ทั้งจำนวนเงินและ % การเติบโต": "The shares, contracts and cost of the assets you hold won't change, and this cash movement isn't counted as profit or loss, in money or in growth %",
  "ตอนนี้ถอนได้สูงสุด": "You can withdraw up to",
  "ทำให้ยอดต่ำสุดที่ปรับได้คือ": ", so the lowest balance you can set is",
  "หากต้องการต่ำกว่านี้ ให้ขายสินทรัพย์ก่อน หรือแก้รายการใน Transaction Ledger": ". To go lower, sell assets first or edit entries in the Transaction Ledger",

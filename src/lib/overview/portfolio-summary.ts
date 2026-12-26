@@ -1,5 +1,7 @@
 import { aggregatePortfolioSummaries, portfolioValuationCoverage } from '@/src/lib/portfolio/aggregate';
 import { calculatePortfolio } from '@/src/lib/portfolio/calculations';
+import { withGrowth } from '@/src/lib/portfolio/growth';
+import type { PortfolioGrowthSet } from '@/src/lib/portfolio/growth-service';
 import type {
   MarketPriceInput,
   PortfolioGoal,
@@ -38,10 +40,17 @@ export function buildOverviewPortfolio(input: {
     in Bangkok sees the exchange's answer rather than their own clock's.
   */
   session?: MarketSession;
+  /** Without it the return is the simple percentage of the most money held. */
+  growth?: PortfolioGrowthSet;
 }): PortfolioOverview {
   const summaries = input.portfolios.map((portfolio) =>
-    calculatePortfolio(portfolio.transactions, input.marketPrices, input.optionQuotes, undefined, input.session));
-  const aggregate = summaries.length ? aggregatePortfolioSummaries(summaries) : null;
+    withGrowth(
+      calculatePortfolio(portfolio.transactions, input.marketPrices, input.optionQuotes, undefined, input.session),
+      input.growth?.byPortfolio[portfolio.id],
+    ));
+  const aggregate = summaries.length
+    ? withGrowth(aggregatePortfolioSummaries(summaries), input.growth?.aggregate)
+    : null;
   const preferred = input.portfolios.find((portfolio) => !portfolio.archivedAt)
     ?? input.portfolios[0]
     ?? null;

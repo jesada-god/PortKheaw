@@ -92,6 +92,32 @@ export async function loadDailySnapshots(
   return found;
 }
 
+/**
+ * The closes of particular sessions, keyed `SYMBOL|date`. Exact dates only: a gap stays
+ * a gap, and the caller decides what stands in for it. Needs the service-role client.
+ */
+export async function loadSessionCloses(
+  client: Client,
+  symbols: readonly string[],
+  dates: readonly string[],
+): Promise<Map<string, number>> {
+  const found = new Map<string, number>();
+  const unique = [...new Set(symbols.map((symbol) => symbol.toUpperCase()))];
+  // One request never asks for more rows than the API returns in one answer (1,000).
+  const requests = chunk(unique, 30).flatMap((group) => chunk(dates, 30).map((days) => ({ group, days })));
+  for (const batch of chunk(requests, 6)) {
+    await Promise.all(batch.map(async ({ group, days }) => {
+      const { data, error } = await client.from('daily_snapshot').select('symbol, date, close').in('symbol', group).in('date', days);
+      if (error || !data) return;
+      for (const row of data) {
+        const close = Number(row.close);
+        if (Number.isFinite(close) && close > 0) found.set(`${row.symbol}|${row.date}`, close);
+      }
+    }));
+  }
+  return found;
+}
+
 export interface CapturedClose {
   symbol: string;
   close: number;

@@ -271,7 +271,7 @@ export function PortfolioValueSheet({
         </dl>
         <p className="mt-3 flex gap-1.5 text-xs leading-5 text-[var(--text-muted)]">
           <Info aria-hidden="true" className="mt-0.5 shrink-0" size={13} />
-          <span>จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง และเงินเข้า–ออกนี้ไม่ถูกนับเป็นกำไรหรือขาดทุน</span>
+          <span>จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง และเงินเข้า–ออกนี้ไม่ถูกนับเป็นกำไรหรือขาดทุน ทั้งจำนวนเงินและ % การเติบโต</span>
         </p>
       </div>
 

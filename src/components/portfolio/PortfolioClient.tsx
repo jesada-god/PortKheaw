@@ -41,6 +41,8 @@ import { useToast } from '@/src/components/ui/Toast';
 import { calculatePortfolio } from '@/src/lib/portfolio/calculations';
 import { listSymbols, portfolioPriceHealth } from '@/src/lib/portfolio/price-health';
 import { dividendTaxKey, withholdingTaxNote } from '@/src/lib/portfolio/dividend-tax';
+import { withGrowth } from '@/src/lib/portfolio/growth';
+import type { PortfolioGrowthSet } from '@/src/lib/portfolio/growth-service';
 import { aggregatePortfolioSummaries, calculateGoalProgress } from '@/src/lib/portfolio/aggregate';
 import { addAssetDestinationId, portfolioAcceptsAsset } from '@/src/lib/portfolio/add-asset';
 import { assetCategoryForSymbol, buildAssetCategories, type AssetCategoryKey } from '@/src/lib/portfolio/asset-categories';
@@ -173,6 +175,7 @@ type Screen =
 export function PortfolioClient({
   portfolios,
   aggregateGoal,
+  growth,
   marketPrices,
   optionQuotes,
   optionTargets,
@@ -188,6 +191,8 @@ export function PortfolioClient({
 }: {
   portfolios: PortfolioRecord[];
   aggregateGoal: PortfolioGoal;
+  /** Growth without deposits and withdrawals, up to the last of them. */
+  growth?: PortfolioGrowthSet;
   marketPrices: Record<string, MarketPriceInput | null>;
   optionQuotes: Record<string, OptionQuoteInput | null>;
   optionTargets: OptionTarget[];
@@ -267,9 +272,9 @@ export function PortfolioClient({
   const renderedSummaries = useMemo(
     () => Object.fromEntries(portfolios.map((item) => [
       item.id,
-      calculatePortfolio(item.transactions, prices, optionQuotes, undefined, renderedSession),
+      withGrowth(calculatePortfolio(item.transactions, prices, optionQuotes, undefined, renderedSession), growth?.byPortfolio[item.id]),
     ])),
-    [optionQuotes, portfolios, prices, renderedSession],
+    [growth, optionQuotes, portfolios, prices, renderedSession],
   );
   // The largest first: a very long list only follows its first thirty live.
   const heldSymbols = useMemo(() => [...new Set(Object.values(renderedSummaries)
@@ -289,10 +294,10 @@ export function PortfolioClient({
       const now = withLiveInputs(prices, livePrices);
       return Object.fromEntries(portfolios.map((item) => [
         item.id,
-        calculatePortfolio(item.transactions, now, optionQuotes, undefined, renderedSession),
+        withGrowth(calculatePortfolio(item.transactions, now, optionQuotes, undefined, renderedSession), growth?.byPortfolio[item.id]),
       ]));
     },
-    [livePrices, optionQuotes, portfolios, prices, renderedSession, renderedSummaries],
+    [growth, livePrices, optionQuotes, portfolios, prices, renderedSession, renderedSummaries],
   );
   /** What a holding is sorted by: the rendered figures, so no row moves under the reader's thumb. */
   const sortable = (portfolioId: string, holding: HoldingSummary) => {
@@ -324,8 +329,8 @@ export function PortfolioClient({
    * its own.
    */
   const aggregateSummary = useMemo(
-    () => aggregatePortfolioSummaries(portfolios.map((item) => summaries[item.id])),
-    [portfolios, summaries],
+    () => withGrowth(aggregatePortfolioSummaries(portfolios.map((item) => summaries[item.id])), growth?.aggregate),
+    [growth, portfolios, summaries],
   );
   const dayCopy = useMemo(
     () => aggregateSummary.todayChange !== null && aggregateSummary.todayChangeSource !== null

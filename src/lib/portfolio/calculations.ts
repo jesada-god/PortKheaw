@@ -25,7 +25,8 @@ import type {
 } from './types';
 import { isWithholdingTax } from './dividend-tax';
 
-function ordered(transactions: PortfolioTransaction[]) {
+/** Ledger order: when it happened, then when it was entered. */
+export function orderedTransactions(transactions: readonly PortfolioTransaction[]) {
   return [...transactions].sort((left, right) =>
     (left.occurredAtTime ?? left.occurredAt).localeCompare(right.occurredAtTime ?? right.occurredAt)
     || left.createdAt.localeCompare(right.createdAt)
@@ -181,11 +182,12 @@ export function calculatePortfolio(
     (`cyclePeak`), not against net deposits, so taking money out never inflates
     it: +200 on a 1,000 stake stays +20% after 700 of it is withdrawn.
   */
-  const orderedTransactions = ordered(transactions);
+  const ledger = orderedTransactions(transactions);
   const hasOptionTransactions = transactions.some((transaction) => transaction.contractSymbol != null);
   let resetInvested = 0n;
   let resetCash = 0n;
   let cyclePeak = 0n;
+  let closedTransactionCount = 0;
   let previousCyclesGain = 0n;
   let cycleStartedAt: string | null = null;
   const CYCLE_FLAT_CASH = decimal('0.01');
@@ -220,20 +222,20 @@ export function calculatePortfolio(
     || transaction.type === 'exercise'
     || transaction.type === 'assignment';
 
-  orderedTransactions.forEach((transaction, index) => {
+  ledger.forEach((transaction, index) => {
     applyTransaction(transaction);
     const netInvested = netDeposited + netTransferred;
     if (isCashOutflow(transaction) && [...states.values()].every((state) => state.quantity === 0n)) {
       let totalCash = cash;
       let openContracts = false;
       if (hasOptionTransactions) {
-        const prefix = calculateOptionLedger(orderedTransactions.slice(0, index + 1), {}, today, session);
+        const prefix = calculateOptionLedger(ledger.slice(0, index + 1), {}, today, session);
         totalCash += decimal(prefix.cashFlow);
         openContracts = prefix.positions.some((position) => position.status === 'open');
       }
       if (!openContracts && totalCash <= CYCLE_FLAT_CASH) {
         const endedAt = transaction.occurredAtTime ?? transaction.occurredAt;
-        const first = orderedTransactions[0];
+        const first = ledger[0];
         cycles.push({
           startedAt: cycleStartedAt ?? (first.occurredAtTime ?? first.occurredAt),
           endedAt,
@@ -243,6 +245,7 @@ export function calculatePortfolio(
         previousCyclesGain = totalCash - netInvested;
         resetInvested = netInvested;
         resetCash = totalCash;
+        closedTransactionCount = index + 1;
         cyclePeak = totalCash > 0n ? totalCash : 0n;
         cycleStartedAt = transaction.occurredAtTime ?? transaction.occurredAt;
         return;
@@ -576,6 +579,7 @@ export function calculatePortfolio(
     totalGainPercent: totalGainFixed === null || cyclePeak <= 0n ? null : number(fixedPercent(totalGainFixed, cyclePeak)),
     returnBasis: number(cyclePeak),
     previousCyclesGain: number(previousCyclesGain),
+    closedTransactionCount,
     cycleStartedAt,
     cycles,
     realizedByYear,
