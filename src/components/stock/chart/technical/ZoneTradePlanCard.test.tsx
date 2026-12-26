@@ -45,6 +45,12 @@ it('opens with one caveat that carries the entry zone’s own record', async () 
   expect(at('sr-plan-limits').textContent).toMatch(/กระโดดข้าม stop.*ค่าธรรมเนียม/);
 });
 
+it('never sets hold odds beside a stop: they count closes, a stop does not wait for one', async () => {
+  await render({ entryRow: toSupplyDemandRow(ENTRY, true, 5) });
+  expect(host.textContent).not.toContain('โอกาส');
+  expect(at('sr-backtest-disclaimer').textContent).toMatch(/^ผลทดสอบย้อนหลัง.*ไม่กำไรหลังหักต้นทุน/);
+});
+
 it('lists four prices from the highest down, with reward-to-risk after each target', async () => {
   await render();
   expect([...host.querySelectorAll('dl > div')].map((row) => row.textContent)).toEqual([

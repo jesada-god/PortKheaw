@@ -244,6 +244,21 @@ describe('Stock Detail → Chart section order', () => {
     await act(async () => root.unmount());
   });
 
+  it('shows hold odds only on daily bars of a US stock, where they were measured', async () => {
+    const histories = async (overrides: Partial<Parameters<typeof props>[0]>) => {
+      const { host, root } = mount();
+      await act(async () => root.render(<TechnicalAnalysisChart {...props({ preferences: DEFAULT_CHART_PREFERENCES, ...overrides })} />));
+      await act(async () => { await Promise.resolve(); });
+      const texts = [...host.querySelectorAll('[data-testid^="sr-zone-"][data-testid$="-history"]')].map((node) => node.textContent!);
+      await act(async () => root.unmount());
+      expect(texts.length).toBeGreaterThan(0);
+      return texts.join(' ');
+    };
+    expect(await histories({ usEquity: true, interval: '1D' })).toMatch(/โอกาส(รับ|ต้าน)อยู่ ~\d+%/);
+    expect(await histories({ usEquity: false, interval: '1D' })).not.toContain('โอกาส');
+    expect(await histories({ usEquity: true, interval: 'Week' })).not.toContain('โอกาส');
+  });
+
   it('builds Supply/Demand zones from the displayed bars, sided by the accepted price, with no time estimate', async () => {
     const { host, root } = mount();
     await act(async () => root.render(<TechnicalAnalysisChart {...props({ preferences: DEFAULT_CHART_PREFERENCES })} />));

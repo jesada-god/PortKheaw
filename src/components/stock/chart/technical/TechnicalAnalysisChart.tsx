@@ -362,9 +362,11 @@ export function TechnicalAnalysisChart({
   // of this panel. Without `chart.sr.context` the rows and chart labels carry
   // only each zone's range, role and distance; nothing withheld reaches the DOM.
   const contextEntitled = can('chart.sr.context');
+  // Hold odds were measured on daily bars of US-listed names and nowhere else.
+  const oddsAtr = usEquity && interval === '1D' && zoneResult.status === 'available' ? zoneResult.atr : null;
   const srRows = useMemo<SupplyDemandRow[]>(
-    () => zones.map((zone) => toSupplyDemandRow(zone, contextEntitled)),
-    [zones, contextEntitled],
+    () => zones.map((zone) => toSupplyDemandRow(zone, contextEntitled, oddsAtr)),
+    [zones, contextEntitled, oddsAtr],
   );
   // The long plan (entry at Demand, stop below it, targets at Supply) is S/R
   // Context too: without the capability it is neither computed nor drawn.

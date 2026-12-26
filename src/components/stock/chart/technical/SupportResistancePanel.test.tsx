@@ -98,6 +98,35 @@ describe('SupportResistancePanel — Supply / Demand zones', () => {
     expect(text({ role: 'supply', origin: 'demand', isFlipped: true, touches: 2, heldCount: 1, brokenCount: 1 })).toBe('ต้านอยู่ 1 จาก 2 ครั้ง');
   });
 
+  it('shows the measured odds in place of the count, and says they are not a chance of profit', async () => {
+    const ATR = 5;
+    const rows = ZONES.map((item) => toSupplyDemandRow(item, true, ATR));
+    const view = mount();
+    await view.render(panel(true, { rows, selectedId: 'r1' }));
+    const history = (id: string) => view.host.querySelector(`[data-testid="sr-zone-${id}-history"]`)?.textContent;
+    expect(history('supply-2')).toBe('โอกาสต้านอยู่ ~75%');
+    // Three holds in six, yet the odds come from thickness alone.
+    expect(history('supply-1')).toBe('โอกาสต้านอยู่ ~65%');
+    // Never tested is no longer a blank: thickness is known from the first day.
+    expect(history('demand-1')).toBe('โอกาสรับอยู่ ~65%');
+    expect(view.host.querySelector('[data-testid="sr-odds-note"]')?.textContent).toBe('โอกาสนับเมื่อราคามาถึงโซน ไม่ใช่โอกาสได้กำไร');
+
+    await act(async () => view.host.querySelector<HTMLButtonElement>('button[aria-label="ดูรายละเอียด โซนต้าน 1"]')!.click());
+    const dialog = view.host.querySelector('[role="dialog"]')!.textContent!;
+    for (const part of ['โอกาสต้านอยู่~65%', 'ชนทั้งหมด6', 'ภายใน 10 วันทำการ', 'แนวสุ่มที่หนาเท่ากันก็อยู่บ่อยพอกัน']) expect(dialog).toContain(part);
+    // Two percentages for one zone would contradict each other.
+    expect(dialog).not.toContain('อัตราต้านอยู่');
+    await view.unmount();
+  });
+
+  it('gives no odds inside the zone, for other bars, or to a reader without S/R Context', () => {
+    const inside = toSupplyDemandRow(zone({ role: 'active' }), true, 5);
+    expect(inside.context?.odds).toEqual({ pct: null });
+    expect(zoneHistoryText(inside)).toBe('กำลังทดสอบ');
+    expect(toSupplyDemandRow(zone({}), true).context?.odds).toBeNull();
+    expect(toSupplyDemandRow(zone({}), false, 5).context).toBeNull();
+  });
+
   it('says how far, or that the price is inside', () => {
     expect(zoneDistanceText({ role: 'supply', distancePct: 18.4 })).toBe('ขึ้นอีก 18%');
     expect(zoneDistanceText({ role: 'demand', distancePct: -9.8 })).toBe('ลงอีก 10%');

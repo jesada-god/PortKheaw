@@ -4,7 +4,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { DetailPopover } from '@/src/components/ui/DetailPopover';
 import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
-import type { ConfluenceTag, SRZone, ZoneOrigin, ZoneRole } from '@/src/lib/analytics/supply-demand';
+import { HOLD_ODDS_BARS, zoneHoldOddsPct, type ConfluenceTag, type SRZone, type ZoneOrigin, type ZoneRole } from '@/src/lib/analytics/supply-demand';
 import { GLOSSARY } from '@/src/lib/analytics/glossary';
 import { thaiBarDay } from '@/src/lib/analytics/trading-day';
 import { findZoneAlert } from '@/src/lib/alerts/zone-alert';
@@ -27,6 +27,11 @@ export interface SupplyDemandZoneContext {
   lastTestedDate: string | null;
   confluences: ConfluenceTag[];
   mergedCount: number;
+  /**
+   * How often a zone this thick held once reached. Absent where it was never
+   * tested (other bars, other markets); `pct` is null while price is inside.
+   */
+  odds: { pct: number | null } | null;
 }
 
 export interface SupplyDemandRow {
@@ -50,8 +55,11 @@ export interface SupplyDemandRow {
 /**
  * The card row for a zone. Without `chart.sr.context` the score, statistics and
  * tags are not copied into the row at all, so nothing withheld reaches the DOM.
+ * `oddsAtr` is the ATR the zones were built with, given only for daily bars of a
+ * US stock: the odds were measured nowhere else.
  */
-export function toSupplyDemandRow(zone: SRZone, contextEntitled: boolean): SupplyDemandRow {
+export function toSupplyDemandRow(zone: SRZone, contextEntitled: boolean, oddsAtr: number | null = null): SupplyDemandRow {
+  const pct = oddsAtr == null ? null : zoneHoldOddsPct(zone, oddsAtr);
   return {
     id: zone.id,
     role: zone.role,
@@ -71,6 +79,7 @@ export function toSupplyDemandRow(zone: SRZone, contextEntitled: boolean): Suppl
       lastTestedDate: zone.lastTestedDate,
       confluences: zone.confluences,
       mergedCount: zone.mergedCount,
+      odds: pct == null ? null : { pct: zone.role === 'active' ? null : pct },
     } : null,
   };
 }
@@ -94,10 +103,15 @@ function verbs(row: Pick<SupplyDemandRow, 'role' | 'origin'>): { hold: string; f
   return zoneSide(row) === 'demand' ? { hold: 'รับอยู่', failure: 'หลุด' } : { hold: 'ต้านอยู่', failure: 'ทะลุ' };
 }
 
-/** `ต้านอยู่ 1 จาก 4 ครั้ง`: a count of what happened, never a rate or a chance. */
+/**
+ * `โอกาสต้านอยู่ ~65%` where that was measured. A bare `ต้านอยู่ 1 จาก 4 ครั้ง`
+ * reads as 25% odds, while such zones went on to hold about two times in three;
+ * it stays only where there is nothing better to say.
+ */
 export function zoneHistoryText(row: SupplyDemandRow): string {
   const context = row.context;
   if (!context) return '';
+  if (context.odds) return context.odds.pct == null ? 'กำลังทดสอบ' : `โอกาส${verbs(row).hold} ~${context.odds.pct}%`;
   if (context.touches === 0) return 'ยังไม่เคยทดสอบ';
   const finished = context.touches - context.pendingCount;
   return finished === 0 ? 'กำลังทดสอบครั้งแรก' : `${verbs(row).hold} ${context.heldCount} จาก ${finished} ครั้ง`;
@@ -198,6 +212,9 @@ export function SupportResistancePanel({
         </div>
       )}
       <div className="mt-4 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+        {rows.some((row) => row.context?.odds?.pct != null) && (
+          <p className="mb-1" data-testid="sr-odds-note">โอกาสนับเมื่อราคามาถึงโซน ไม่ใช่โอกาสได้กำไร</p>
+        )}
         {rows.length > 0 && 'แตะโซนเพื่อเน้นบนกราฟและตั้งเตือน '}
         <DetailPopover triggerLabel="ดูที่มาของโซนรับ–ต้าน" title="โซนรับ–ต้านคืออะไร" testId="sr-provenance-trigger">
           <span className="mt-2 block space-y-2 text-[13px] leading-relaxed text-[var(--text-secondary)]">
@@ -299,30 +316,39 @@ function ZoneDetails({ row, basisLabel }: { row: SupplyDemandRow; basisLabel: st
   const name = row.role === 'active' ? zoneShortName(row) : `โซน${zoneShortName(row)}`;
   const tags = zoneTagLabels(row);
   const finished = context.touches - context.pendingCount;
+  const odds = context.odds;
   const facts: [string, ReactNode][] = [
+    ...(odds?.pct != null ? [[`โอกาส${hold}`, `~${odds.pct}%`] as [string, ReactNode]] : []),
     ['ชนทั้งหมด', context.touches],
     [hold, context.heldCount],
     [failure, context.brokenCount],
     ...(context.pendingCount > 0 ? [['กำลังทดสอบ', context.pendingCount] as [string, ReactNode]] : []),
-    ...(finished >= MIN_TESTS_FOR_RATE && context.holdRatePct != null ? [[`อัตรา${hold}`, `${Math.round(context.holdRatePct)}%`] as [string, ReactNode]] : []),
+    ...(!odds && finished >= MIN_TESTS_FOR_RATE && context.holdRatePct != null ? [[`อัตรา${hold}`, `${Math.round(context.holdRatePct)}%`] as [string, ReactNode]] : []),
     ['อยู่ในโซนล่าสุด', thaiDate(context.lastTestedDate) ?? '—'],
     ['แท่งที่ใช้', basisLabel],
     ...(tags.length ? [['สิ่งที่อยู่ตรงโซน', tags.join(', ')] as [string, ReactNode]] : []),
   ];
   return (
     <DetailPopover triggerLabel={`ดูรายละเอียด ${name}`} dialogLabel={`รายละเอียด ${name}`} title={`${name} ${range(row)}`} align="start">
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+      {/* The row keeps its date and this button on one line; the text in here must wrap. */}
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 whitespace-normal text-sm">
         {facts.map(([label, fact]) => [
           <dt key={label} className="text-[var(--text-muted)]">{label}</dt>,
           <dd key={`${label}-value`} className="text-right tabular-nums text-[var(--text)]">{fact}</dd>,
         ])}
       </dl>
-      <div className="mt-3 space-y-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">
+      <div className="mt-3 space-y-1 whitespace-normal text-[13px] leading-relaxed text-[var(--text-secondary)]">
+        {odds?.pct != null && (
+          <>
+            <p><b>{`โอกาส${hold}`}</b> {`= เมื่อราคามาถึงโซน จะปิดกลับออกไปฝั่งเดิมภายใน ${HOLD_ODDS_BARS} วันทำการโดยไม่ปิดทะลุ`}</p>
+            <p>คิดจากความหนาของโซน โซนหนาทะลุยากกว่า แนวสุ่มที่หนาเท่ากันก็อยู่บ่อยพอกัน จึงไม่ใช่โอกาสได้กำไร</p>
+          </>
+        )}
         <p><b>ชน</b> = ราคากลับเข้ามาในโซนหลังจากออกไปแล้ว</p>
         <p><b>{hold}</b> = ปิดกลับออกไปฝั่งเดิมภายใน 3 แท่งโดยไม่ปิดทะลุ</p>
         <p><b>{failure}</b> = ราคาปิดทะลุอีกฝั่งของโซน</p>
         <p>นับจากขอบโซนที่รู้ ณ วันนั้น ไม่ใช้ขอบที่ขยายภายหลัง</p>
-        <p>สถิติข้างบนคือประวัติของโซนนี้ ไม่ใช่โอกาสที่จะรับ/ต้านได้ในครั้งหน้า</p>
+        <p>{odds ? 'จำนวนครั้งคือประวัติของโซนนี้ ไม่ได้นำมาคิดโอกาส' : 'สถิติข้างบนคือประวัติของโซนนี้ ไม่ใช่โอกาสที่จะรับ/ต้านได้ในครั้งหน้า'}</p>
       </div>
     </DetailPopover>
   );

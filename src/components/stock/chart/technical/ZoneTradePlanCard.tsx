@@ -43,7 +43,9 @@ export function ZoneTradePlanCard({ plan, currency, entryRow = null, position = 
   const [riskPercent, setRiskPercent] = useState<number>(1);
   const capitalId = useId();
   const riskId = useId();
-  const history = entryRow?.context ? `โซนรับที่ใช้เข้า${zoneHistoryText(entryRow)} · ` : '';
+  // The odds count closes, while this plan's stop is hit within the day: quoted
+  // here they would read as the trade's chance of surviving, so they are left out.
+  const history = entryRow?.context && !entryRow.context.odds ? `โซนรับที่ใช้เข้า${zoneHistoryText(entryRow)} · ` : '';
   const warning = (
     <p className="text-sm leading-relaxed text-[var(--text-secondary)]" data-testid="sr-backtest-disclaimer">{history}{ZONE_BACKTEST_FINDING}</p>
   );
