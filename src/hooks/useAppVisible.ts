@@ -6,8 +6,8 @@ import { useSyncExternalStore } from 'react';
  * Tracks whether the browser TAB is currently visible — deliberately independent
  * of window/OS focus.
  *
- * This is the correct gate for a live market WebSocket. {@link useAppActive} also
- * requires `document.hasFocus()`, which turns to `false` the instant focus moves
+ * This is the correct gate for a live market WebSocket and for loading market data.
+ * Do not add `document.hasFocus()` to it: that turns to `false` the instant focus moves
  * to another window on the same visible screen — the DevTools/console panel, a
  * split-screen app, a second monitor, or the OS taskbar. Gating the live socket on
  * that signal tore the connection down (a bare `close()` → code 1005) the moment a

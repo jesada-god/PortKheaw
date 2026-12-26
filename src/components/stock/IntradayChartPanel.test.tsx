@@ -17,8 +17,6 @@ vi.mock('next/dynamic', () => ({
   },
 }));
 
-vi.mock('@/src/hooks/useAppActive', () => ({ useAppActive: () => true }));
-
 import { MarketCandleChartPanel } from './IntradayChartPanel';
 
 const START = 1_700_000_000;
@@ -274,6 +272,56 @@ describe('MarketCandleChartPanel request lifecycle', () => {
     expect(metadata.textContent).not.toMatch(/yahoo|provider|delayed|real-time|alpaca|IEX|Underlying/i);
     expect(host.querySelector('[data-testid="data-provenance"]')).toBeNull();
     expect(host.querySelector('[data-testid="chart-history-detail"]')).toBeNull();
+    await act(async () => root.unmount());
+  });
+
+  it('loads the chart while the window is on screen but not focused', async () => {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+    const answer = deferred<Response>();
+    const fetchMock = vi.fn<typeof fetch>(() => answer.promise);
+    vi.stubGlobal('fetch', fetchMock);
+    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+    await act(async () => root.render(<MarketCandleChartPanel {...props()} />));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { answer.resolve(response(yahooEnvelope('AAPL', '5m'))); });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="ported-chart-renderer"]')).not.toBeNull());
+
+    // Clicking into another window and back neither clears the chart nor reloads it.
+    await act(async () => { window.dispatchEvent(new Event('blur')); });
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    expect(host.querySelector('[data-testid="ported-chart-renderer"]')).not.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it('waits in a hidden tab with a placeholder, then loads by itself when shown', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const fetchMock = vi.fn<typeof fetch>(async () => response(yahooEnvelope('AAPL', '5m')));
+    vi.stubGlobal('fetch', fetchMock);
+    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+    await act(async () => root.render(<MarketCandleChartPanel {...props()} />));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(host.querySelector('.h-\\[420px\\]')).not.toBeNull();
+
+    visibility.mockReturnValue('visible');
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="ported-chart-renderer"]')).not.toBeNull());
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+  });
+
+  it('keeps saying why there is no chart while a rate limit counts down', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({
+      data: null, error: { code: 'rate-limited', message: 'upstream detail', retryable: true },
+    }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '30' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+    await act(async () => root.render(<MarketCandleChartPanel {...props()} />));
+    for (let i = 0; i < 5; i += 1) await act(async () => { await new Promise((done) => setTimeout(done, 5)); });
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('จำกัดอัตราการเรียก');
+    expect(alert?.textContent).toMatch(/ลองใหม่ใน (30|29)s/);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     await act(async () => root.unmount());
   });
 });

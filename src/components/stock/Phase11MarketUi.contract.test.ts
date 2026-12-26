@@ -17,7 +17,7 @@ describe('Phase 11 market UI production contract', () => {
     expect(candleChart).toContain('chartRequestKey({ symbol, interval, range, adjusted, session })');
     expect(candleChart).toContain('AbortController');
     expect(candleChart).toContain('generation.current');
-    expect(candleChart).toContain('useAppActive');
+    expect(candleChart).toContain('useAppVisible');
     expect(candleChart).toContain('inflight.current');
     expect(candleChart).not.toMatch(/onPan|onZoom|wheel.*fetch|pointer.*fetch/i);
   });

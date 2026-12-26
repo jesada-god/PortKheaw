@@ -5,7 +5,7 @@
  *
  * The production symptom: a WebSocket opened (101) and subscribed RKLB, then was
  * closed with 1005 the instant the developer clicked into the console — because the
- * socket was gated on {@link useAppActive} (`visible && document.hasFocus()`) and
+ * socket was gated on focus as well (`visible && document.hasFocus()`) and
  * focusing DevTools blurs the window. {@link useAppVisible} decouples the socket
  * from focus: only a genuine tab background/foreground toggles it.
  */

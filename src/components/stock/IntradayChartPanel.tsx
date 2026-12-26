@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { chartRequestKey, planChartRequest, shouldApplyResponse } from './chart-request';
 import { matchesLiveSelection, mergeLiveCandleIntoBars, shouldPollChart } from './live-candle-bridge';
 import { Skeleton } from '@/src/components/ui/Skeleton';
-import { useAppActive } from '@/src/hooks/useAppActive';
+import { useAppVisible } from '@/src/hooks/useAppVisible';
 import {
   normalizedCandleResultSchema,
   type CandleInterval,
@@ -88,7 +88,8 @@ export function MarketCandleChartPanel(props: Props) {
     preferences, onSelectInterval, onSelectRange, onToggleFavoriteInterval, onToggleFavoriteRange,
     onChartType, onToggle, onTabChange, footerControls,
   } = props;
-  const appActive = useAppActive();
+  // Visible, not focused: a chart on screen beside another window still has to load.
+  const appVisible = useAppVisible();
   // When the current selection is the exact bucket the shared market source
   // streams, the chart consumes that single accepted candle instead of running a
   // duplicate history poll. The Yahoo history still loads exactly once below.
@@ -115,7 +116,7 @@ export function MarketCandleChartPanel(props: Props) {
   }, [cooldownUntil]);
 
   const request = useCallback(async (force = false) => {
-    if (!active || !appActive) return;
+    if (!active || !appVisible) return;
     if (!navigator.onLine) { setError({ code: 'offline', message: 'ไม่มีอินเทอร์เน็ต จึงยังโหลดแท่งราคาไม่ได้', retryable: true }); return; }
     const plan = planChartRequest({
       force,
@@ -130,7 +131,12 @@ export function MarketCandleChartPanel(props: Props) {
       return;
     }
     if (plan === 'join-inflight') return inflight.current.get(requestKey);
-    if (plan === 'wait-cooldown') return;
+    if (plan === 'wait-cooldown') {
+      // Starting the cooldown re-runs the load effect, which clears the error that
+      // caused it. Say why there is no chart instead of leaving the area empty.
+      setError({ code: 'rate-limited', message: limitationMessage('rate-limited'), retryable: true });
+      return;
+    }
     const requestGeneration = ++generation.current;
     abort.current?.abort();
     const controller = new AbortController();
@@ -149,7 +155,7 @@ export function MarketCandleChartPanel(props: Props) {
         const payload = await response.json() as Envelope;
         if (!response.ok) {
           const retry = Number(response.headers.get('Retry-After') ?? payload.error?.retryAfterSeconds ?? 0);
-          if (retry > 0) setCooldownUntil(Date.now() + retry * 1_000);
+          if (retry > 0) { setNow(Date.now()); setCooldownUntil(Date.now() + retry * 1_000); }
           throw Object.assign(new Error(limitationMessage(payload.error?.code)), {
             code: payload.error?.code,
             retryable: payload.error?.retryable,
@@ -179,7 +185,7 @@ export function MarketCandleChartPanel(props: Props) {
     })().finally(() => inflight.current.delete(requestKey));
     inflight.current.set(requestKey, operation);
     return operation;
-  }, [active, adjusted, appActive, cooldownUntil, interval, range, requestKey, session, symbol]);
+  }, [active, adjusted, appVisible, cooldownUntil, interval, range, requestKey, session, symbol]);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,23 +193,25 @@ export function MarketCandleChartPanel(props: Props) {
       if (cancelled) return;
       setResultState(null);
       setError(null);
-      if (active && appActive) void request();
+      // An aborted request never clears this itself.
+      setLoading(false);
+      if (active && appVisible) void request();
     });
     return () => { cancelled = true; generation.current += 1; abort.current?.abort(); };
-  }, [active, appActive, request, requestKey]);
+  }, [active, appVisible, request, requestKey]);
   useEffect(() => {
     // The shared market source is the single polling loop for the live bucket:
     // when it covers this selection the chart never runs its own recurring poll.
     if (!shouldPollChart({
       active,
-      appActive,
+      appActive: appVisible,
       hasResult: Boolean(result),
       dataStatus: result?.dataStatus ?? '',
       coveredByLiveSource,
     })) return;
     const timer = window.setInterval(() => { void request(true); }, 60_000);
     return () => window.clearInterval(timer);
-  }, [active, appActive, coveredByLiveSource, request, result]);
+  }, [active, appVisible, coveredByLiveSource, request, result]);
   useEffect(() => () => abort.current?.abort(), []);
 
   const prices = useMemo(() => result?.candles.map((bar) => ({
@@ -287,8 +295,8 @@ export function MarketCandleChartPanel(props: Props) {
   // reloads the full chart history (that only happens on a range/interval change).
   const onRefresh = coveredByLiveSource && onLiveRefresh ? onLiveRefresh : () => void request(true);
   const refreshDisabled = coveredByLiveSource
-    ? Boolean(liveRefreshDisabled) || !appActive
-    : loading || cooldown > 0 || !appActive || error?.retryable === false;
+    ? Boolean(liveRefreshDisabled) || !appVisible
+    : loading || cooldown > 0 || !appVisible || error?.retryable === false;
   const refreshLabel = !coveredByLiveSource && cooldown ? `รีเฟรชได้ใน ${cooldown}s` : 'รีเฟรช';
   const warningNotices = presentChartWarnings(result?.warnings ?? []);
   const footer = (
@@ -315,8 +323,10 @@ export function MarketCandleChartPanel(props: Props) {
       {footer}
     </div>
   );
+  // Nothing answered yet, whether or not the request has started.
+  const waiting = !result && !error;
   return <div className="space-y-4" data-testid="market-candle-chart-panel">
-    {loading && !result && <Skeleton className="h-[420px] w-full rounded-xl" />}
+    {waiting && <Skeleton className="h-[420px] w-full rounded-xl" />}
     {error && !loading && <div role="alert" className="flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-amber-500/20 p-4 text-center text-sm text-amber-200"><p>{error.message}</p><p className="mt-1 text-[13px] text-[var(--text-muted)]">แอปจะไม่สร้างหรือประมาณแท่งราคาขึ้นมาแทนข้อมูลจริง</p>{process.env.NODE_ENV === 'development' && error.diagnostics && <details className="mt-2 max-w-xl text-left text-xs text-slate-500"><summary>Development diagnostics</summary><p className="mt-1 break-words">{error.diagnostics}</p></details>}{error.retryable !== false && <button type="button" disabled={cooldown > 0} onClick={() => void request(true)} className="mt-3 min-h-11 rounded-lg border border-slate-700 px-3 disabled:opacity-40">{cooldown ? `ลองใหม่ใน ${cooldown}s` : 'ลองใหม่'}</button>}</div>}
     {result && displayPrices.length === 1 && <div role="status" className="rounded-xl border border-amber-500/20 p-5 text-sm text-amber-200">ช่วงนี้มีข้อมูลจริงเพียง 1 แท่ง อาจเป็นหลักทรัพย์เพิ่งเข้าตลาดหรือช่วงที่เลือกสั้นเกินไป กรุณาเลือก range ที่ยาวขึ้น</div>}
     {result && displayPrices.length >= 2 && <TechnicalAnalysisChart
@@ -345,7 +355,7 @@ export function MarketCandleChartPanel(props: Props) {
       liveUpdateSinkRef={liveUpdateSinkRef}
     />}
     {result && displayPrices.length === 0 && <p className="rounded-xl border border-amber-500/20 p-4 text-sm text-amber-200">ไม่มีแท่งเทียนที่ผ่านการตรวจสอบสำหรับช่วงที่เลือก</p>}
-    {!(loading && !result) && displayPrices.length < 2 && withoutChart}
+    {!waiting && displayPrices.length < 2 && withoutChart}
   </div>;
 }
 
