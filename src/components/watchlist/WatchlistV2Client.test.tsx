@@ -207,9 +207,17 @@ describe('what arrives after the prices', () => {
     expect(text()).toContain('กำลังโหลด…');
   });
 
+  it('says the trend on a phone too, and never signs a move that rounds to zero', async () => {
+    await render([row({ day: { ...row().day, changePercent: -0.004 } })]);
+    expect(find('[data-testid="watchlist-trend-phone-AAPL"]')!.textContent).toContain('ขาขึ้น');
+    expect(list()).toContain('0.00%');
+    expect(list()).not.toContain('-0.00%');
+  });
+
   it('draws no trend, no empty cell and no support level for a plan without them', async () => {
     await render([row()], { showsTrend: false, covered: false });
     expect(find('[data-testid="watchlist-trend-AAPL"]')).toBeNull();
+    expect(find('[data-testid="watchlist-trend-phone-AAPL"]')).toBeNull();
     await more('AAPL');
     expect(text()).not.toContain('แนวรับ');
     expect(text()).not.toContain('ยังไม่มีข้อมูล');

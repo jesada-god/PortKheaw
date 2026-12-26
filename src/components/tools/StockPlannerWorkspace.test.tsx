@@ -361,7 +361,7 @@ describe('Stock Planner workspace', () => {
     await settle();
 
     expect(text('#stock-planner-target-error')).toBe('ราคาเป้าหมายต้องสูงกว่าราคาปัจจุบัน');
-    expect(text('#stock-planner-invalidation-error')).toBe('ระดับที่แผนไม่เป็นไปตามคาดต้องต่ำกว่าราคาปัจจุบัน');
+    expect(text('#stock-planner-invalidation-error')).toBe('จุดตัดขาดทุนต้องต่ำกว่าราคาปัจจุบัน');
     expect(container.querySelector('[data-testid="stock-planner-result"]')).toBeNull();
     expect(text('[data-testid="stock-planner-disclaimer"]')).toContain('ไม่ใช่คำแนะนำการลงทุน');
   });

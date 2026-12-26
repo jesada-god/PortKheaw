@@ -1,3 +1,4 @@
+import { formatSignedPercent as signedPercentText } from '@/src/utils/format';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import {
   acceptTargetDate,
@@ -173,8 +174,7 @@ export function safeProfitLossPercent(amount: number, denominator: number | null
 
 export function formatSignedPercent(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return 'คำนวณ % ไม่ได้';
-  const normalized = Object.is(value, -0) ? 0 : value;
-  return `${normalized > 0 ? '+' : ''}${normalized.toFixed(2)}%`;
+  return signedPercentText(value);
 }
 
 export function profitLossState(value: number): ProfitLossState {

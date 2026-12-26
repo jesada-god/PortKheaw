@@ -459,10 +459,6 @@ export default async function Home() {
     checkedAt: generatedAt,
     market: boardStatuses(marketBoard),
     watchlist,
-    industryCandidateCount: industryResult.candidateCount,
-    industries: industryResult.industries.length,
-    breadthAvailable: Boolean(breadth),
-    industryRefreshing: industryResult.state === 'refreshing',
   });
   const limitations = industryResult.state === 'refreshing'
     ? ['กำลังรวบรวมราคาช่วงตลาดปกติ ระบบจะแสดงเฉพาะกลุ่มที่มีข้อมูลจริงอย่างน้อย 5 บริษัท']

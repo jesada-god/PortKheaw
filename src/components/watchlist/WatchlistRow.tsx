@@ -48,6 +48,13 @@ export function TrendMark({ row }: { row: RowData }) {
   );
 }
 
+function TrendCell({ row, trend }: { row: RowData; trend: TrendState }) {
+  if (trend === 'ready') return <TrendMark row={row} />;
+  return trend === 'loading' && (
+    <span aria-hidden="true" className="block h-3 w-16 animate-pulse rounded-full bg-[var(--surface-elevated)] motion-reduce:animate-none" />
+  );
+}
+
 const grid = (withTrend: boolean) => (
   `grid grid-cols-[36px_minmax(0,1fr)_56px_minmax(76px,auto)] items-center gap-3 ${withTrend
     ? 'md:grid-cols-[36px_minmax(0,1fr)_120px_120px_110px]'
@@ -94,12 +101,17 @@ export function WatchlistRow({ row, line, trend, withTrend, onPeek }: {
           ) : (
             <span className="block truncate text-xs text-[var(--text-muted)]" title={row.companyName}>{displayCompanyName(row.companyName)}</span>
           )}
+          {/* A phone has no room for the column, so the same word sits under the name. */}
+          {withTrend && trend !== 'none' && (
+            <span className="-mr-2 flex h-4 items-center overflow-hidden md:hidden" data-testid={`watchlist-trend-phone-${row.symbol}`}>
+              <TrendCell row={row} trend={trend} />
+            </span>
+          )}
         </span>
         <MiniLine values={line} previousClose={previousCloseOf(lineOf(row))} changePercent={row.day.changePercent} className="h-7 md:h-9" />
         {withTrend && (
           <span className="hidden md:block" data-testid={`watchlist-trend-${row.symbol}`}>
-            {trend === 'ready' && <TrendMark row={row} />}
-            {trend === 'loading' && <span aria-hidden="true" className="block h-3 w-16 animate-pulse rounded-full bg-[var(--surface-elevated)] motion-reduce:animate-none" />}
+            <TrendCell row={row} trend={trend} />
           </span>
         )}
         <span className="min-w-0 text-right">

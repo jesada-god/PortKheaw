@@ -19,6 +19,7 @@ import { adminReconciliationFailedNotification } from '@/src/lib/notifications/a
 import { notifyAdmins } from '@/src/lib/notifications/dispatch';
 import { scrubText } from '@/src/lib/observability/error-report';
 import { captureServerError } from '@/src/lib/monitoring/report';
+import { formatSignedPercent } from '@/src/utils/format';
 import { canEvaluateAlert, targetObservation, type TargetObservation } from './observation';
 import { describeCondition } from './logic';
 
@@ -128,10 +129,6 @@ function signedMoney(value: number): string {
   return `${value > 0 ? '+' : value < 0 ? '-' : ''}${money(Math.abs(value))}`;
 }
 
-function signedPercent(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-}
-
 function latestTime(values: Array<string | null | undefined>): string | null {
   return values.filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
 }
@@ -232,7 +229,7 @@ async function createDailySummary(
       }).format(new Date(valuedAt));
       message = [
         `มูลค่าพอร์ตรวม ${money(summary.totalValue)}`,
-        `วันนี้ ${signedMoney(summary.todayChange)} (${signedPercent(summary.todayChangePercent)})`,
+        `วันนี้ ${signedMoney(summary.todayChange)} (${formatSignedPercent(summary.todayChangePercent)})`,
         top ? `ส่งผลมากที่สุด ${top.symbol} ${signedMoney(top.amount)}` : 'วันนี้ยังไม่มีสินทรัพย์ที่เปลี่ยนแปลง',
         `ข้อมูลล่าสุด ${updated}`,
       ].join(' · ');

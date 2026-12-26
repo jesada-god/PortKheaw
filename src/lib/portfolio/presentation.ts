@@ -1,3 +1,4 @@
+import { formatSignedPercent } from '@/src/utils/format';
 import { fixed, fixedMultiply, fixedToNumber } from '../money/fixed';
 import type { SupportedCurrency } from '../market-data/fx/types';
 import { SENSITIVE_VALUE_MASK } from '../privacy';
@@ -23,8 +24,7 @@ export function signedMoney(valueUsd: number, currency: SupportedCurrency, usdTh
 
 export function signedPercent(value: number, visible = true): string {
   if (!visible) return SENSITIVE_VALUE_MASK;
-  const safe = Number.isFinite(value) ? value : 0;
-  return `${safe > 0 ? '+' : ''}${safe.toFixed(2)}%`;
+  return formatSignedPercent(Number.isFinite(value) ? value : 0);
 }
 
 export function gainColor(value: number): string {

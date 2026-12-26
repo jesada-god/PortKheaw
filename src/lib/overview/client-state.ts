@@ -43,24 +43,12 @@ export function applyOverviewSectionUpdate(
       state: 'ready' as const,
       quotesUpdatedAt: generatedAt,
     };
-    const affected = current.serviceStatus.affected.filter(({ section: affectedSection }) =>
-      affectedSection !== 'industries'
-      && (breadth === null || affectedSection !== 'breadth'));
     return {
       ...current,
       generatedAt,
       industries: value as IndustryGroup[],
       breadth,
       industryData,
-      serviceStatus: {
-        ...current.serviceStatus,
-        checkedAt: generatedAt,
-        affected,
-        level: affected.length ? 'partial' : 'ready',
-        label: affected.length
-          ? 'ผู้ให้บริการข้อมูลบางส่วนขัดข้อง'
-          : 'ข้อมูลตลาดพร้อมใช้งาน',
-      },
       newsContext: {
         ...current.newsContext,
         industryNames: (value as IndustryGroup[])

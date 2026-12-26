@@ -221,6 +221,7 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
     symbol: string,
     requested: string,
     params: Record<string, string>,
+    unknownSymbolIs404 = false,
   ): Promise<ChartResult | null> {
     const url = new URL(`${BASE_URL}/${encodeURIComponent(requested)}`);
     for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
@@ -233,6 +234,7 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
       init: { cache: 'no-store' },
       timeoutMs: 8_000,
       maxAttempts: 1,
+      unknownSymbolIs404,
     });
     const parsed = chartSchema.parse(payload);
     const result = parsed.chart.result?.[0];
@@ -252,10 +254,10 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
   ): Promise<MarketChart> {
     const result = await this.chart(`board-${params.interval}`, providerSymbol, providerSymbol, {
       ...params, includePrePost: 'false',
-    });
+    }, true);
     if (!result) throw new MarketDataError('not-found', `No Yahoo chart was returned for ${providerSymbol}`);
     const { meta } = result;
-    const closes = result.indicators.quote[0]?.close ?? [];
+    const { close: closes = [], high: highs = [], low: lows = [] } = result.indicators.quote[0] ?? {};
     return {
       price: positiveNumber(meta.regularMarketPrice),
       time: meta.regularMarketTime ?? null,
@@ -267,7 +269,10 @@ export class YahooCandleProvider implements NormalizedMarketDataProvider {
       yearHigh: positiveNumber(meta.fiftyTwoWeekHigh),
       yearLow: positiveNumber(meta.fiftyTwoWeekLow),
       regular: meta.currentTradingPeriod?.regular ?? null,
-      rows: result.timestamp.map((time, index) => ({ time, close: positiveNumber(closes[index]) })),
+      rows: result.timestamp.map((time, index) => ({
+        time, close: positiveNumber(closes[index]),
+        high: positiveNumber(highs[index]), low: positiveNumber(lows[index]),
+      })),
     };
   }
 

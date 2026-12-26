@@ -3,6 +3,7 @@ import { getCompanyProfileService } from '@/src/lib/market-data';
 import { MarketDataError } from '@/src/lib/market-data/errors';
 import { getYahooChartProvider } from '@/src/lib/market-data/candles';
 import { getMarketDataGateway } from '@/src/lib/market-data/gateway/service';
+import { NOT_LISTED_REASON } from '@/src/lib/market-data/gateway/symbol-resolver';
 import { loadResilientQuote } from '@/src/lib/market-data/quote-service';
 import { extendedQuoteMatchesRegularSession, type ExtendedHoursQuoteData } from '@/src/lib/market-data/extended-hours';
 import type { NormalizedBarsResult, NormalizedMarketSession, NormalizedQuote, ResolvedInstrument } from '@/src/lib/market-data/gateway/contracts';
@@ -176,6 +177,21 @@ export interface StockDetailGatewaySnapshot {
    * Null whenever there is no valid extended print for the latest session.
    */
   extendedQuote: ExtendedHoursQuoteData | null;
+}
+
+/**
+ * Whether no such stock exists: our list does not hold it, nothing answered with
+ * a price, and the chart provider says the symbol is unknown. A provider that is
+ * only down or slow is not that answer, so a real stock never loses its page to one.
+ */
+export async function isUnknownSymbol({ instrument, quote }: StockDetailGatewaySnapshot): Promise<boolean> {
+  if (instrument.unsupportedReason !== NOT_LISTED_REASON || quote.data) return false;
+  try {
+    await getYahooChartProvider().getMarketChart(instrument.canonicalSymbol, { interval: '1d', range: '5d' });
+    return false;
+  } catch (cause) {
+    return cause instanceof MarketDataError && cause.code === 'not-found';
+  }
 }
 
 async function continuousSnapshot(asset: MarketAsset): Promise<StockDetailGatewaySnapshot> {

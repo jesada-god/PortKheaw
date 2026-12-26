@@ -79,7 +79,7 @@ describe('what it refuses', () => {
   it('refuses an invalidation level at or above the baseline', () => {
     const { issues, outlook } = plan({ invalidationPrice: 100 });
     expect(issues).toContainEqual({
-      field: 'invalidation', message: 'ระดับที่แผนไม่เป็นไปตามคาดต้องต่ำกว่าราคาปัจจุบัน',
+      field: 'invalidation', message: 'จุดตัดขาดทุนต้องต่ำกว่าราคาปัจจุบัน',
     });
     expect(outlook).toBeNull();
   });

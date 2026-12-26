@@ -57,6 +57,30 @@ describe('a percentage and its line are the same two prices', () => {
   });
 });
 
+describe('the low and high of the day', () => {
+  // Recorded from the provider on Christmas Day 2026.
+  const closed = chart({
+    price: 14.82, time: sec('2026-12-24T18:15:00Z'), previousClose: 14.82, timeZone: 'America/Chicago', dayLow: 14.82, dayHigh: 14.82,
+  });
+  const day = (row: { high: number | null; low: number | null }) => ({
+    ...chart({ timeZone: 'America/Chicago' }), rows: [{ time: sec('2026-12-24T08:15:00Z'), close: 14.82, ...row }],
+  });
+  const now = new Date('2026-12-26T18:00:00Z');
+
+  it('come from the last trading day when the provider has reset them', () => {
+    expect(build('VIX', closed, day({ high: 15.69, low: 14.69 }), undefined, now)).toMatchObject({ dayLow: 14.69, dayHigh: 15.69 });
+  });
+
+  it('are unknown, not one price twice, when that day has no range', () => {
+    expect(build('VIX', closed, day({ high: null, low: null }), undefined, now)).toMatchObject({ dayLow: null, dayHigh: null });
+  });
+
+  it('are the live ones while the market moves', () => {
+    const live = { ...closed, dayLow: 14.7, dayHigh: 15.1 };
+    expect(build('VIX', live, day({ high: 15.69, low: 14.69 }), undefined, now)).toMatchObject({ dayLow: 14.7, dayHigh: 15.1 });
+  });
+});
+
 describe('days without trading are not missing data', () => {
   it('measures the Monday after Christmas against the early close on the 24th', () => {
     const item = build('SPX',

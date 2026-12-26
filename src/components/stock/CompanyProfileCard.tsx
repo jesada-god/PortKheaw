@@ -87,6 +87,9 @@ function Description({ text, language }: { text: string; language: CompanyProfil
   );
 }
 
+/** A contract's description is written here in Thai, so there is nothing to translate. */
+const THAI_LETTER = /[\u0E01-\u0E3A\u0E40-\u0E5B]/;
+
 const PROFILE_STATUS_LABELS: Record<CompanyProfileLanguage, Record<DataFreshness['status'], string>> = {
   th: {
     realtime: 'ข้อมูลสด',
@@ -137,7 +140,10 @@ export function CompanyProfileCard({
    */
   assetType?: string | null;
 }) {
-  const sourceText = profile?.description?.trim() || null;
+  const givenText = profile?.description?.trim() || null;
+  const thaiText = givenText && THAI_LETTER.test(givenText) ? givenText : null;
+  /** The foreign paragraph a Thai reader needs translated. */
+  const sourceText = thaiText ? null : givenText;
   // Thai is the reader's language. It used to default to English whenever there
   // was no description, which put the whole card into English over a fact about
   // one paragraph.
@@ -323,7 +329,7 @@ export function CompanyProfileCard({
             ))}
           </div>
         ) : (
-          <Description text={description.text ?? labels.missingDescription} language={language} />
+          <Description text={thaiText ?? description.text ?? labels.missingDescription} language={language} />
         )}
         {loadingTranslation && <p className="mt-2 text-xs text-slate-500">{labels.loadingTranslation}</p>}
         {description.fellBackToEnglish && (

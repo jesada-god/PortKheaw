@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { formatPlanMoney, formatPlanPercent } from '@/src/lib/tools/stock-plan';
 import {
   changeFromBaseline,
@@ -98,7 +99,7 @@ export function SavedStockPlans({
                 <div className="min-w-0">
                   <p className="min-w-0 break-words text-sm font-bold text-white">{plan.symbol}</p>
                   <p className="min-w-0 break-words text-[11px] text-slate-500">
-                    {horizonRemainingLabel(plan.horizonDate, today)} · ถึง {plan.horizonDate}
+                    {horizonRemainingLabel(plan.horizonDate, today)} · ถึง {formatThaiDateOnly(plan.horizonDate)}
                   </p>
                 </div>
                 <span className={`shrink-0 rounded px-2 py-1 text-[10px] font-semibold ${STATUS_TONE[status]}`}>
@@ -109,7 +110,7 @@ export function SavedStockPlans({
               <dl className="mt-3 grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
                 <PlanFigure label="ราคาตั้งต้น" value={formatPlanMoney(plan.baselinePrice, currency)} />
                 <PlanFigure label="เป้าหมาย" value={formatPlanMoney(plan.targetPrice, currency)} tone="positive" />
-                <PlanFigure label="ระดับที่แผนไม่เป็นไปตามคาด" value={formatPlanMoney(plan.invalidationPrice, currency)} tone="negative" />
+                <PlanFigure label="จุดตัดขาดทุน" value={formatPlanMoney(plan.invalidationPrice, currency)} tone="negative" />
                 {/*
                   Measured from the plan's stored baseline against today's accepted
                   price — the two numbers the row already shows, so the reader can

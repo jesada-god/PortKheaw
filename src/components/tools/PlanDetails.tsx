@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Tabs } from '@/src/components/ui/Tabs';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import type { EquityToolContext } from '@/src/lib/tools/handoff';
 import {
   formatPlanMoney,
@@ -136,7 +137,7 @@ export function PlanDetails({
           {horizonDate && (
             <div className="min-w-0">
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500">ระยะเวลาของแผน</h4>
-              <p className="mt-1 min-w-0 break-words font-mono text-sm text-slate-200">{horizonDate}</p>
+              <p className="mt-1 min-w-0 break-words text-sm text-slate-200">{formatThaiDateOnly(horizonDate)}</p>
             </div>
           )}
 

@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { Info, RefreshCw } from 'lucide-react';
 import { useBackLayer } from '@/src/hooks/useBackLayer';
 import { moveOf } from '@/src/lib/presentation/move';
+import { roundsToZero } from '@/src/utils/format';
 import type { RetriableOverviewSection } from '@/src/lib/overview/client-state';
 
 export function formatNumber(value: number | null, digits = 2): string {
@@ -23,6 +24,8 @@ export function formatNumber(value: number | null, digits = 2): string {
 
 export function signed(value: number | null, suffix = ''): string {
   if (value === null || !Number.isFinite(value)) return 'ยังไม่มีข้อมูล';
+  // "-0.00%" and "+0.00%" name a direction the number does not show.
+  if (roundsToZero(value)) return `${formatNumber(0)}${suffix}`;
   return `${value > 0 ? '+' : ''}${formatNumber(value)}${suffix}`;
 }
 

@@ -11,6 +11,7 @@ import { StatusRow } from '@/src/components/ui/StatusLabel';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { Tabs } from '@/src/components/ui/Tabs';
 import { useToast } from '@/src/components/ui/Toast';
+import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import type { SymbolSearchResult } from '@/src/lib/market-data/types';
 import { hasToolHandoff, parseEquityToolHandoff, type EquityToolContext } from '@/src/lib/tools/handoff';
 import { SavedStockPlans, type SavedPlanView } from './SavedStockPlans';
@@ -438,7 +439,7 @@ export function StockPlannerWorkspace() {
         <section className={card} aria-labelledby="stock-planner-plan">
           <h2 id="stock-planner-plan" className={stepHeading}>แผนของคุณ</h2>
           <p className="mt-1 break-words text-xs text-[var(--text-muted)]">
-            ราคาเป้าหมายและระดับที่แผนไม่เป็นไปตามคาดเป็นค่าที่คุณกำหนดเอง ระบบไม่ได้คาดการณ์ราคาให้
+            ราคาเป้าหมายและจุดตัดขาดทุนเป็นค่าที่คุณกำหนดเอง ระบบไม่ได้คาดการณ์ราคาให้
           </p>
 
           <div className="mt-4 min-w-0">
@@ -542,7 +543,7 @@ export function StockPlannerWorkspace() {
                   error={issueFor('target')} currency={currency}
                 />
                 <PriceField
-                  id="stock-planner-invalidation" term="planInvalidation" label="ระดับที่แผนไม่เป็นไปตามคาด"
+                  id="stock-planner-invalidation" term="planInvalidation" label="จุดตัดขาดทุน"
                   value={invalidationDraft} onChange={(value) => { setInvalidationDraft(value); setAnalyzed(false); }}
                   error={issueFor('invalidation')} currency={currency} align="end"
                 />
@@ -576,7 +577,7 @@ export function StockPlannerWorkspace() {
                   />
                 )}
                 <p className="mt-2 break-words text-[11px] text-[var(--text-muted)]">
-                  {horizonDate ? `แผนนี้มีระยะเวลาถึง ${horizonDate}` : 'เลือกวันสิ้นสุดของแผน'}
+                  {horizonDate ? `แผนนี้มีระยะเวลาถึง ${formatThaiDateOnly(horizonDate)}` : 'เลือกวันสิ้นสุดของแผน'}
                 </p>
                 {issueFor('horizon') && (
                   <p role="alert" className="mt-1 break-words text-xs text-[var(--warning)]">{issueFor('horizon')}</p>
@@ -630,7 +631,7 @@ export function StockPlannerWorkspace() {
             className="panel"
             icon={Search}
             title="ยังไม่ได้เลือกหุ้น"
-            description="เลือกหุ้นที่สนใจก่อน แล้วกำหนดราคาเป้าหมาย ระดับที่แผนไม่เป็นไปตามคาด และระยะเวลา เพื่อดู Risk : Reward ของแผน"
+            description="เลือกหุ้นที่สนใจก่อน แล้วกำหนดราคาเป้าหมาย จุดตัดขาดทุน และระยะเวลา เพื่อดู Risk : Reward ของแผน"
           />
         )}
 

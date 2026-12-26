@@ -9,7 +9,7 @@ import { loadEntitledMarketSignal } from '@/src/lib/analytics/market-signal/enti
 import { isEarningsDateConfirmed, loadEarningsDateNotice } from '@/src/lib/analytics/earnings/confirmation';
 import { loadEarningsSchedule } from '@/src/lib/analytics/earnings/service';
 import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
-import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
+import { isUnknownSymbol, loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
 import { liveGatewayAvailable } from '@/src/lib/stock-detail/live-gateway';
 import { loadKeyFigures } from '@/src/lib/stock-detail/key-figures';
 import { loadDailyZones } from '@/src/lib/stock-detail/daily-zones';
@@ -112,6 +112,8 @@ export default async function StockDetailPage({
   if (marketResult.status === 'rejected') {
     throw marketResult.reason;
   }
+  // Before the page draws, so a mistyped symbol never joins the recent stocks either.
+  if (await isUnknownSymbol(marketResult.value)) notFound();
   // Props of a client component are printed into the HTML.
   const snapshot = hideDataSources(marketResult.value);
   const canonicalSymbol = snapshot.instrument.canonicalSymbol;

@@ -2,6 +2,7 @@
 
 import { StatusLabel } from '@/src/components/ui/StatusLabel';
 import { inputStatusLevel, marketStatusCopy } from '@/src/lib/market-status/presentation';
+import { formatSignedPercent } from '@/src/utils/format';
 import type { MarketStatusEvaluation } from '@/src/lib/market-status/rules';
 
 /**
@@ -110,7 +111,7 @@ export function MarketStatusCard({
                 </span>
                 <StatusLabel
                   level={level}
-                  label={item.changePercent === null ? 'ยังไม่มีค่า' : formatPercent(item.changePercent)}
+                  label={item.changePercent === null ? 'ยังไม่มีค่า' : formatSignedPercent(item.changePercent)}
                   className="text-xs"
                 />
               </dd>
@@ -133,8 +134,4 @@ function formatValue(value: number): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(value);
-}
-
-function formatPercent(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
 }

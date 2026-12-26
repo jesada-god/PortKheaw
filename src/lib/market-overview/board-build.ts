@@ -31,7 +31,7 @@ export interface MarketChart {
   yearHigh: number | null;
   yearLow: number | null;
   regular: { start: number; end: number } | null;
-  rows: Array<{ time: number; close: number | null }>;
+  rows: Array<{ time: number; close: number | null; high?: number | null; low?: number | null }>;
 }
 
 const NEW_YORK = 'America/New_York';
@@ -107,7 +107,7 @@ export function sessionStateAt(
   }
 }
 
-interface Row extends DatedClose { close: number; time: number }
+interface Row extends DatedClose { close: number; time: number; high: number | null; low: number | null }
 
 /** One usable close per trading day, oldest first. */
 function dailyRows(chart: MarketChart | null, instrument: BoardInstrument): Row[] {
@@ -115,9 +115,26 @@ function dailyRows(chart: MarketChart | null, instrument: BoardInstrument): Row[
   for (const row of chart?.rows ?? []) {
     if (row.close === null || !(row.close > 0)) continue;
     const date = tradingDateOf(row.time, instrument, chart!.timeZone);
-    byDate.set(date, { date, close: row.close, time: row.time });
+    byDate.set(date, { date, close: row.close, time: row.time, high: row.high ?? null, low: row.low ?? null });
   }
   return [...byDate.values()].sort((left, right) => (left.date < right.date ? -1 : 1));
+}
+
+/**
+ * The low and high of the price's own day.
+ *
+ * On a day without trading the provider resets both to the last price (VIX read
+ * 14.82 to 14.82 on 2026-12-25, after a day of 14.69 to 15.69). That day's daily
+ * row still has the real ones; without it the range is unknown, not zero wide.
+ */
+function dayRange(intraday: MarketChart, rows: readonly Row[], priceDate: string) {
+  if (intraday.dayLow === null || intraday.dayHigh === null || intraday.dayLow < intraday.dayHigh) {
+    return { low: intraday.dayLow, high: intraday.dayHigh };
+  }
+  const row = rows.find(({ date }) => date === priceDate);
+  return row && row.low !== null && row.high !== null && row.low < row.high
+    ? { low: row.low, high: row.high }
+    : { low: null, high: null };
 }
 
 function seriesFrom(basePrice: number, baseDate: string, points: Array<[number, number]>): BoardSeries {
@@ -231,7 +248,7 @@ export function buildBoardItem(input: {
       const step = Date.parse(`${previous.date}T00:00:00Z`) - Date.parse(`${history[at]?.date ?? previous.date}T00:00:00Z`);
       if (at >= 0) {
         history.splice(at + 1, 0, {
-          date: previous.date, close: previous.value, time: history[at]!.time + step / 1_000,
+          date: previous.date, close: previous.value, time: history[at]!.time + step / 1_000, high: null, low: null,
         });
       }
     }
@@ -244,6 +261,7 @@ export function buildBoardItem(input: {
   };
 
   const session = sessionStateAt(instrument, now, intraday.regular);
+  const range = dayRange(intraday, recent, priceDate);
   const minutes = Math.floor((now.valueOf() / 1_000 - time) / 60);
   const low = (value: number | null) => (value === null ? null : Math.min(value, price));
   const high = (value: number | null) => (value === null ? null : Math.max(value, price));
@@ -256,8 +274,8 @@ export function buildBoardItem(input: {
     // Past an hour it is not a delay, it is an old price, and its time says so.
     delayMinutes: session !== 'closed' && minutes >= 0 && minutes <= 60 ? minutes : null,
     session,
-    dayLow: low(intraday.dayLow),
-    dayHigh: high(intraday.dayHigh),
+    dayLow: low(range.low),
+    dayHigh: high(range.high),
     yearLow: low(intraday.yearLow),
     yearHigh: high(intraday.yearHigh),
     series: {

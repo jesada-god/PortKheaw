@@ -9,6 +9,7 @@ import { DataState, reportDataError, type DataStateKind } from '@/src/components
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { StatusLabel } from '@/src/components/ui/StatusLabel';
 import { statusFromChangePercent } from '@/src/lib/presentation/status';
+import { formatSignedPercent } from '@/src/utils/format';
 import { useStore } from '@/src/store/useStore';
 import type { MarketDataEnvelope, Quote, SymbolSearchResult } from '@/src/lib/market-data/types';
 import { useWatchlistPicker } from '@/src/components/watchlist/useWatchlistPicker';
@@ -32,9 +33,6 @@ function formatPrice(quote: Quote): string {
   return `${quote.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${quote.currency ? ` ${quote.currency}` : ''}`;
 }
 
-function formatChangePercent(value: number): string {
-  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-}
 
 /**
  * Six rows of the shape the results have.
@@ -194,7 +192,7 @@ export function SearchClient({ watchlists }: { watchlists: WatchlistChoices }) {
                 {changePercent !== null && Number.isFinite(changePercent) && (
                   <StatusLabel
                     level={statusFromChangePercent(changePercent)}
-                    label={formatChangePercent(changePercent)}
+                    label={formatSignedPercent(changePercent)}
                     className="justify-end text-xs"
                   />
                 )}

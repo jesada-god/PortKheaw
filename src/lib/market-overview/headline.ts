@@ -20,10 +20,10 @@ const INDICES: ReadonlyArray<{ key: BoardKey; word: string }> = [
   { key: 'RUT', word: 'หุ้นเล็ก' },
 ];
 
-/** Thai runs together; only a Latin name or a digit takes a space beside it. */
+/** Thai runs together; only a Latin name, a digit or a closing bracket takes a space beside it. */
 function say(...parts: readonly string[]): string {
   return parts.filter(Boolean).reduce((text, part) => (
-    text && (/[A-Za-z0-9]$/.test(text) || /^[A-Za-z0-9]/.test(part)) ? `${text} ${part}` : text + part
+    text && (/[A-Za-z0-9)]$/.test(text) || /^[A-Za-z0-9]/.test(part)) ? `${text} ${part}` : text + part
   ), '');
 }
 
@@ -95,11 +95,11 @@ export function buildHeadline(board: MarketBoard): MarketHeadline {
   const still = flat.length ? ` ${say('ส่วน', list(flat), 'แทบไม่ขยับ')}` : '';
 
   let title: string;
-  if (up.length === read.length) title = say(`${when}หุ้นสหรัฐฯ ขึ้นทั้ง 4 ดัชนี นำโดย`, sorted[0]!.word);
-  else if (down.length === read.length) title = say(`${when}หุ้นสหรัฐฯ ลงทั้ง 4 ดัชนี ลงมากสุดคือ`, sorted.at(-1)!.word);
-  else if (flat.length === read.length) title = `${when}หุ้นสหรัฐฯ แทบไม่ขยับทั้ง 4 ดัชนี`;
+  if (up.length === read.length) title = say(when, 'หุ้นสหรัฐฯ ขึ้นทั้ง 4 ดัชนี นำโดย', sorted[0]!.word);
+  else if (down.length === read.length) title = say(when, 'หุ้นสหรัฐฯ ลงทั้ง 4 ดัชนี ลงมากสุดคือ', sorted.at(-1)!.word);
+  else if (flat.length === read.length) title = say(when, 'หุ้นสหรัฐฯ แทบไม่ขยับทั้ง 4 ดัชนี');
   // "ปรับลง", not "ลง": "หุ้นเล็กลง" also reads as "the shares got smaller".
-  else if (up.length && down.length) title = `${when}ตลาดไปคนละทาง: ${say(list(up), 'ขึ้น')} ${say('แต่', list(down), 'ปรับลง')}${still}`;
+  else if (up.length && down.length) title = `${say(when, 'ตลาดไปคนละทาง:')} ${say(list(up), 'ขึ้น')} ${say('แต่', list(down), 'ปรับลง')}${still}`;
   else if (up.length) title = `${say(when, list(up), 'ขึ้น')}${still}`;
   else title = `${say(when, list(down), 'ปรับลง')}${still}`;
   return { title, detail: backdrop(board) };

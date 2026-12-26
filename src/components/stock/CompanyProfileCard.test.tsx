@@ -118,6 +118,14 @@ describe('Thai description handover', () => {
   });
 });
 
+describe('a description already written in Thai', () => {
+  it('is shown at once, with nothing to translate and no language switch', () => {
+    render({ profile: profile('สัญญาล่วงหน้าทองคำ ซื้อขายที่ COMEX'), assetType: 'commodity' });
+    expect(description()).toBe('สัญญาล่วงหน้าทองคำ ซื้อขายที่ COMEX');
+    expect(container.querySelector('[aria-label="Company Profile language"]')).toBeNull();
+  });
+});
+
 describe('a long description', () => {
   /** jsdom lays nothing out, so the two heights the card compares are supplied. */
   const heights = (full: number, shown: number) => {

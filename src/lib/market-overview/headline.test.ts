@@ -44,6 +44,6 @@ describe('the headline says only what the index cards show', () => {
 
   it('names the day instead of calling it today on a weekend', () => {
     const board = { ...testBoard(), exchangeDate: '2026-12-25' };
-    expect(buildHeadline(board).title).toMatch(/^วันทำการล่าสุด \(23 ธ\.ค\.\)/);
+    expect(buildHeadline(board).title).toBe('วันทำการล่าสุด (23 ธ.ค.) หุ้นสหรัฐฯ ขึ้นทั้ง 4 ดัชนี นำโดยหุ้นเทค');
   });
 });

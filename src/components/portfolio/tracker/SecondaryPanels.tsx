@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { ArrowUpDown, ChevronDown, ChevronRight, ChevronUp } from 'lucide-react';
 import { HOLDING_SORT_LABELS, type HoldingSortKey } from '@/src/lib/portfolio/holdings-sort';
+import { formatSignedPercent } from '@/src/utils/format';
 import { gainColor } from '@/src/lib/portfolio/presentation';
 import type { PortfolioCycle, PortfolioSummary, RealizedYear } from '@/src/lib/portfolio/types';
 import { BANGKOK_TIME_ZONE, THAI_LOCALE } from '@/src/lib/presentation/datetime';
@@ -177,7 +178,7 @@ export function CycleHistory({ cycles, signed }: {
             รอบที่ {cycles.length - index} · {formatCycleDate(cycle.startedAt)} – {formatCycleDate(cycle.endedAt)}
           </span>
           <span className={`font-semibold tabular-nums ${masked ? 'text-[var(--text)]' : gainColor(cycle.gain)}`}>
-            {signed(cycle.gain)}{percent === null ? '' : ` · ${percent > 0 ? '+' : ''}${percent.toFixed(2)}%`}
+            {signed(cycle.gain)}{percent === null ? '' : ` · ${formatSignedPercent(percent)}`}
           </span>
         </li>;
       })}

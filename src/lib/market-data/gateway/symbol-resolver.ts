@@ -4,6 +4,9 @@ import { clientEnv, isSupabaseConfigured } from '@/src/config/env/client';
 import type { Database } from '@/src/types/database';
 import { resolvedInstrumentSchema, type ResolvedInstrument } from './contracts';
 
+/** Set only when the instrument list answered and does not hold the symbol. */
+export const NOT_LISTED_REASON = 'Symbol is not present in market_instruments';
+
 export interface InstrumentRecord {
   symbol: string;
   provider_symbol: string;
@@ -94,7 +97,7 @@ export class SymbolResolver {
         active: false,
         supported: false,
         unsupportedReason: isSupabaseConfigured
-          ? 'Symbol is not present in market_instruments'
+          ? NOT_LISTED_REASON
           : 'Instrument master is not configured',
       });
     }

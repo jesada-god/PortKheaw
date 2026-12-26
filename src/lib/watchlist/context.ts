@@ -8,6 +8,7 @@
  * a symbol with neither shows no context line rather than a placeholder.
  */
 
+import { formatSignedPercent } from '@/src/utils/format';
 import { arrangeRows } from './order';
 
 /**
@@ -41,7 +42,7 @@ export interface WatchlistRowContext {
 export function watchlistContextLine({ changePercent, earningsDays }: WatchlistRowContext): string | null {
   const parts: string[] = [];
   if (changePercent !== null && Number.isFinite(changePercent)) {
-    parts.push(`${changePercent > 0 ? '+' : ''}${changePercent.toFixed(2)}% วันนี้`);
+    parts.push(`${formatSignedPercent(changePercent)} วันนี้`);
     if (Math.abs(changePercent) >= STRONG_MOVE_PERCENT) parts.push('เคลื่อนไหวแรงวันนี้');
   }
   if (earningsDays !== null && Number.isFinite(earningsDays) && earningsDays >= 0 && earningsDays <= EARNINGS_NOTICE_DAYS) {

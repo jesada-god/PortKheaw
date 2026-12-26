@@ -150,7 +150,7 @@
       const d = it.data, $ = (q) => it.el.querySelector(q), logo = $('.logo');
       if (Number.isFinite(d.price) && d.prevClose > 0) d.pct = (d.price / d.prevClose - 1) * 100;
       const has = Number.isFinite(d.pct);
-      const text = has ? (d.pct < 0 ? '−' : '+') + Math.abs(d.pct).toFixed(2) + '%' : '–';
+      const text = has ? (Math.abs(d.pct) < 0.005 ? '' : d.pct < 0 ? '−' : '+') + Math.abs(d.pct).toFixed(2) + '%' : '–';
       it.el.classList.toggle('up', has && d.pct >= 0);
       it.el.classList.toggle('down', has && d.pct < 0);
       $('.face').setAttribute('aria-label', `เปิด ${d.symbol} ${text} กด Delete เพื่อเอาออก`);

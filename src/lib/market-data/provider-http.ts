@@ -68,6 +68,8 @@ export interface ProviderJsonRequest {
   init?: RequestInit;
   timeoutMs?: number;
   maxAttempts?: number;
+  /** This provider answers 404 for a symbol it has never heard of, and for nothing else. */
+  unknownSymbolIs404?: boolean;
 }
 
 export interface ProviderHttpDependencies {
@@ -182,11 +184,13 @@ export class ProviderHttpClient {
             });
             return payload;
           }
-          finalError = mapProviderFailure({
-            status: response.status,
-            payload,
-            retryAfterSeconds: retryAfter,
-          });
+          finalError = response.status === 404 && input.unknownSymbolIs404
+            ? new MarketDataError('not-found', `The provider has no data for ${input.symbol ?? 'this symbol'}`)
+            : mapProviderFailure({
+              status: response.status,
+              payload,
+              retryAfterSeconds: retryAfter,
+            });
         }
       }
 

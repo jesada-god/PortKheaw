@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getCompanyProfile: vi.fn(),
   getYahooQuote: vi.fn(),
   getExtendedQuote: vi.fn(),
+  getMarketChart: vi.fn(),
 }));
 
 vi.mock('@/src/lib/market-data/gateway/service', () => ({
@@ -36,10 +37,12 @@ vi.mock('@/src/lib/market-data/candles', () => ({
   getYahooChartProvider: () => ({
     getQuote: mocks.getYahooQuote,
     getExtendedQuote: mocks.getExtendedQuote,
+    getMarketChart: mocks.getMarketChart,
   }),
 }));
 
-import { loadStockDetailGatewaySnapshot } from './gateway-snapshot';
+import { NOT_LISTED_REASON } from '@/src/lib/market-data/gateway/symbol-resolver';
+import { isUnknownSymbol, loadStockDetailGatewaySnapshot } from './gateway-snapshot';
 
 const instrument: ResolvedInstrument = {
   canonicalSymbol: 'AAPL',
@@ -173,5 +176,25 @@ describe('loadStockDetailGatewaySnapshot quote/chart capability separation', () 
 
     expect(snapshot.quote.data).toBeNull();
     expect(snapshot.quote.error?.code).toBe('provider-unavailable');
+  });
+});
+
+describe('a symbol that is no stock', () => {
+  const snapshotOf = (unsupportedReason: string | null, data: unknown = null) => ({
+    instrument: { ...instrument, canonicalSymbol: 'ZZZZQ', unsupportedReason }, quote: { data },
+  }) as unknown as Parameters<typeof isUnknownSymbol>[0];
+
+  it('is unknown only when the list, the price and the chart provider all lack it', async () => {
+    mocks.getMarketChart.mockRejectedValue(new MarketDataError('not-found', 'no such symbol'));
+    expect(await isUnknownSymbol(snapshotOf(NOT_LISTED_REASON))).toBe(true);
+    expect(await isUnknownSymbol(snapshotOf(null))).toBe(false);
+    expect(await isUnknownSymbol(snapshotOf(NOT_LISTED_REASON, { price: 1 }))).toBe(false);
+  });
+
+  it('keeps the page when the provider is down, slow or does know it', async () => {
+    mocks.getMarketChart.mockRejectedValue(new MarketDataError('rate-limited', 'busy'));
+    expect(await isUnknownSymbol(snapshotOf(NOT_LISTED_REASON))).toBe(false);
+    mocks.getMarketChart.mockResolvedValue({});
+    expect(await isUnknownSymbol(snapshotOf(NOT_LISTED_REASON))).toBe(false);
   });
 });

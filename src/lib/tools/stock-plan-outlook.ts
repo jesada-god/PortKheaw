@@ -147,7 +147,7 @@ export function evaluatePlanOutlook(input: PlanOutlookInput): PlanOutlookEvaluat
 
   const baselineIssue = priceIssue(input.baselinePrice, 'baseline', 'ราคาปัจจุบัน');
   const targetIssue = priceIssue(input.targetPrice, 'target', 'ราคาเป้าหมาย');
-  const invalidationIssue = priceIssue(input.invalidationPrice, 'invalidation', 'ระดับที่แผนไม่เป็นไปตามคาด');
+  const invalidationIssue = priceIssue(input.invalidationPrice, 'invalidation', 'จุดตัดขาดทุน');
   for (const issue of [baselineIssue, targetIssue, invalidationIssue]) if (issue) issues.push(issue);
 
   const baseline = baselineIssue ? null : input.baselinePrice as number;
@@ -163,7 +163,7 @@ export function evaluatePlanOutlook(input: PlanOutlookInput): PlanOutlookEvaluat
     issues.push({ field: 'target', message: 'ราคาเป้าหมายต้องสูงกว่าราคาปัจจุบัน' });
   }
   if (baseline !== null && invalidation !== null && invalidation >= baseline) {
-    issues.push({ field: 'invalidation', message: 'ระดับที่แผนไม่เป็นไปตามคาดต้องต่ำกว่าราคาปัจจุบัน' });
+    issues.push({ field: 'invalidation', message: 'จุดตัดขาดทุนต้องต่ำกว่าราคาปัจจุบัน' });
   }
 
   issues.push(...horizonIssues(input.horizonDate, input.today));

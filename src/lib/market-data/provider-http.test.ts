@@ -29,6 +29,15 @@ describe('provider HTTP reliability', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('reads a 404 as an unknown symbol only from a provider that means it', async () => {
+    const fetcher = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ chart: { result: null, error: { code: 'Not Found' } } }), {
+      status: 404, headers: { 'content-type': 'application/json' },
+    }));
+    const client = new ProviderHttpClient({ fetcher, logger: vi.fn() });
+    await expect(client.json({ ...input, unknownSymbolIs404: true })).rejects.toMatchObject({ code: 'not-found' });
+    await expect(client.json(input)).rejects.toMatchObject({ code: 'invalid-provider-response' });
+  });
+
   it('opens a provider-operation circuit after repeated transient failures', async () => {
     let now = 1_000;
     const breaker = new ProviderCircuitBreaker(3, 60_000, () => now);

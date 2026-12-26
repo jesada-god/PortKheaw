@@ -850,14 +850,11 @@ export async function loadIndustryChart(
   }
 }
 
+/** Only what Home itself draws. Industries and breadth live on /tools, which has its own notes. */
 export function buildServiceStatus(input: {
   checkedAt: string;
   market: readonly { status: OverviewPrice['status'] }[];
   watchlist: OverviewPrice[];
-  industryCandidateCount: number;
-  industries: number;
-  breadthAvailable: boolean;
-  industryRefreshing?: boolean;
 }): ServiceStatus {
   const affected: ServiceStatus['affected'] = [];
   if (input.market.some((item) => item.status === 'unavailable')) {
@@ -865,16 +862,6 @@ export function buildServiceStatus(input: {
   }
   if (input.watchlist.some((item) => item.status === 'unavailable')) {
     affected.push({ section: 'watchlist', label: 'หุ้นที่ติดตามบางรายการ' });
-  }
-  if (input.industryRefreshing) {
-    affected.push({ section: 'industries', label: 'กำลังอัปเดตอันดับอุตสาหกรรม' });
-  } else if (input.industryCandidateCount === 0) {
-    affected.push({ section: 'industries', label: 'อุตสาหกรรมเด่นวันนี้' });
-  } else if (input.industries === 0) {
-    affected.push({ section: 'industries', label: 'กลุ่มที่มีหุ้นผ่านเกณฑ์ไม่ถึง 5 ตัว' });
-  }
-  if (!input.breadthAvailable) {
-    affected.push({ section: 'breadth', label: 'ภาพรวมแรงซื้อแรงขาย' });
   }
   const marketUnavailable = input.market.every((item) => item.status === 'unavailable');
   const level = marketUnavailable ? 'connecting'

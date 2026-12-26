@@ -74,7 +74,7 @@ function orderedLevels(
     context.addIssue({
       code: 'custom',
       path: ['invalidationPrice'],
-      message: 'ระดับที่แผนไม่เป็นไปตามคาดต้องต่ำกว่าราคาปัจจุบัน',
+      message: 'จุดตัดขาดทุนต้องต่ำกว่าราคาปัจจุบัน',
     });
   }
 }
@@ -94,7 +94,7 @@ export function updateKeepsOrdering(
     return { ok: false, message: 'ราคาเป้าหมายต้องสูงกว่าราคาที่บันทึกไว้ตอนสร้างแผน' };
   }
   if (update.invalidationPrice >= storedBaseline) {
-    return { ok: false, message: 'ระดับที่แผนไม่เป็นไปตามคาดต้องต่ำกว่าราคาที่บันทึกไว้ตอนสร้างแผน' };
+    return { ok: false, message: 'จุดตัดขาดทุนต้องต่ำกว่าราคาที่บันทึกไว้ตอนสร้างแผน' };
   }
   return { ok: true };
 }
