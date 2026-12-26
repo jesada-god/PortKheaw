@@ -103,7 +103,7 @@ function AnswerFact({ label, value, note, tone = 'text-[var(--text)]', testId }:
   return <div className="min-w-0" data-testid={testId}><p className="text-xs text-[var(--text-muted)]">{label}</p><p className={`mt-0.5 break-words text-sm font-bold tabular-nums sm:text-base ${tone}`}>{value}</p>{note && <p className="text-xs tabular-nums text-[var(--text-muted)]">{note}</p>}</div>;
 }
 
-export function WhatIfAnswer({ workspace, valuation, decomposition, updating, currency, fxQuote, fxState, onCurrencyChange }: { workspace: SimulationWorkspace; valuation: WhatIfResult; decomposition: WhatIfDecomposition | null; updating: boolean } & ResultDisplayProps) {
+export function WhatIfAnswer({ workspace, valuation, decomposition, updating, savedPrice = false, currency, fxQuote, fxState, onCurrencyChange }: { workspace: SimulationWorkspace; valuation: WhatIfResult; decomposition: WhatIfDecomposition | null; updating: boolean; savedPrice?: boolean } & ResultDisplayProps) {
   const usdThbRate = fxQuote ? Number(fxQuote.rate) : null;
   const scenario = workspace.scenarios[0];
   const state = profitLossState(valuation.projectedPnL);
@@ -121,7 +121,7 @@ export function WhatIfAnswer({ workspace, valuation, decomposition, updating, cu
       </div>
       <p className="mt-0.5 text-xs text-[var(--text-muted)]">{state === 'profit' ? 'กำไรโดยประมาณ หักต้นทุนแล้ว' : state === 'loss' ? 'ขาดทุนโดยประมาณ หักต้นทุนแล้ว' : 'เท่าทุนโดยประมาณ หักต้นทุนแล้ว'}</p>
       <div className="mt-4 grid min-w-0 grid-cols-3 gap-3 border-t border-[var(--hairline)] pt-3">
-        <AnswerFact label="คุ้มทุนที่" value={valuation.breakEvenPrices.map((value) => `$${formatResultNumber(value)}`).join(', ') || 'ไม่มีข้อมูล'} note={breakEvenDistance ? `${breakEvenDistance} จากตอนนี้` : undefined} testId="break-even-values" />
+        <AnswerFact label="คุ้มทุนที่" value={valuation.breakEvenPrices.map((value) => `$${formatResultNumber(value)}`).join(', ') || 'ไม่มีข้อมูล'} note={breakEvenDistance ? `${breakEvenDistance} ${savedPrice ? 'จากตอนบันทึก' : 'จากตอนนี้'}` : undefined} testId="break-even-values" />
         <AnswerFact label="เสียได้มากสุด" value={valuation.unlimitedLoss ? 'ไม่จำกัด' : formatResultMoney(-(valuation.maxLoss ?? Number.NaN), currency, usdThbRate, true)} tone="text-[var(--negative)]" />
         <AnswerFact label="ได้มากสุด" value={valuation.unlimitedProfit ? 'ไม่จำกัด' : formatResultMoney(valuation.maxProfit ?? Number.NaN, currency, usdThbRate, true)} tone="text-[var(--positive)]" />
       </div>
@@ -158,7 +158,7 @@ export function visiblePayoff(points: WhatIfResult['payoff'], marks: Array<numbe
   return inside.length < 2 ? points : [at(low), ...inside, at(high)];
 }
 
-export function PayoffChart({ valuation, strikes, spot, target, currency, usdThbRate }: { valuation: WhatIfResult; strikes: number[]; spot: number | null; target: number; currency: ResultCurrency; usdThbRate: number | null }) {
+export function PayoffChart({ valuation, strikes, spot, savedPrice = false, target, currency, usdThbRate }: { valuation: WhatIfResult; strikes: number[]; spot: number | null; savedPrice?: boolean; target: number; currency: ResultCurrency; usdThbRate: number | null }) {
   const payoff = useMemo(() => visiblePayoff(valuation.payoff, [spot, target, ...valuation.breakEvenPrices, ...strikes]).map((point) => ({ ...point, profitLoss: convertUsdForDisplay(point.profitLoss, currency, usdThbRate) ?? point.profitLoss })), [currency, spot, strikes, target, usdThbRate, valuation.breakEvenPrices, valuation.payoff]);
   const values = payoff.map((point) => point.profitLoss);
   const top = Math.max(0, ...values);
@@ -167,7 +167,7 @@ export function PayoffChart({ valuation, strikes, spot, target, currency, usdThb
   return <section className={`${panel} overflow-hidden`} data-testid="payoff-chart">
     <h3 className="text-base font-bold text-[var(--text)]">กำไร/ขาดทุนตามราคาหุ้น ณ วันหมดอายุ</h3>
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-muted)]">
-      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--warning)]" />ราคาตอนนี้</span>
+      <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--warning)]" />{savedPrice ? 'ราคาตอนบันทึก' : 'ราคาตอนนี้'}</span>
       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--accent)]" />ราคาที่ลอง</span>
       <span><i className="mr-1.5 inline-block h-2 w-2 rounded-full bg-[var(--text-muted)]" />จุดคุ้มทุน</span>
     </div>
@@ -189,7 +189,7 @@ export function PayoffChart({ valuation, strikes, spot, target, currency, usdThb
   </section>;
 }
 
-export function WhatIfDetails({ workspace, valuation, decomposition, sensitivity, currency, fxQuote }: { workspace: SimulationWorkspace; valuation: WhatIfResult; decomposition: WhatIfDecomposition | null; sensitivity: { delta: number; theta: number } } & Pick<ResultDisplayProps, 'currency' | 'fxQuote'>) {
+export function WhatIfDetails({ workspace, valuation, decomposition, sensitivity, savedPrice = false, currency, fxQuote }: { workspace: SimulationWorkspace; savedPrice?: boolean; valuation: WhatIfResult; decomposition: WhatIfDecomposition | null; sensitivity: { delta: number; theta: number } } & Pick<ResultDisplayProps, 'currency' | 'fxQuote'>) {
   const usdThbRate = fxQuote ? Number(fxQuote.rate) : null;
   const priceImpact = decomposition?.priceImpact ?? null;
   const timeImpact = decomposition?.timeImpact ?? null;
@@ -215,7 +215,7 @@ export function WhatIfDetails({ workspace, valuation, decomposition, sensitivity
       : 'พบส่วนต่างเล็กน้อยจากการตรวจสอบ ดูได้ที่ “ผลอื่น ๆ”';
   const impact = (amount: number | null) => ({ value: amount === null ? 'ไม่มีข้อมูล' : formatResultMoney(amount, currency, usdThbRate, true), toneClass: amount === null ? undefined : amountTone(amount) });
   return <div className="grid min-w-0 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-2" data-testid="result-summary">
-    {decomposition ? <MetricGroup title="ที่มาของกำไร/ขาดทุน" testId="result-group-estimate-details" summary={`${workspace.symbol} จากราคาตอนนี้ไปถึงสถานการณ์ที่ลอง มูลค่าเปลี่ยนเพราะอะไรบ้าง`}>
+    {decomposition ? <MetricGroup title="ที่มาของกำไร/ขาดทุน" testId="result-group-estimate-details" summary={savedPrice ? `${workspace.symbol} จากราคาตอนบันทึกไปถึงสถานการณ์ที่ลอง มูลค่าเปลี่ยนเพราะอะไรบ้าง` : `${workspace.symbol} จากราคาตอนนี้ไปถึงสถานการณ์ที่ลอง มูลค่าเปลี่ยนเพราะอะไรบ้าง`}>
       <MetricRow title="ผลจากราคาหุ้น (Price Impact)" {...impact(priceImpact)} helper={PRICE_IMPACT_HELP} />
       <MetricRow title="ผลจากเวลาที่ผ่านไป (Time Decay)" {...impact(timeImpact)} helper={TIME_IMPACT_HELP} />
       <MetricRow title="ผลจาก IV (IV Impact)" {...impact(ivImpact)} helper="ส่วนที่เปลี่ยนไปเพราะตลาดคาดว่าราคาหุ้นจะเหวี่ยงมากขึ้นหรือน้อยลงกว่าเดิม" />

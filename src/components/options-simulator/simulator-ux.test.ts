@@ -77,10 +77,11 @@ describe('Options Simulator UX helpers', () => {
     expect(targetDateBounds('2026-08-04', '2026-08-21').minimum).toBe('2026-08-05');
   });
 
-  /* Component-wise, so a browser east of UTC is not handed yesterday. */
-  it('reads today from the local calendar rather than UTC', () => {
-    expect(todayCalendarDate(new Date(2026, 7, 7, 6, 30))).toBe('2026-08-07');
-    expect(todayCalendarDate(new Date(2026, 0, 1, 0, 5))).toBe('2026-01-01');
+  /* Contracts expire on New York's calendar, whatever the reader's clock says. */
+  it('reads today from the New York calendar', () => {
+    expect(todayCalendarDate(new Date('2026-08-07T03:59:00Z'))).toBe('2026-08-06');
+    expect(todayCalendarDate(new Date('2026-08-07T04:00:00Z'))).toBe('2026-08-07');
+    expect(todayCalendarDate(new Date('2026-01-01T04:59:00Z'))).toBe('2025-12-31');
   });
 
   it('allows an empty numeric draft and never returns NaN or Infinity', () => {

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { ChevronRight, History } from 'lucide-react';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { DRAFT_CHANGED_EVENT, DRAFT_STORAGE_KEY } from '@/src/lib/options-simulator/draft';
+import { marketClock, positionLife } from '@/src/lib/options-simulator/reopen';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 
 const SHOWN = 3;
@@ -12,6 +13,12 @@ interface Resumable { id: string; title: string; detail: string; href: string }
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function expired(legs: unknown): boolean {
+  if (!Array.isArray(legs)) return false;
+  const dated = legs.filter(record).flatMap((leg) => typeof leg.expiration === 'string' ? [{ expiration: leg.expiration }] : []);
+  return positionLife(dated, marketClock()) === 'expired';
 }
 
 /** The unsaved draft this browser kept, or nothing when it cannot be opened. */
@@ -28,7 +35,7 @@ function readDraft(): Resumable | null {
     return {
       id: 'draft',
       title: `${draft.symbol} ${leg.kind === 'put' ? 'Put' : 'Call'} $${leg.strike}`,
-      detail: `ยังไม่บันทึก · หมดอายุ ${formatThaiDateOnly(leg.expiration)}`,
+      detail: expired(draft.legs) ? 'ยังไม่บันทึก · หมดอายุแล้ว' : `ยังไม่บันทึก · หมดอายุ ${formatThaiDateOnly(leg.expiration)}`,
       href: '/tools/what-if',
     };
   } catch { return null; }
@@ -60,7 +67,7 @@ export function ResumeSimulation() {
         if (response.ok && Array.isArray(payload.data?.items)) saved = payload.data.items.filter(record).slice(0, SHOWN).map((item) => ({
           id: String(item.id),
           title: String(item.name),
-          detail: `บันทึกไว้ · ${String(item.symbol)}`,
+          detail: `บันทึกไว้ · ${String(item.symbol)}${expired(item.legs) ? ' · หมดอายุแล้ว' : ''}`,
           href: `/tools/${item.simulationType === 'monte-carlo' && fullAccess ? 'monte-carlo' : 'what-if'}?saved=${encodeURIComponent(String(item.id))}`,
         }));
       } catch { /* The draft alone is still worth offering. */ }

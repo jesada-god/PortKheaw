@@ -86,6 +86,8 @@ async function openNumbers(): Promise<void> {
 }
 
 beforeEach(() => {
+  // The day of the snapshot; on the real clock this contract ends sooner or later.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-05T19:10:00Z') });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   localStorage.clear();
@@ -96,6 +98,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();

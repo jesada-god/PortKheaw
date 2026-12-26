@@ -1,3 +1,5 @@
+import { US_EQUITY_TIMEZONE, zonedParts } from '@/src/lib/market-data/session';
+
 const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export function calendarDateParts(value: string): [number, number, number] | null {
@@ -29,14 +31,15 @@ export function calendarDaysBetween(start: string, end: string): number {
 }
 
 /**
- * Today on the reader's own wall clock, read component-by-component.
+ * Today in New York, where the contracts trade and expire.
  *
- * `toISOString().slice(0, 10)` is the tempting one-liner and it is wrong east of
- * UTC: at 07:00 in Bangkok it still answers yesterday, which is exactly the
- * off-by-one that lets a phone offer a Target Date the server then rejects.
+ * The reader's own date is up to a day ahead of it: on a Friday night in New
+ * York it is already Saturday in Bangkok, and counting from there takes a day
+ * off every contract.
  */
 export function todayCalendarDate(now: Date = new Date()): string {
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
+  const { year, month, day } = zonedParts(now, US_EQUITY_TIMEZONE);
+  return [year, String(month).padStart(2, '0'), String(day).padStart(2, '0')].join('-');
 }
 
 export interface TargetDateBounds {

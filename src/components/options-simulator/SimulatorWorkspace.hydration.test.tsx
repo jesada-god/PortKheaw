@@ -148,7 +148,6 @@ describe('Options Portfolio Simulator hydration', () => {
     await act(async () => { root = hydrateRoot(container, <Page />); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
 
-    // 2026-08-04T17:30Z is already 2026-08-05 in Bangkok, so the target date is the 6th.
     expect(container.querySelector('[data-testid="contract-picker"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="simulator-loading"]')).toBeNull();
     expect(hydrationComplaints()).toEqual([]);
@@ -221,11 +220,11 @@ describe('Options Portfolio Simulator hydration', () => {
     // 13:45Z is 20:45 in Bangkok; the pinned Thai format is what the reader sees.
     expect(text).toContain('4 ส.ค. 2026 20:45');
 
-    // 2026-08-04T17:30Z is already 2026-08-05 in Bangkok, and the form starts from that day.
+    // Already 2026-08-05 in Bangkok, still the 4th in New York, where the contract is counted from.
     await act(async () => { container.querySelector<HTMLButtonElement>('[data-testid="manual-entry"]')?.click(); });
     const dates = [...container.querySelectorAll<HTMLInputElement>('[data-testid="option-legs-form"] input[type="date"], input[aria-label^="วันที่ใช้คำนวณ"]')].map((field) => field.value);
-    expect(dates).toContain('2026-08-05');
-    expect(dates).toContain('2026-09-04');
+    expect(dates).toContain('2026-08-04');
+    expect(dates).toContain('2026-09-03');
     expect(hydrationComplaints()).toEqual([]);
     await act(async () => { root.unmount(); });
   });

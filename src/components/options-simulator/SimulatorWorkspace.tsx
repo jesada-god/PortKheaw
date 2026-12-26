@@ -16,6 +16,8 @@ import type { FxQuote } from '@/src/lib/market-data/fx/types';
 import { gatedOptionsChainSchema, normalizeGatedOptionsChain, type OptionsChain } from '@/src/lib/market-data/options/contracts';
 import { findChainContract, importOptionContract, providerContractGaps } from '@/src/lib/options-simulator/contract-import';
 import { clearDraft, DRAFT_CHANGED_EVENT, DRAFT_STORAGE_KEY, sendDraft } from '@/src/lib/options-simulator/draft';
+import { fetchLatestQuote } from '@/src/lib/options-simulator/latest-quote';
+import { bringToToday, contractLife, marketClock, positionLife, withLatestPrice, type MarketClock } from '@/src/lib/options-simulator/reopen';
 import { heldOptionContext, type HeldOption } from '@/src/lib/options-simulator/held-options';
 import { applyPortfolioOptionHandoff } from '@/src/lib/options-simulator/portfolio-handoff';
 import { hasToolHandoff, parseOptionToolHandoff } from '@/src/lib/tools/handoff';
@@ -35,7 +37,7 @@ import { MetricDisclosure } from './MetricDisclosure';
 import { Choice, Field, FieldLabel, GreekInput, Numeric, PercentInput, PremiumInput, select } from './SimulatorFields';
 import { chip, chipOff, chipOn, Fold, outlineButton, panel, primaryButton, RangeSlider } from './SimulatorParts';
 import { driftModeHelp, MonteCarloResults, PayoffChart, WhatIfAnswer, WhatIfDetails } from './SimulatorResults';
-import { acceptTargetDate, addCalendarDays, aggregatePortfolioSensitivity, BASIC_PATH_OPTIONS, calendarDaysBetween, clampTargetDate, displayValidationMessage, engineVolatilityToPercent, formatResultMoney, formatTimestamp, isBasicPathOption, percentVolatilityToEngine, targetDateBounds, targetDateError, validationMessageParts, validationPathUnit, type ResultCurrency } from './simulator-ux';
+import { acceptTargetDate, addCalendarDays, aggregatePortfolioSensitivity, BASIC_PATH_OPTIONS, calendarDaysBetween, clampTargetDate, displayValidationMessage, engineVolatilityToPercent, formatResultMoney, formatTimestamp, isBasicPathOption, percentVolatilityToEngine, targetDateBounds, targetDateError, todayCalendarDate, validationMessageParts, validationPathUnit, type ResultCurrency } from './simulator-ux';
 
 type Saved = SimulationWorkspace & { id: string; createdAt: string; updatedAt: string; version: number };
 function recordValue(value: unknown): value is Record<string, unknown> {
@@ -106,11 +108,11 @@ const simulationTypeLabels: Record<string, string> = { 'what-if': 'ทดลอ�
 */
 const UNDATED_TEXT = '—';
 
-const day = (offset = 0) => {
-  const value = new Date();
-  value.setDate(value.getDate() + offset);
-  return [value.getFullYear(), String(value.getMonth() + 1).padStart(2, '0'), String(value.getDate()).padStart(2, '0')].join('-');
-};
+const day = (offset = 0) => addCalendarDays(todayCalendarDate(), offset);
+/** How long a reopened simulation waits for the latest share price before showing the saved one. */
+const PRICE_TIMEOUT_MS = 8_000;
+/** What a reopened simulation was saved with, and whether a newer share price has replaced it. */
+interface Reopened { price: number | null; at: string | null; volatility: Record<string, number>; state: 'loading' | 'latest' | 'failed' }
 const uid = () => crypto.randomUUID();
 
 function focusFirstValidationField(messages: string[]) {
@@ -130,6 +132,14 @@ function newLeg(): OptionLeg {
 }
 function newScenario(): ScenarioInput {
   return { id: uid(), name: 'Base', targetPrice: 0, valuationDate: day(1), volatilityShift: 0, rate: 0, dividendYield: 0 };
+}
+
+/** Days are counted from today in New York, never from the day the simulation was saved. */
+function expiryText(expiration: string, clock: MarketClock): string {
+  const life = contractLife(expiration, clock);
+  if (life === 'expired') return `หมดอายุแล้วเมื่อ ${formatThaiDateOnly(expiration)}`;
+  if (life === 'last-day') return `หมดอายุวันนี้ ${formatThaiDateOnly(expiration)}`;
+  return `หมดอายุ ${formatThaiDateOnly(expiration)} · อีก ${calendarDaysBetween(clock.today, expiration)} วัน`;
 }
 
 function optionQuoteValue(value: number | null | undefined): string {
@@ -170,7 +180,7 @@ const roundPrice = (value: number) => Math.round(value * 100) / 100;
   React #418 on every day after a deploy — and `crypto.randomUUID()` would bake in
   a leg id no client workspace owns, leaving the contract selector pointing at a
   contract that is not there. The seed is therefore a pure constant, and the
-  reader's own calendar day is applied by `withCalendarDates` from a mount effect.
+  current market day is applied by `withCalendarDates` from a mount effect.
 */
 const SEED_LEG_ID = 'leg-1';
 const SEED_SCENARIO_ID = 'scenario-1';
@@ -267,7 +277,7 @@ function readStoredDraft(today: string): SimulationWorkspace | null {
   try {
     const draft = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!draft) return null;
-    const parsed = withCalendarDates(normalizeUiWorkspace(JSON.parse(draft) as SimulationWorkspace, today), today);
+    const parsed = bringToToday(withCalendarDates(normalizeUiWorkspace(JSON.parse(draft) as SimulationWorkspace, today), today), today);
     return calculationValidationMessages(parsed).length ? null : parsed;
   } catch { return null; /* invalid drafts are ignored */ }
 }
@@ -304,12 +314,15 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const [fxQuote, setFxQuote] = useState<FxQuote | null>(null);
   const [fxState, setFxState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   /*
-    The reader's own calendar day, empty until the mount effect supplies it.
+    The market's calendar day, empty until the mount effect supplies it.
     Both simulator routes are prerendered, so reading a clock during render would
     freeze the build date into the markup and mismatch on hydration; the empty
     string is the "no day yet" signal every date helper here already accepts.
   */
-  const [today, setToday] = useState('');
+  const [clock, setClock] = useState<MarketClock>({ today: '', closed: false });
+  const { today } = clock;
+  const [reopened, setReopened] = useState<Reopened | null>(null);
+  const priceRequest = useRef<AbortController | null>(null);
   const calculationController = useRef<AbortController | null>(null);
   const calculationRunId = useRef(0);
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -346,12 +359,43 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     setOperationError(null);
     setSaveStatus('Unsaved');
   }, [cancelCalculation]);
+  const forgetReopened = useCallback(() => {
+    priceRequest.current?.abort();
+    priceRequest.current = null;
+    setReopened(null);
+  }, []);
+  /** What the page itself fills in is not the reader's edit, so an untouched draft stays untouched. */
+  const settleWorkspace = useCallback((update: (current: SimulationWorkspace) => SimulationWorkspace) => {
+    setWorkspace((current) => {
+      const next = update(current);
+      if (JSON.stringify(current) === draftOnAccount.current) draftOnAccount.current = JSON.stringify(next);
+      return next;
+    });
+  }, []);
+  /** Replaces the share price a simulation was kept with by the latest one, or says it could not. */
+  const refreshPrice = useCallback((kept: SimulationWorkspace) => {
+    priceRequest.current?.abort();
+    const controller = new AbortController();
+    priceRequest.current = controller;
+    const before = { price: kept.underlyingPrice, at: kept.dataTimestamp ?? kept.updatedAt ?? null, volatility: Object.fromEntries(kept.legs.map((leg) => [leg.id, leg.impliedVolatility])) };
+    setReopened({ ...before, state: 'loading' });
+    const timer = window.setTimeout(() => controller.abort(), PRICE_TIMEOUT_MS);
+    void fetchLatestQuote(kept.symbol, controller.signal).catch(() => null).then((quote) => {
+      window.clearTimeout(timer);
+      // Another simulation, or a price typed by the reader, has taken over since.
+      if (priceRequest.current !== controller) return;
+      priceRequest.current = null;
+      if (quote?.price) settleWorkspace((current) => withLatestPrice(current, quote));
+      setReopened({ ...before, state: quote?.price ? 'latest' : 'failed' });
+    });
+  }, [settleWorkspace]);
   const clearResults = useCallback(() => {
     cancelCalculation();
+    forgetReopened();
     setValuation(null); setWhatIfDecomposition(null); setMc(null); setCallPutScore(null);
     setWhatIfResultKey(null); setMonteCarloResultKey(null);
     setValidationErrors([]); setOperationError(null);
-  }, [cancelCalculation]);
+  }, [cancelCalculation, forgetReopened]);
   const loadSaved = useCallback(async () => {
     if (!whatIfEntitled) {
       setSaved([]);
@@ -387,15 +431,16 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   }, []);
   /*
     Everything the prerendered seed could not know is applied here, once hydration
-    has committed: the reader's own calendar day first, then whatever draft they
+    has committed: the market's calendar day first, then whatever draft they
     left behind. Reading either during render would put a build-time value back
     into the markup and mismatch again. `withCalendarDates` fills only still-empty
     fields, so a restored draft always keeps the dates it was saved with.
   */
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const today = day();
-      setToday(today);
+      const now = marketClock();
+      const { today } = now;
+      setClock(now);
       const search = window.location.search;
       /*
         A handoff always wins over the saved draft. Somebody who tapped
@@ -428,12 +473,38 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         return prefilled ? normalizeUiWorkspace(prefilled, today) : base;
       });
       if (handoff) setSelectedLegId('portfolio');
+      else if (restored && positionLife(restored.legs, now) === 'open') refreshPrice(restored);
       hydrated.current = true;
       // The chain import and a saved simulation finish loading before the page settles.
       if (!params.has('contract') && !params.has('saved')) setReady(true);
     }, 0);
     return () => window.clearTimeout(timer);
+  }, [refreshPrice]);
+  /* An installed app stays open for days: read the clock again whenever it is looked at. */
+  useEffect(() => {
+    const look = () => {
+      if (document.visibilityState !== 'visible') return;
+      const now = marketClock();
+      setClock((current) => !current.today || (current.today === now.today && current.closed === now.closed) ? current : now);
+    };
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
   }, []);
+  /*
+    Whatever brought an old date here (a page left open overnight, an expired leg
+    removed from a saved position), the screen counts from today with today's
+    price. The form is left alone while its dates are being typed.
+  */
+  useEffect(() => {
+    if (!ready || picking || tab === 'Inputs' || !workspace.symbol) return;
+    const current = bringToToday(workspace, today);
+    if (current === workspace) return;
+    const timer = window.setTimeout(() => {
+      settleWorkspace((latest) => bringToToday(latest, today));
+      refreshPrice(workspace);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [picking, ready, refreshPrice, settleWorkspace, tab, today, workspace]);
   useEffect(() => {
     if (contractImportHandled.current) return;
     const params = new URLSearchParams(window.location.search);
@@ -473,7 +544,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         */
         const contract = findChainContract(chain, contractSymbol);
         if (!contract) throw new Error('ไม่พบ contract identity ที่เลือกใน chain snapshot นี้');
-        if (chain.asOf.slice(0, 10) >= contract.expiration) throw new Error('สัญญาที่เลือกหมดอายุแล้วใน chain snapshot นี้');
+        if (todayCalendarDate(new Date(chain.asOf)) >= contract.expiration) throw new Error('สัญญาที่เลือกหมดอายุแล้วใน chain snapshot นี้');
         setWorkspace((current) => {
           const next = importOptionContract(current, chain, contractSymbol);
           if (!next) return current;
@@ -515,9 +586,11 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     if (!hydrated.current || saveStatus !== 'Unsaved' || !workspace.symbol) return;
     const timer = setTimeout(() => {
       const draft = JSON.stringify(workspace);
-      localStorage.setItem(DRAFT_STORAGE_KEY, draft);
-      // A draft only restored, not changed, must not replace a newer one from another device.
-      if (draft !== draftOnAccount.current) { draftOnAccount.current = draft; sendDraft(workspace); }
+      /*
+        A draft only restored, not changed, must not replace a newer one from
+        another device, and keeps the price and day it was really left with.
+      */
+      if (draft !== draftOnAccount.current) { localStorage.setItem(DRAFT_STORAGE_KEY, draft); draftOnAccount.current = draft; sendDraft(workspace); }
       if (!navigator.onLine) setSaveStatus('Offline draft');
     }, 800);
     return () => clearTimeout(timer);
@@ -526,11 +599,14 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   adoptDraftLatest.current = () => {
     const untouched = !workspace.symbol || JSON.stringify(workspace) === draftOnAccount.current;
     if (!ready || !untouched || picking) return;
-    const restored = readStoredDraft(day());
+    const now = marketClock();
+    const restored = readStoredDraft(now.today);
     if (!restored) return;
     draftOnAccount.current = JSON.stringify(restored);
     clearResults();
+    setClock(now);
     setWorkspace(restored);
+    if (positionLife(restored.legs, now) === 'open') refreshPrice(restored);
     setSelectedLegId('portfolio'); setSaveStatus('Unsaved');
   };
   useEffect(() => {
@@ -542,7 +618,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     const guard = (event: BeforeUnloadEvent) => { if (workspace.symbol && saveStatus !== 'Saved') event.preventDefault(); };
     window.addEventListener('beforeunload', guard); return () => window.removeEventListener('beforeunload', guard);
   }, [saveStatus, workspace.symbol]);
-  useEffect(() => () => { calculationController.current?.abort(); }, []);
+  useEffect(() => () => { calculationController.current?.abort(); priceRequest.current?.abort(); priceRequest.current = null; }, []);
   useEffect(() => {
     if (whatIfEntitled && monteCarloEntitled) return;
     let cancelled = false;
@@ -565,7 +641,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     if (!next) { addToast({ title: 'สัญญานี้หมดอายุแล้ว เลือกสัญญาอื่น', type: 'error' }); return; }
     // The same stock keeps the scenario being tried, so contracts can be compared on it.
     const current = workspace.scenarios[0];
-    const keepScenario = workspace.symbol === asset.symbol && hasChosenContract(workspace) && current.targetPrice > 0;
+    const keepScenario = life === 'open' && workspace.symbol === asset.symbol && hasChosenContract(workspace) && current.targetPrice > 0;
     openContract(normalizeUiWorkspace(keepScenario ? { ...next, scenarios: next.scenarios.map((scenario, index) => index === 0
       ? { ...scenario, targetPrice: current.targetPrice, valuationDate: clampTargetDate(current.valuationDate, next.valuationDate, next.legs[0].expiration, today) }
       : scenario) } : next, today));
@@ -573,7 +649,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   /** A contract the reader owns, at the cost they paid; today's chain only fills in the market side. */
   function pickHeld(held: HeldOption, chain: OptionsChain | null) {
     const next = applyPortfolioOptionHandoff(fresh(initialType), heldOptionContext(held, chain), today);
-    if (!next) { addToast({ title: 'สัญญานี้หมดอายุแล้ว เลือกสัญญาอื่น', type: 'error' }); return; }
+    if (!next) { addToast({ title: contractLife(held.expiration, clock) === 'last-day' ? 'สัญญานี้หมดอายุวันนี้ เลือกสัญญาอื่น' : 'สัญญานี้หมดอายุแล้ว เลือกสัญญาอื่น', type: 'error' }); return; }
     openContract(normalizeUiWorkspace(chain ? { ...next, dataTimestamp: chain.asOf, dataStatus: chain.status === 'live' ? 'live' : chain.status === 'stale' ? 'stale' : 'delayed' } : next, today));
   }
   function openContract(next: SimulationWorkspace) {
@@ -641,6 +717,12 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       steps: patch.expiration ? Math.min(366, dte) : workspace.monteCarlo.steps,
     } : workspace.monteCarlo });
   }
+  /** Removing the nearest contract widens the window, and a target date never outlives the ones left. */
+  function deleteLeg(index: number) {
+    const legs = workspace.legs.filter((_, position) => position !== index);
+    const earliest = legs.map((leg) => leg.expiration).sort()[0];
+    change({ legs, scenarios: workspace.scenarios.map((item, position) => position === 0 ? { ...item, valuationDate: clampTargetDate(item.valuationDate, workspace.valuationDate, earliest, today) } : item) });
+  }
   function scenarioChange(index: number, patch: Partial<ScenarioInput>) {
     change({ scenarios: workspace.scenarios.map((item, itemIndex) => itemIndex === index ? { ...item, ...patch } : item) });
   }
@@ -682,7 +764,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   /** `automatic` is a slider settling: it never asks, never moves focus and never opens the form. */
   async function analyze(automatic = false) {
     const requiredCapability = tab === 'Monte Carlo Simulation' ? 'simulator.monte_carlo' : 'simulator.what_if';
-    if (!can(requiredCapability)) return;
+    if (!can(requiredCapability) || life !== 'open' || reopened?.state === 'loading') return;
     if (!automatic) {
       if (!validate()) return;
       if (analysisWorkspace().legs.some((leg) => leg.contractStatus === 'stale') && !confirm('ข้อมูลสัญญาที่นำเข้ามาเป็นข้อมูลเก่าแล้ว ต้องการคำนวณต่อด้วยข้อมูลชุดนี้หรือไม่?')) return;
@@ -742,7 +824,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         }
         const key = JSON.stringify(prepared.data);
         const show = (result: WhatIfResult, decomposition: WhatIfDecomposition) => {
-          setWhatIfResultKey(key); setValuation(result); setWhatIfDecomposition(decomposition); setWorkspace((current) => ({ ...current, resultSnapshot: { ...current.resultSnapshot, whatIf: result } }));
+          setWhatIfResultKey(key); setValuation(result); setWhatIfDecomposition(decomposition); (automatic ? settleWorkspace : setWorkspace)((current) => ({ ...current, resultSnapshot: { ...current.resultSnapshot, whatIf: result } }));
           // Recalculating what was saved is not an edit.
           setSaveStatus((current) => automatic && (current === 'Saved' || current === 'Saving') ? current : 'Unsaved');
         };
@@ -800,7 +882,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     per distinct set of numbers, and stays out of the way while the contract form
     or a Monte Carlo run is on screen.
   */
-  const autoKey = ready && whatIfEntitled && !picking && (tab === 'What-If Analysis' || tab === 'Details') ? whatIfInput.key : null;
+  const life = positionLife(workspace.legs, clock);
+  const priceLoading = reopened?.state === 'loading';
+  const autoKey = ready && whatIfEntitled && !picking && life === 'open' && !priceLoading && (tab === 'What-If Analysis' || tab === 'Details') ? whatIfInput.key : null;
   useEffect(() => {
     if (autoKey === null || autoKey === whatIfResultKey) return;
     const timer = window.setTimeout(() => analyzeLatest.current(true), Math.max(AUTO_CALCULATE_DELAY_MS, retryAt - Date.now()));
@@ -808,10 +892,10 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   }, [autoKey, retryAt, whatIfResultKey]);
   useEffect(() => {
     const pendingId = pendingSavedScoreRefresh.current;
-    if (!pendingId || workspace.id !== pendingId || tab !== 'Monte Carlo Simulation') return;
+    if (!pendingId || workspace.id !== pendingId || tab !== 'Monte Carlo Simulation' || priceLoading) return;
     pendingSavedScoreRefresh.current = null;
     analyzeLatest.current();
-  }, [tab, workspace.id]);
+  }, [priceLoading, tab, workspace.id]);
 
   function selectAnalysisContract(nextSelection: string) {
     if (nextSelection === analysisSelection) return;
@@ -839,6 +923,8 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       if (!response.ok) throw new Error(response.status === 409 ? 'ข้อมูลมีการเปลี่ยนแปลง กรุณาเปิดเวอร์ชันล่าสุดหรือบันทึกเป็นสำเนา' : response.status === 401 ? 'กรุณาเข้าสู่ระบบเพื่อบันทึก ระบบยังเก็บฉบับร่างไว้ในเครื่อง' : 'ไม่สามารถบันทึกได้ กรุณาลองใหม่');
       const payload = await response.json() as { data: Saved };
       setWorkspace(payload.data);
+      // What was just saved is the new starting point; a price that never refreshed is still an old one.
+      setReopened((current) => current && { ...current, price: payload.data.underlyingPrice });
       clearDraft();
       void loadSaved();
       return payload.data;
@@ -875,6 +961,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       last valid day instead of refusing to open at all.
     */
     const normalized = normalizeUiWorkspace(item, today);
+    const now = marketClock();
+    // An ended contract cannot be calculated again; it opens to say so.
+    const open = positionLife(normalized.legs, now) === 'open';
     const whatIfPrepared = prepareWhatIfCalculationInput(normalized);
     const monteCarloPrepared = normalized.simulationType === 'monte-carlo' || normalized.resultSnapshot?.monteCarlo !== undefined
       ? prepareMonteCarloCalculationInput(normalized, normalized, normalized.monteCarlo)
@@ -883,7 +972,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       ...(whatIfPrepared.success ? [] : whatIfPrepared.issues),
       ...(monteCarloPrepared === null || monteCarloPrepared.success ? [] : monteCarloPrepared.issues),
     ];
-    if (issues.length > 0) {
+    if (open && issues.length > 0) {
       setValidationErrors([...new Set(issues)]);
       setOperationError(`ผลที่บันทึกไว้มีข้อมูลไม่ครบ: ${issues[0]}`);
       focusFirstValidationField(issues);
@@ -892,16 +981,20 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     const restoredMonteCarlo = normalizeStoredMonteCarloResult(item.resultSnapshot?.monteCarlo, normalized);
     const restoredScore = isCallPutScenarioScore(item.resultSnapshot?.scenarioScore) ? item.resultSnapshot.scenarioScore : null;
     const restoredWhatIf = normalizeStoredWhatIfResult(item.resultSnapshot?.whatIf, normalized);
+    const current = bringToToday(normalized, now.today);
     clearResults();
-    setWorkspace(normalized);
+    setClock(now);
+    setWorkspace(current);
+    if (open) refreshPrice(normalized);
     setSelectedLegId('portfolio'); setPicking(false); setSavedOpen(false);
     setTab(monteCarloEntitled && homeView === 'Monte Carlo Simulation' ? homeView : normalized.simulationType === 'monte-carlo' && monteCarloEntitled && restoredMonteCarlo ? 'Monte Carlo Simulation' : 'What-If Analysis');
+    // Fingerprinted as saved, so a result from another day or price shows as out of date.
     setMonteCarloResultKey(restoredMonteCarlo ? monteCarloFingerprint(normalized, normalized) : null);
-    setValuation(restoredWhatIf);
+    setValuation(current === normalized ? restoredWhatIf : null);
     setWhatIfDecomposition(null);
     setMc(restoredMonteCarlo);
     setCallPutScore(restoredScore);
-    if (restoredMonteCarlo && restoredScore?.status !== 'available') pendingSavedScoreRefresh.current = item.id;
+    if (open && restoredMonteCarlo && restoredScore?.status !== 'available') pendingSavedScoreRefresh.current = item.id;
     setSaveStatus('Saved');
   }
 
@@ -948,10 +1041,13 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   const createdAt = (workspace as Partial<Saved>).createdAt ?? null;
 
   /** Setting the first known price also starts the scenario there, so it is never left at zero. */
-  const setUnderlyingPrice = (value: number) => change({
-    underlyingPrice: value || null, dataStatus: 'manual',
-    scenarios: workspace.scenarios.map((item, index) => index === 0 && !(item.targetPrice > 0) ? { ...item, targetPrice: value } : item),
-  });
+  const setUnderlyingPrice = (value: number) => {
+    forgetReopened();
+    change({
+      underlyingPrice: value || null, dataStatus: 'manual',
+      scenarios: workspace.scenarios.map((item, index) => index === 0 && !(item.targetPrice > 0) ? { ...item, targetPrice: value } : item),
+    });
+  };
   function fillMissing(values: Record<string, number>) {
     const legs = workspace.legs.map((leg, index) => {
       const premium = values[`legs.${index}.entryPremium`];
@@ -972,6 +1068,11 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
     ...(contractGaps.length > 0 ? missingContractNumbers(workspace) : []),
   ];
   const choosing = picking || !contractChosen;
+  const ended = life !== 'open';
+  // The figures on screen are still the ones it was saved with, so nothing may call them current.
+  const savedPrice = ended || (reopened !== null && reopened.state !== 'latest');
+  const savedVolatility = reopened !== null && scopedLegs[0] !== undefined && reopened.volatility[scopedLegs[0].id] === currentIv;
+  const priceMoved = reopened?.state === 'latest' && reopened.price !== null && reopened.price !== workspace.underlyingPrice;
   // Comparing strikes only means something for one contract on its own.
   const comparable = workspace.legs.length === 1 && workspace.stockQuantity === 0 && workspace.cashPosition === 0;
   const view = tab === 'Inputs' ? returnView : tab;
@@ -990,9 +1091,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       <Numeric title="ราคาหุ้นที่อยากลอง (Target Stock Price)" placeholder="เช่น 130" min={0.0000001} externalError={fieldError('scenarios.0.targetPrice')} validationPath="scenarios.0.targetPrice" value={scenario.targetPrice} onChange={(value) => scenarioChange(0, { targetPrice: value })} />
       <RangeSlider label="ปรับราคาหุ้นที่อยากลองเป็นเปอร์เซ็นต์" min={-50} max={100} value={Math.round(targetPercent)} valueText={signed(targetPercent)} onChange={setTargetPercent} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {[-10, 0, 10].map((percent) => <button key={percent} type="button" aria-pressed={Math.abs(targetPercent - percent) < 0.05} onClick={() => setTargetPercent(percent)} className={`${chip} ${Math.abs(targetPercent - percent) < 0.05 ? chipOn : chipOff}`}>{percent === 0 ? 'ราคาตอนนี้' : signed(percent, 0)}</button>)}
+        {[-10, 0, 10].map((percent) => <button key={percent} type="button" aria-pressed={Math.abs(targetPercent - percent) < 0.05} onClick={() => setTargetPercent(percent)} className={`${chip} ${Math.abs(targetPercent - percent) < 0.05 ? chipOn : chipOff}`}>{percent === 0 ? savedPrice ? 'ราคาตอนบันทึก' : 'ราคาตอนนี้' : signed(percent, 0)}</button>)}
         {breakEven !== null && <button type="button" onClick={() => scenarioChange(0, { targetPrice: roundPrice(breakEven) })} className={`${chip} ${chipOff}`}>จุดคุ้มทุน</button>}
-        <span className="ml-auto text-xs tabular-nums text-[var(--text-muted)]">{`${signed(targetPercent)} จากตอนนี้`}</span>
+        <span className="ml-auto text-xs tabular-nums text-[var(--text-muted)]">{`${signed(targetPercent)} ${savedPrice ? 'จากตอนบันทึก' : 'จากตอนนี้'}`}</span>
       </div>
     </div>
     <div className="min-w-0">
@@ -1015,7 +1116,7 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
   </span>;
 
   const savedList = (items: Saved[]) => <ul className="min-w-0">{items.map((item) => <li key={item.id}><article className="flex min-w-0 items-center gap-1 border-b border-[var(--hairline)] py-1">
-    <button type="button" onClick={() => openSaved(item)} className="press min-h-14 min-w-0 flex-1 rounded-[var(--radius-control)] px-2 py-2 text-left hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"><strong className="block break-words text-sm text-[var(--text)]">{item.name}</strong><span className="block break-words text-xs text-[var(--text-muted)]">{item.symbol} · {simulationTypeLabels[item.simulationType] ?? item.simulationType} · {formatTimestamp(item.updatedAt)}</span></button>
+    <button type="button" onClick={() => openSaved(item)} className="press min-h-14 min-w-0 flex-1 rounded-[var(--radius-control)] px-2 py-2 text-left hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]"><strong className="block break-words text-sm text-[var(--text)]">{item.name}</strong><span className="block break-words text-xs text-[var(--text-muted)]">{item.symbol} · {positionLife(item.legs ?? [], clock) === 'expired' ? 'หมดอายุแล้ว · ' : ''}{simulationTypeLabels[item.simulationType] ?? item.simulationType} · {formatTimestamp(item.updatedAt)}</span></button>
     <Button variant="ghost" className="min-h-11 min-w-11 px-0" aria-label={`ลบ ${item.name}`} onClick={() => void remove(item)}><Trash2 aria-hidden="true" size={16} /></Button>
   </article></li>)}</ul>;
   const foundSaved = saved.filter((item) => `${item.name} ${item.symbol} ${item.strategyType}`.toLowerCase().includes(savedQuery.trim().toLowerCase()));
@@ -1044,29 +1145,41 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <h1 className="text-lg font-bold text-[var(--text)]">{workspace.symbol}</h1>
           {workspace.underlyingPrice !== null && <span className="text-lg font-bold tabular-nums text-[var(--text)]">{formatResultMoney(workspace.underlyingPrice, 'USD', null)}</span>}
-          <span className="text-xs text-[var(--text-muted)]">{dataStatusLabels[workspace.dataStatus] ?? 'ไม่มีข้อมูล'}{workspace.dataTimestamp ? ` · ${formatTimestamp(workspace.dataTimestamp)}` : ''}</span>
+          <span className="text-xs text-[var(--text-muted)]">{savedPrice ? 'ราคาตอนบันทึก' : dataStatusLabels[workspace.dataStatus] ?? 'ไม่มีข้อมูล'}{workspace.dataTimestamp ? ` · ${formatTimestamp(workspace.dataTimestamp)}` : ''}</span>
         </div>
+        {!ended && reopened && (priceLoading || reopened.state === 'failed' || priceMoved) && <div role="status" data-testid="saved-price-note" className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{priceLoading ? 'กำลังดึงราคาล่าสุด…' : reopened.state === 'failed'
+          ? <span className="flex min-w-0 flex-wrap items-center gap-x-3"><span className="text-[var(--warning)]">ดึงราคาล่าสุดไม่ได้ ผลนี้คิดจากราคาตอนบันทึก</span><button type="button" onClick={() => refreshPrice(workspace)} className="press min-h-11 font-semibold text-[var(--accent)]">ลองใหม่</button></span>
+          : `ราคาตอนบันทึก ${formatResultMoney(reopened.price ?? 0, 'USD', null)}${reopened.at ? ` · ${formatThaiDateOnly(todayCalendarDate(new Date(reopened.at)))}` : ''}`}</div>}
         <ul className="mt-2 min-w-0 divide-y divide-[var(--hairline)]">{workspace.legs.map((leg, index) => analysisSelection !== 'portfolio' && leg.id !== analysisSelection ? null : <li key={leg.id} className="flex min-w-0 items-center justify-between gap-3 py-1">
-          <div className="min-w-0"><p className="break-words text-sm font-semibold text-[var(--text)]">{`${leg.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${leg.kind === 'call' ? 'Call' : 'Put'} $${leg.strike}`}</p><p className="break-words text-xs tabular-nums text-[var(--text-muted)]">{`หมดอายุ ${formatThaiDateOnly(leg.expiration)} · อีก ${Math.max(0, calendarDaysBetween(workspace.valuationDate, leg.expiration))} วัน`}</p><p className="text-xs tabular-nums text-[var(--text-muted)]">{leg.entryPremium > 0 ? `${leg.side === 'buy' ? 'จ่าย' : 'รับ'} ${formatResultMoney(leg.entryPremium * leg.multiplier * leg.quantity, 'USD', null)} · $${leg.entryPremium.toFixed(2)} ต่อหุ้น` : 'ยังไม่มีราคาสัญญา'}</p></div>
-          <div role="group" aria-label={`จำนวนสัญญาที่ ${index + 1}`} className="flex shrink-0 items-center rounded-full bg-[var(--surface-elevated)]">
+          <div className="min-w-0"><p className="break-words text-sm font-semibold text-[var(--text)]">{`${leg.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${leg.kind === 'call' ? 'Call' : 'Put'} $${leg.strike}`}</p><p className="break-words text-xs tabular-nums text-[var(--text-muted)]">{expiryText(leg.expiration, clock)}</p><p className="text-xs tabular-nums text-[var(--text-muted)]">{leg.entryPremium > 0 ? `${leg.side === 'buy' ? 'จ่าย' : 'รับ'} ${formatResultMoney(leg.entryPremium * leg.multiplier * leg.quantity, 'USD', null)} · $${leg.entryPremium.toFixed(2)} ต่อหุ้น` : 'ยังไม่มีราคาสัญญา'}</p></div>
+          {ended ? <span className="shrink-0 text-sm font-bold tabular-nums text-[var(--text)]">{`${leg.quantity} สัญญา`}</span> : <div role="group" aria-label={`จำนวนสัญญาที่ ${index + 1}`} className="flex shrink-0 items-center rounded-full bg-[var(--surface-elevated)]">
             <button type="button" aria-label="ลดจำนวนสัญญา" disabled={leg.quantity <= 1} onClick={() => legChange(index, { quantity: leg.quantity - 1 })} className="press flex h-11 w-11 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--surface-hover)] disabled:opacity-40"><Minus aria-hidden="true" size={16} /></button>
             <span className="min-w-6 text-center text-sm font-bold tabular-nums text-[var(--text)]">{leg.quantity}</span>
             <button type="button" aria-label="เพิ่มจำนวนสัญญา" onClick={() => legChange(index, { quantity: leg.quantity + 1 })} className="press flex h-11 w-11 items-center justify-center rounded-full text-[var(--text)] hover:bg-[var(--surface-hover)]"><Plus aria-hidden="true" size={16} /></button>
-          </div>
+          </div>}
         </li>)}</ul>
-        {workspace.legs.some((leg) => leg.contractStatus === 'stale') && <p role="status" className="mt-1 text-xs text-[var(--warning)]">ราคาสัญญานี้เป็นข้อมูลเก่า เลือกสัญญาใหม่เพื่อดึงราคาล่าสุด</p>}
-        {workspace.legs.length > 1 && <select aria-label="เลือกสัญญาหรือทั้งพอร์ตที่ต้องการทดลอง" className={`${select} mt-2`} value={analysisSelection} onChange={(event) => selectAnalysisContract(event.target.value)}><option value="portfolio">ดูรวมทุกสัญญา</option>{workspace.legs.map((leg, index) => <option key={leg.id} value={leg.id}>{`เฉพาะสัญญาที่ ${index + 1} · ${leg.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${leg.kind === 'call' ? 'Call' : 'Put'} $${leg.strike}`}</option>)}</select>}
+        {!ended && workspace.legs.some((leg) => leg.contractStatus === 'stale') && <p role="status" className="mt-1 text-xs text-[var(--warning)]">ราคาสัญญานี้เป็นข้อมูลเก่า เลือกสัญญาใหม่เพื่อดึงราคาล่าสุด</p>}
+        {!ended && workspace.legs.length > 1 && <select aria-label="เลือกสัญญาหรือทั้งพอร์ตที่ต้องการทดลอง" className={`${select} mt-2`} value={analysisSelection} onChange={(event) => selectAnalysisContract(event.target.value)}><option value="portfolio">ดูรวมทุกสัญญา</option>{workspace.legs.map((leg, index) => <option key={leg.id} value={leg.id}>{`เฉพาะสัญญาที่ ${index + 1} · ${leg.side === 'buy' ? 'ซื้อ' : 'ขาย'} ${leg.kind === 'call' ? 'Call' : 'Put'} $${leg.strike}`}</option>)}</select>}
         <div className="mt-3 flex min-w-0 flex-wrap gap-2 border-t border-[var(--hairline)] pt-3">
-          <button type="button" className={outlineButton} onClick={() => setPicking(true)}><RotateCcw aria-hidden="true" size={15} />เปลี่ยนสัญญา</button>
-          <button type="button" className={outlineButton} onClick={openForm}><Pencil aria-hidden="true" size={15} />แก้ตัวเลข</button>
-          {saveControl}
+          {!ended && <button type="button" className={outlineButton} onClick={() => setPicking(true)}><RotateCcw aria-hidden="true" size={15} />เปลี่ยนสัญญา</button>}
+          {!ended && <button type="button" className={outlineButton} onClick={openForm}><Pencil aria-hidden="true" size={15} />แก้ตัวเลข</button>}
+          {!ended && saveControl}
           <button type="button" className={outlineButton} onClick={() => setSavedOpen(true)}><FolderOpen aria-hidden="true" size={15} />ที่บันทึกไว้</button>
         </div>
       </section>}
 
-      {!choosing && tab !== 'Inputs' && missing.length > 0 && <MissingNumbers key={`${workspace.symbol}:${missing.map((item) => item.path).join()}`} items={missing} legCount={workspace.legs.length} onSubmit={fillMissing} />}
+      {!choosing && tab !== 'Inputs' && ended && <section className={panel} role="status" data-testid="contract-ended">
+        <h2 className="text-lg font-bold text-[var(--text)]">{life === 'expired' ? 'สัญญานี้หมดอายุแล้ว' : 'สัญญานี้หมดอายุวันนี้'}</h2>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--text-secondary)]">{workspace.legs.length > 1 ? 'มีสัญญาที่ครบอายุแล้ว ลบสัญญานั้นออกเพื่อลองต่อ หรือเลือกสัญญาใหม่' : life === 'expired' ? 'ลองราคาต่อไม่ได้แล้ว เลือกสัญญาใหม่ของหุ้นตัวเดิมได้เลย' : 'เหลือเวลาไม่ถึงหนึ่งวัน จึงลองราคาต่อไม่ได้ เลือกสัญญาที่หมดอายุทีหลังได้เลย'}</p>
+        <div className="mt-4 flex min-w-0 flex-wrap gap-2">
+          <button type="button" className={primaryButton} onClick={() => setPicking(true)}>เลือกสัญญาใหม่</button>
+          {workspace.legs.length > 1 && <button type="button" className={outlineButton} onClick={openForm}><Pencil aria-hidden="true" size={15} />แก้ตัวเลข</button>}
+        </div>
+      </section>}
 
-      {!choosing && tab !== 'Inputs' && missing.length === 0 && <>
+      {!choosing && tab !== 'Inputs' && !ended && missing.length > 0 && <MissingNumbers key={`${workspace.symbol}:${missing.map((item) => item.path).join()}`} items={missing} legCount={workspace.legs.length} onSubmit={fillMissing} />}
+
+      {!choosing && tab !== 'Inputs' && !ended && missing.length === 0 && <>
         <Tabs tabs={viewKeys} labels={tabLabels} activeTab={view} onChange={(next) => { setValidationErrors([]); setOperationError(null); setTab(next as View); }} />
         {errorNotice}
 
@@ -1075,16 +1188,16 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
           : <p className="flex items-center gap-2 text-sm text-[var(--text-muted)]"><LoaderCircle aria-hidden="true" size={16} className="animate-spin motion-reduce:animate-none" />กำลังคำนวณ…</p>}</section>}
 
         {tab === 'What-If Analysis' && <div className="grid min-w-0 items-start gap-4 [&>*]:min-w-0 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-          {valuation && <div className="lg:col-start-2 lg:row-start-1"><WhatIfAnswer workspace={analysisWorkspaceValue} valuation={valuation} decomposition={whatIfDecomposition} updating={whatIfOutdated} currency={resultCurrency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={setResultCurrency} /></div>}
+          {valuation && <div className="lg:col-start-2 lg:row-start-1"><WhatIfAnswer workspace={analysisWorkspaceValue} valuation={valuation} decomposition={whatIfDecomposition} updating={whatIfOutdated} savedPrice={savedPrice} currency={resultCurrency} fxQuote={fxQuote} fxState={fxState} onCurrencyChange={setResultCurrency} /></div>}
           <section className={`${panel} space-y-5 lg:col-start-1 lg:row-span-2 lg:row-start-1`} data-testid="what-if-controls">
             {scenarioControls}
             <div className="min-w-0">
               <PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" placeholder="เช่น 114.50" helper="" value={currentIv * (1 + scenario.volatilityShift) * 100} onChange={(value) => scenarioChange(0, { volatilityShift: currentIv > 0 ? Math.max(-0.99, value / (currentIv * 100) - 1) : 0 })} />
               <RangeSlider label="ปรับความผันผวนที่ตลาดคาดเป็นเปอร์เซ็นต์" min={-90} max={200} value={sliderIv} valueText={signed(sliderIv, 0)} onChange={(value) => scenarioChange(0, { volatilityShift: value / 100 })} />
-              <div className="flex min-w-0 items-center justify-between gap-2"><button type="button" aria-pressed={sliderIv === 0} onClick={() => scenarioChange(0, { volatilityShift: 0 })} className={`${chip} ${sliderIv === 0 ? chipOn : chipOff}`}>เท่าตอนนี้</button><span className="text-xs tabular-nums text-[var(--text-muted)]">{`ตอนนี้ ${(currentIv * 100).toFixed(1)}% · ปรับไป ${signed(scenario.volatilityShift * 100)}`}</span></div>
+              <div className="flex min-w-0 items-center justify-between gap-2"><button type="button" aria-pressed={sliderIv === 0} onClick={() => scenarioChange(0, { volatilityShift: 0 })} className={`${chip} ${sliderIv === 0 ? chipOn : chipOff}`}>{savedVolatility ? 'เท่าตอนบันทึก' : 'เท่าตอนนี้'}</button><span className="text-xs tabular-nums text-[var(--text-muted)]">{`${savedVolatility ? 'ตอนบันทึก' : 'ตอนนี้'} ${(currentIv * 100).toFixed(1)}% · ปรับไป ${signed(scenario.volatilityShift * 100)}`}</span></div>
             </div>
           </section>
-          {valuation && <div className="lg:col-start-2 lg:row-start-2"><PayoffChart valuation={valuation} strikes={workspace.legs.map((leg) => leg.strike)} spot={workspace.underlyingPrice} target={scenario.targetPrice} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} /></div>}
+          {valuation && <div className="lg:col-start-2 lg:row-start-2"><PayoffChart valuation={valuation} strikes={workspace.legs.map((leg) => leg.strike)} spot={workspace.underlyingPrice} savedPrice={savedPrice} target={scenario.targetPrice} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} /></div>}
           {valuation && comparable && <div className="lg:col-span-2"><Fold title="เทียบกับราคาใช้สิทธิอื่น" testId="compare-contracts"><CompareContracts key={`${workspace.symbol}:${workspace.legs[0].expiration}:${workspace.legs[0].kind}:${workspace.legs[0].strike}`} workspace={workspace} currency={resultCurrency} usdThbRate={fxQuote ? Number(fxQuote.rate) : null} onUse={(next) => openContract(normalizeUiWorkspace(next, today))} /></Fold></div>}
         </div>}
 
@@ -1104,12 +1217,12 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
                 <div><FieldLabel title="จำนวนรอบจำลอง" helper="ยิ่งจำลองหลายรอบ ผลยิ่งนิ่ง แต่ใช้เวลานานขึ้น" /><select aria-label="จำนวนรอบจำลอง" className={select} value={workspace.monteCarlo.paths} data-validation-path="monteCarlo.paths" onChange={(event) => monteCarloChange({ paths: Number(event.target.value) })}>{BASIC_PATH_OPTIONS.map((value) => <option key={value} value={value}>{value.toLocaleString()}</option>)}</select>{fieldError('monteCarlo.paths') && <p role="alert" className="mt-1 text-xs text-[var(--negative)]">{fieldError('monteCarlo.paths')}</p>}</div>
               </div>
             </MetricDisclosure>
-            <button type="button" data-testid="run-simulation" disabled={running} onClick={() => void analyze()} className={`${primaryButton} w-full`}>{running ? 'กำลังจำลอง…' : mc ? 'จำลองใหม่' : 'เริ่มจำลอง'}</button>
+            <button type="button" data-testid="run-simulation" disabled={running || priceLoading} onClick={() => void analyze()} className={`${primaryButton} w-full`}>{running ? 'กำลังจำลอง…' : mc ? 'จำลองใหม่' : 'เริ่มจำลอง'}</button>
           </section>
         </div>)}
 
         {tab === 'Details' && <>
-          {valuation && <WhatIfDetails workspace={analysisWorkspaceValue} valuation={valuation} decomposition={whatIfDecomposition} sensitivity={sensitivity} currency={resultCurrency} fxQuote={fxQuote} />}
+          {valuation && <WhatIfDetails workspace={analysisWorkspaceValue} valuation={valuation} decomposition={whatIfDecomposition} sensitivity={sensitivity} savedPrice={savedPrice} currency={resultCurrency} fxQuote={fxQuote} />}
           {scopedLegs.filter((leg) => leg.contractSymbol && leg.contractAsOf).map((leg) => <ContractMarketData key={leg.id} leg={leg} />)}
         </>}
       </>}
@@ -1117,9 +1230,9 @@ export default function SimulatorWorkspace({ initialType }: { initialType: Simul
       {tab === 'Inputs' && <section className={panel} data-testid="option-legs-form">
         <div className="mb-4 flex min-w-0 items-start justify-between gap-3"><div className="min-w-0"><h1 className="text-lg font-bold text-[var(--text)]">แก้ตัวเลขของ {workspace.symbol}</h1>{createdAt && <p className="mt-1 text-xs text-[var(--text-muted)]" data-testid="workspace-created-at">สร้างแบบจำลองเมื่อ {formatTimestamp(createdAt)}</p>}</div>{!contractChosen && <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setTab(returnView)}>ยกเลิก</Button>}</div>
         <div className="mb-3 max-w-xs"><Numeric title="ราคาหุ้นปัจจุบัน" placeholder="เช่น 130" value={workspace.underlyingPrice ?? 0} min={0.0000001} externalError={fieldError('underlyingPrice')} validationPath="underlyingPrice" onChange={(value) => { if (value !== workspace.underlyingPrice) setUnderlyingPrice(value); }} /></div>
-        <div className="grid min-w-0 gap-3 [&>*]:min-w-0 md:grid-cols-3"><Field title="ชื่อแบบจำลอง" placeholder="เช่น Earnings Call" helper="ชื่อสำหรับค้นหาแบบจำลองภายหลัง" value={workspace.name} onChange={(value) => change({ name: value })} /><Field title="รูปแบบกลยุทธ์ (Strategy)" placeholder="เช่น Long Call" helper="ชื่อกลยุทธ์ที่ตรวจจับจากรายละเอียดสัญญา" value={workspace.strategyType} onChange={(value) => change({ strategyType: value })} /><div><FieldLabel title="วันที่ใช้คำนวณ (Valuation Date)" helper="วันที่ฐานสำหรับการคำนวณ" /><Input type="date" aria-label="วันที่ใช้คำนวณ (Valuation Date)" value={workspace.valuationDate} onChange={(event) => { change({ valuationDate: event.target.value, scenarios: workspace.scenarios.map((item, index) => index === 0 ? { ...item, valuationDate: clampTargetDate(item.valuationDate, event.target.value, workspace.legs.map((leg) => leg.expiration).sort()[0] ?? item.valuationDate, today) } : item) }); }} /></div></div>
+        <div className="grid min-w-0 gap-3 [&>*]:min-w-0 md:grid-cols-3"><Field title="ชื่อแบบจำลอง" placeholder="เช่น Earnings Call" helper="ชื่อสำหรับค้นหาแบบจำลองภายหลัง" value={workspace.name} onChange={(value) => change({ name: value })} /><Field title="รูปแบบกลยุทธ์ (Strategy)" placeholder="เช่น Long Call" helper="ชื่อกลยุทธ์ที่ตรวจจับจากรายละเอียดสัญญา" value={workspace.strategyType} onChange={(value) => change({ strategyType: value })} /><div><FieldLabel title="วันที่ใช้คำนวณ (Valuation Date)" helper="วันที่ฐานสำหรับการคำนวณ" /><Input type="date" aria-label="วันที่ใช้คำนวณ (Valuation Date)" min={today || undefined} value={workspace.valuationDate} onChange={(event) => { change({ valuationDate: event.target.value, scenarios: workspace.scenarios.map((item, index) => index === 0 ? { ...item, valuationDate: clampTargetDate(item.valuationDate, event.target.value, workspace.legs.map((leg) => leg.expiration).sort()[0] ?? item.valuationDate, today) } : item) }); }} /></div></div>
         <div className="my-4"><h2 className="text-lg font-bold">รายละเอียดสัญญา (Option Legs)</h2><p className="text-xs text-[var(--text-secondary)]">กรอกและแก้ไขข้อมูลสัญญาได้ที่นี่ที่เดียว</p></div>
-        <div className="space-y-4">{workspace.legs.map((leg, index) => { const resolved = whatIfEntitled ? legSensitivity(leg) : { delta: null, theta: null, deltaSource: 'model' as const, thetaSource: 'model' as const }; return <article key={leg.id} className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] p-4"><div className="mb-4 flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><strong>สัญญาที่ {index + 1}</strong><span className="rounded-full bg-[var(--surface-elevated)] px-2 py-1 text-xs font-semibold text-[var(--text-secondary)]">{leg.kind === 'call' ? 'Call' : 'Put'}</span><span className={`rounded-full px-2 py-1 text-xs font-semibold ${leg.side === 'buy' ? 'bg-[var(--positive-soft)] text-[var(--positive)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{leg.side === 'buy' ? 'Buy' : 'Sell'}</span>{leg.inputMode && <span className={`rounded-full px-2 py-1 text-xs font-semibold ${leg.inputMode === 'provider' ? 'bg-[var(--surface-elevated)] text-[var(--text-secondary)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{leg.inputMode === 'provider' ? 'ข้อมูลจริง' : 'กำหนดเอง'}</span>}</div><div className="flex shrink-0 gap-1"><Button className="min-h-11 px-3" variant="ghost" aria-label={`ทำสำเนาสัญญาที่ ${index + 1}`} onClick={() => change({ legs: [...workspace.legs.slice(0, index + 1), { ...leg, id: uid(), inputMode: 'custom' }, ...workspace.legs.slice(index + 1)] })}><Copy size={15} /><span className="sr-only sm:not-sr-only sm:ml-2">ทำสำเนา</span></Button><Button className="min-h-11 min-w-11" variant="danger" aria-label={`ลบสัญญาที่ ${index + 1}`} disabled={workspace.legs.length === 1} onClick={() => change({ legs: workspace.legs.filter((_, i) => i !== index) })}><Trash2 size={15} /></Button></div></div>
+        <div className="space-y-4">{workspace.legs.map((leg, index) => { const resolved = whatIfEntitled ? legSensitivity(leg) : { delta: null, theta: null, deltaSource: 'model' as const, thetaSource: 'model' as const }; return <article key={leg.id} className="overflow-hidden rounded-[var(--radius-panel)] border border-[var(--border)] p-4"><div className="mb-4 flex items-start justify-between gap-3"><div className="flex flex-wrap items-center gap-2"><strong>สัญญาที่ {index + 1}</strong><span className="rounded-full bg-[var(--surface-elevated)] px-2 py-1 text-xs font-semibold text-[var(--text-secondary)]">{leg.kind === 'call' ? 'Call' : 'Put'}</span><span className={`rounded-full px-2 py-1 text-xs font-semibold ${leg.side === 'buy' ? 'bg-[var(--positive-soft)] text-[var(--positive)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{leg.side === 'buy' ? 'Buy' : 'Sell'}</span>{leg.inputMode && <span className={`rounded-full px-2 py-1 text-xs font-semibold ${leg.inputMode === 'provider' ? 'bg-[var(--surface-elevated)] text-[var(--text-secondary)]' : 'bg-[var(--warning-soft)] text-[var(--warning)]'}`}>{leg.inputMode === 'provider' ? 'ข้อมูลจริง' : 'กำหนดเอง'}</span>}</div><div className="flex shrink-0 gap-1"><Button className="min-h-11 px-3" variant="ghost" aria-label={`ทำสำเนาสัญญาที่ ${index + 1}`} onClick={() => change({ legs: [...workspace.legs.slice(0, index + 1), { ...leg, id: uid(), inputMode: 'custom' }, ...workspace.legs.slice(index + 1)] })}><Copy size={15} /><span className="sr-only sm:not-sr-only sm:ml-2">ทำสำเนา</span></Button><Button className="min-h-11 min-w-11" variant="danger" aria-label={`ลบสัญญาที่ ${index + 1}`} disabled={workspace.legs.length === 1} onClick={() => deleteLeg(index)}><Trash2 size={15} /></Button></div></div>
           <div className="grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4"><Choice title="ประเภทสัญญา (Call/Put)" value={leg.kind} options={['call', 'put']} optionLabels={{ call: 'Call', put: 'Put' }} validationPath={`legs.${index}.kind`} onChange={(value) => legChange(index, { kind: value as OptionLeg['kind'] })} /><Choice title="ฝั่งซื้อ/ขาย (Buy/Sell)" value={leg.side} options={['buy', 'sell']} optionLabels={{ buy: 'Buy', sell: 'Sell' }} validationPath={`legs.${index}.side`} onChange={(value) => legChange(index, { side: value as OptionLeg['side'] })} /><Numeric title="จำนวนสัญญา (Quantity)" placeholder="เช่น 1" min={1} integer helper="จำนวนสัญญาที่ต้องการวิเคราะห์" externalError={fieldError(`legs.${index}.quantity`)} validationPath={`legs.${index}.quantity`} value={leg.quantity} onChange={(value) => legChange(index, { quantity: value })} /><Numeric title="ราคาใช้สิทธิ (Strike Price)" placeholder="เช่น 120" min={0.0000001} helper="ราคาใช้สิทธิตามสัญญา" externalError={fieldError(`legs.${index}.strike`)} validationPath={`legs.${index}.strike`} value={leg.strike} onChange={(value) => legChange(index, { strike: value })} /></div>
           <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:grid-cols-4"><div><FieldLabel title="วันหมดอายุ (Expiration)" helper="วันหมดอายุของสัญญา" /><Input type="date" aria-label={`วันหมดอายุ ของสัญญาที่ ${index + 1}`} min={addCalendarDays(workspace.valuationDate, 1)} value={leg.expiration} data-validation-path={`legs.${index}.expiration`} onChange={(event) => legChange(index, { expiration: event.target.value })} />{fieldError(`legs.${index}.expiration`) && <p role="alert" className="mt-1 text-xs text-[var(--negative)]">{fieldError(`legs.${index}.expiration`)}</p>}</div><PremiumInput value={leg.entryPremium} helper="ต้นทุนต่อหุ้น เช่น $1.40" externalError={fieldError(`legs.${index}.entryPremium`)} validationPath={`legs.${index}.entryPremium`} onChange={(value) => legChange(index, { entryPremium: value })} /><PercentInput title="ความผันผวนที่ตลาดคาด (IV %)" value={engineVolatilityToPercent(leg.impliedVolatility)} placeholder="เช่น 114.50" helper="กรอกเป็นเปอร์เซ็นต์ เช่น 114.50 = 114.50%" externalError={fieldError(`legs.${index}.impliedVolatility`)} validationPath={`legs.${index}.impliedVolatility`} onChange={(value) => legChange(index, { impliedVolatility: percentVolatilityToEngine(value) })} /><Numeric title="จำนวนหุ้นต่อ 1 สัญญา (Contract Multiplier)" placeholder="เช่น 100" min={0.0000001} helper="หุ้นสหรัฐฯ ส่วนใหญ่ 1 สัญญา = 100 หุ้น" externalError={fieldError(`legs.${index}.multiplier`)} validationPath={`legs.${index}.multiplier`} value={leg.multiplier} onChange={(value) => legChange(index, { multiplier: value })} /></div>
           <div className="mt-3 grid min-w-0 grid-cols-1 gap-3 [&>*]:min-w-0 sm:grid-cols-2 lg:max-w-[50%]"><GreekInput title="ราคาสัญญาเปลี่ยนโดยประมาณเมื่อหุ้นเปลี่ยน $1 (Delta)" invalidMessage="Delta ต้องอยู่ระหว่าง -1 ถึง 1" placeholder="เช่น 0.35" helper="ค่าบวกคือขึ้นตามหุ้น ค่าลบคือสวนทางหุ้น" value={leg.delta ?? null} fallbackValue={resolved.delta} source={leg.deltaSource ?? (leg.delta == null ? 'model' : 'manual')} timestamp={leg.deltaTimestamp} min={-1} max={1} externalError={fieldError(`legs.${index}.delta`)} validationPath={`legs.${index}.delta`} onChange={(value) => legChange(index, { delta: value, deltaSource: value === null ? 'model' : 'manual', deltaTimestamp: null })} /><GreekInput title="มูลค่าที่ลดลงโดยประมาณต่อวัน (Theta/day)" invalidMessage="Theta ต้องเป็นตัวเลขที่ถูกต้อง" placeholder="เช่น -0.04" helper="มูลค่าที่หายไปในแต่ละวันจาก Time Decay" value={leg.theta ?? null} fallbackValue={resolved.theta} source={leg.thetaSource ?? (leg.theta == null ? 'model' : 'manual')} timestamp={leg.thetaTimestamp} externalError={fieldError(`legs.${index}.theta`)} validationPath={`legs.${index}.theta`} onChange={(value) => legChange(index, { theta: value, thetaSource: value === null ? 'model' : 'manual', thetaTimestamp: null })} /></div>

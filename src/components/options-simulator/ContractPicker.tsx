@@ -13,15 +13,16 @@ import { LoaderCircle, Search } from 'lucide-react';
 import { Button } from '@/src/components/ui/Button';
 import { Input } from '@/src/components/ui/Input';
 import { gatedOptionsChainSchema, normalizeGatedOptionsChain, optionsExpirationsSchema, type OptionsChain } from '@/src/lib/market-data/options/contracts';
-import type { MarketDataEnvelope, Quote, SymbolSearchResult } from '@/src/lib/market-data/types';
+import type { MarketDataEnvelope, SymbolSearchResult } from '@/src/lib/market-data/types';
 import { selectProviderPremium } from '@/src/lib/options-simulator/contract-import';
-import type { DataStatus, OptionLeg } from '@/src/lib/options-simulator/types';
+import { fetchLatestQuote, type LatestQuote } from '@/src/lib/options-simulator/latest-quote';
+import type { OptionLeg } from '@/src/lib/options-simulator/types';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { chip, chipOff, chipOn, panel, Segmented } from './SimulatorParts';
 import { calendarDaysBetween, formatResultMoney, formatTimestamp } from './simulator-ux';
 
 export type PickedAsset = Pick<SymbolSearchResult, 'symbol' | 'name' | 'exchange'> & { currency?: string | null };
-export interface PickedQuote { price: number | null; status: DataStatus; asOf: string | null; provider: string | null }
+export type PickedQuote = LatestQuote;
 
 export const dataStatusLabels: Record<string, string> = {
   live: 'ข้อมูลเรียลไทม์',
@@ -82,18 +83,8 @@ export function ContractPicker({ initialAsset, today, onPick, onManual, onCancel
     const controller = new AbortController();
     request.current = controller;
     setAsset(next); setQuery(''); setMatches(null); setQuote(null); setExpirations([]); setExpiration(''); setChain(null); setFailed(null); setLoading(true);
-    void fetch(`/api/market/quote/${encodeURIComponent(next.symbol)}`, { signal: controller.signal })
-      .then((response) => response.json() as Promise<MarketDataEnvelope<Quote>>)
-      .then((envelope) => {
-        const price = envelope.data?.price ?? null;
-        const freshness = envelope.meta?.freshness?.status;
-        if (!controller.signal.aborted) setQuote({
-          price,
-          status: !price ? 'unavailable' : freshness === 'realtime' ? 'live' : freshness === 'stale' ? 'stale' : 'delayed',
-          asOf: envelope.meta?.freshness?.asOf ?? envelope.meta?.timestamp ?? null,
-          provider: envelope.meta?.provider ?? null,
-        });
-      })
+    void fetchLatestQuote(next.symbol, controller.signal)
+      .then((latest) => { if (!controller.signal.aborted) setQuote(latest); })
       .catch(() => { if (!controller.signal.aborted) setQuote({ price: null, status: 'unavailable', asOf: null, provider: null }); });
     try {
       const response = await fetch(`/api/market/options/expirations?symbol=${encodeURIComponent(next.symbol)}`, { signal: controller.signal, headers: { Accept: 'application/json' } });

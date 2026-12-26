@@ -62,7 +62,7 @@ export function HeldOptions({ today, onPick }: { today: string; onPick: (held: H
         <button type="button" disabled={opening !== null} aria-busy={opening === held.id} onClick={() => void open(held)} className="press flex min-h-14 w-full min-w-0 items-center gap-3 rounded-[var(--radius-control)] px-2 py-2 text-left hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--focus-ring)]">
           <span className="min-w-0 flex-1">
             <strong className="block break-words text-sm text-[var(--text)]">{`${held.symbol} ${held.optionKind === 'call' ? 'Call' : 'Put'} $${held.strike}`}{held.side === 'short' ? <span className="ml-1.5 text-xs font-semibold text-[var(--text-muted)]">ฝั่งขาย</span> : null}</strong>
-            <span className="block break-words text-xs tabular-nums text-[var(--text-muted)]">{`หมดอายุ ${formatThaiDateOnly(held.expiration)} · อีก ${Math.max(0, calendarDaysBetween(today, held.expiration))} วัน`}</span>
+            <span className="block break-words text-xs tabular-nums text-[var(--text-muted)]">{held.expiration < today ? `หมดอายุแล้วเมื่อ ${formatThaiDateOnly(held.expiration)}` : held.expiration === today ? 'หมดอายุวันนี้' : `หมดอายุ ${formatThaiDateOnly(held.expiration)} · อีก ${calendarDaysBetween(today, held.expiration)} วัน`}</span>
             {severalPortfolios && <span className="block truncate text-xs text-[var(--text-muted)]">{held.portfolioName}</span>}
           </span>
           <span className="shrink-0 text-right text-xs tabular-nums text-[var(--text-muted)]"><strong className="block text-sm text-[var(--text)]">{held.contracts} สัญญา</strong>{`ทุน $${held.premium.toFixed(2)}`}</span>
