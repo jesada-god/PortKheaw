@@ -1,4 +1,6 @@
+import { BANGKOK_TIME_ZONE, formatBangkokDateTime, formatBangkokTimeOnly } from '@/src/lib/presentation/datetime';
 import { VALUATION_CONFIG, type Category, type MethodId } from './config';
+import type { ValuationWait } from './queue';
 import type { ProfileId } from './recipes';
 import type { Assumptions, Quality, QualityId, Reason, RoughReason, UnavailableReason } from './types';
 
@@ -123,7 +125,7 @@ export function groupGapText({ kind, gap }: Quality): string | null {
 }
 
 export const UNAVAILABLE_TEXT: Record<UnavailableReason, string> = {
-  pending: 'เพิ่งส่งเข้าคิวคำนวณ ลองกลับมาดูใหม่ภายหลัง',
+  pending: 'กำลังรอคำนวณ ลองกลับมาดูใหม่ภายหลัง',
   fund: 'เป็นกองทุนที่ถือหุ้นหลายตัว ไม่มีงบของตัวเองให้ประเมิน',
   'foreign-currency': 'งบไม่ได้เป็นเงินดอลลาร์สหรัฐ จึงเทียบกับราคาหุ้นตรงๆ ไม่ได้',
   'foreign-filer': 'เป็นบริษัทต่างประเทศ จำนวนหุ้นในงบอาจไม่ตรงกับหุ้นที่ซื้อขายในสหรัฐ',
@@ -134,6 +136,24 @@ export const UNAVAILABLE_TEXT: Record<UnavailableReason, string> = {
   'not-enough-data': 'ข้อมูลในงบไม่พอ ต้องคำนวณได้อย่างน้อย 2 วิธี',
   'methods-disagree': 'แต่ละวิธีให้ผลต่างกันเกิน 2 เท่า จึงไม่แสดงตัวเลข',
 };
+
+/** Today needs only the time; another day is named too. */
+function clock(at: string, now: number): string {
+  const day = (value: number) => new Date(value).toLocaleDateString('en-CA', { timeZone: BANGKOK_TIME_ZONE });
+  return `${day(Date.parse(at)) === day(now) ? formatBangkokTimeOnly(at) : formatBangkokDateTime(at)} น.`;
+}
+
+/** What a company without a value is waiting for, and about when to look again. */
+export function waitText(wait: ValuationWait, now: number): string {
+  if (wait.step === 'full') return 'ตอนนี้มีหุ้นรอคำนวณเต็มแล้ว ยังรับหุ้นนี้เพิ่มไม่ได้';
+  const at = clock(wait.readyAt, now);
+  switch (wait.step) {
+    case 'retry': return `อ่านงบของบริษัทนี้ยังไม่สำเร็จ ระบบจะลองใหม่เอง น่าจะรู้ผลราว ${at}`;
+    case 'again': return `ราคาหุ้นเพิ่งถูกปรับ กำลังคำนวณใหม่ น่าจะเสร็จราว ${at}`;
+    case 'late': return `ใช้เวลานานกว่าปกติ ระบบจะลองอีกครั้งเอง น่าจะรู้ผลราว ${at}`;
+    default: return `กำลังคำนวณหุ้นนี้ครั้งแรก น่าจะเสร็จราว ${at}`;
+  }
+}
 
 export const METHOD_NAME: Record<MethodId, string> = {
   dcf: 'เงินสดที่ธุรกิจจะทำได้ (DCF 10 ปี)',

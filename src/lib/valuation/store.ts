@@ -2,11 +2,14 @@ import 'server-only';
 import { z } from 'zod';
 import { createAdminClient } from '@/src/lib/supabase/admin';
 import type { EarningsPoint, Fundamentals } from './facts';
+import type { QueueRow } from './queue';
 import type { MarketFigures, ValuationResult } from './types';
 import type { StockSplit } from '@/src/lib/financials/types';
 
 /** Calls one SQL function and returns its JSON. Tests bind it to a local Postgres. */
 export type ValuationRpc = (name: string, args: Record<string, unknown>) => Promise<unknown>;
+/** One company's columns, or `null` when it is not in the table. */
+export type ReadCompany = (symbol: string, columns: string) => Promise<unknown>;
 
 export class ValuationStoreError extends Error {
   constructor(readonly operation: string, readonly code: string) {
@@ -67,7 +70,9 @@ function historyDetail(result: ValuationResult) {
 
 const PAGE = 200;
 
-export function createValuationStore(rpc: ValuationRpc) {
+const queueSchema = z.object({ created_at: z.string(), digest_at: z.string().nullable(), attempts: z.number(), next_attempt_at: z.string().nullable() });
+
+export function createValuationStore(rpc: ValuationRpc, readCompany: ReadCompany) {
   return {
     syncUniverse: async (items: readonly UniverseCompany[]) => { await rpc('valuation_sync_universe', { p_items: items }); },
     due: async (version: string, checkedBefore: Date, limit: number) =>
@@ -103,6 +108,11 @@ export function createValuationStore(rpc: ValuationRpc) {
       return row && { result: row.result, computedAt: row.computed_at };
     },
     request: async (symbol: string) => z.enum(['queued', 'fund', 'unknown']).parse(await rpc('valuation_request', { p_symbol: symbol })),
+    /** Where a company stands in the queue. `null`: not in it. The error text is not read. */
+    queue: async (symbol: string): Promise<QueueRow | null> => {
+      const row = queueSchema.nullable().parse(await readCompany(symbol, 'created_at, digest_at, attempts, next_attempt_at'));
+      return row && { createdAt: row.created_at, digestAt: row.digest_at, attempts: row.attempts, nextAttemptAt: row.next_attempt_at };
+    },
     getState: async (key: string) => rpc('valuation_get_state', { p_key: key }),
     setState: async (key: string, value: unknown) => { await rpc('valuation_set_state', { p_key: key, p_value: value }); },
   };
@@ -120,6 +130,10 @@ export function getValuationStore(): ValuationStore | null {
   return createValuationStore(async (name, args) => {
     const { data, error } = await call(name, args);
     if (error) throw new ValuationStoreError(name, error.code || 'unknown');
+    return data;
+  }, async (symbol, columns) => {
+    const { data, error } = await client.from('valuation_companies' as never).select(columns).eq('symbol', symbol).maybeSingle();
+    if (error) throw new ValuationStoreError('valuation_companies', error.code || 'unknown');
     return data;
   });
 }

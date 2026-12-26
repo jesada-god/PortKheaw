@@ -186,6 +186,48 @@ describe('a split between two readings of the accounts', () => {
   });
 });
 
+describe('a company read but not valued', () => {
+  it('is valued by the next run after one that died in between', async () => {
+    await run(sources());
+    await store.request('NEWCO');
+    const died = sources({ closes: vi.fn(async () => { throw new Error('prices are down'); }) });
+    await expect(run(died)).rejects.toThrow('prices are down');
+    expect(await store.view('NEWCO')).toEqual({ result: null, computedAt: null });
+    // Same day, nothing new to read: this run used to stop here, and so did every one after it.
+    expect(await run(sources())).toMatchObject({ reread: 0, valued: 8 });
+    expect((await store.view('NEWCO'))?.result?.status).toBe('available');
+    expect(await run(sources())).toMatchObject({ valued: 0 });
+  });
+  it('is found when it was left behind before runs kept a note', async () => {
+    await run(sources());
+    await database.db.exec("delete from public.valuations where symbol = 'CO1'; delete from public.valuation_state where key = 'unvalued'");
+    await run(sources());
+    expect((await store.view('CO1'))?.result?.status).toBe('available');
+  });
+  it('says there is no price instead of waiting forever, and is valued once there is one', async () => {
+    const without = sources();
+    without.closes = vi.fn(async (symbols: readonly string[], session: string) => new Map(symbols.filter((symbol) => symbol !== 'CO3').map((symbol) => [symbol, priced(20, session)] as const)));
+    await run(without);
+    expect((await store.view('CO3'))?.result).toMatchObject({ status: 'unavailable', reason: 'no-price' });
+    // Not tried again until there is something new.
+    expect(await run(sources())).toMatchObject({ valued: 0 });
+    await run(sources({ yields: vi.fn(async () => [{ date: '2024-05-31', value: 0.045 }]) }), { session: '2024-05-31' });
+    expect((await store.view('CO3'))?.result?.status).toBe('available');
+  });
+});
+
+describe('where a company stands in the queue', () => {
+  it('is read without the error text', async () => {
+    expect(await store.queue('NEWCO')).toBeNull();
+    await store.request('NEWCO');
+    expect(await store.queue('NEWCO')).toEqual({ createdAt: expect.any(String), digestAt: null, attempts: 0, nextAttemptAt: null });
+    await store.failCompany('NEWCO', 'SEC responded 503');
+    const failed = await store.queue('NEWCO');
+    expect(failed).toMatchObject({ attempts: 1, nextAttemptAt: expect.any(String) });
+    expect(JSON.stringify(failed)).not.toContain('SEC');
+  });
+});
+
 describe('a stock a reader opened', () => {
   it('is queued once, only if it is a listed share', async () => {
     expect(await store.request('SPY')).toBe('fund');

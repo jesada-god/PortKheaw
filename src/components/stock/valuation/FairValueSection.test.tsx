@@ -95,7 +95,27 @@ describe('without a number', () => {
   });
   it('says a stock is waiting for its first run', async () => {
     await render(respond({ result: null, reason: 'pending' }));
-    expect(container.textContent).toContain('เพิ่งส่งเข้าคิวคำนวณ');
+    expect(container.textContent).toContain('กำลังรอคำนวณ');
+  });
+  it('says about when it will be ready, then shows the value by itself', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-26T10:01:00Z') });
+    try {
+      await render(respond({ result: null, reason: 'pending', wait: { step: 'first', readyAt: '2026-12-26T10:09:00.000Z' } }));
+      expect(container.textContent).toContain('กำลังคำนวณหุ้นนี้ครั้งแรก น่าจะเสร็จราว 17:09 น.');
+      const later = respond({ result, computedAt: null });
+      vi.stubGlobal('fetch', later);
+      await act(async () => { await vi.advanceTimersByTimeAsync(7 * 60_000); });
+      expect(later).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      expect(later).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain('120.00 USD');
+    } finally { vi.useRealTimers(); }
+  });
+  it.each([
+    ['retry', 'อ่านงบของบริษัทนี้ยังไม่สำเร็จ'], ['late', 'ใช้เวลานานกว่าปกติ'], ['again', 'กำลังคำนวณใหม่'],
+  ] as const)('tells a %s wait apart', async (step, words) => {
+    await render(respond({ result: null, reason: 'pending', wait: { step, readyAt: '2026-12-26T10:09:00.000Z' } }));
+    expect(container.textContent).toContain(words);
   });
   it('never asks the server about a fund', async () => {
     const fetcher = vi.fn();

@@ -245,12 +245,15 @@ export async function runValuationJob(options: JobOptions) {
   let checked = 0;
   let reread = 0;
   let failed = 0;
+  // Noted before the accounts are saved: a run that dies in between is finished by the next one.
+  let noted: Promise<void> | null = null;
   await Promise.all(Array.from({ length: WORKERS }, async () => {
     while (next < due.length && now() < deadline) {
       const company = due[next++]!;
       try {
         const found = await refreshCompany(company, sources, session, tickers);
         if (found.digest && found.name) found.digest.name = found.name;
+        if (found.digest) await (noted ??= store.setState('unvalued', true));
         await store.saveCompany({ symbol: company.symbol, ...found, ...(found.digest ? { digest_version: DIGEST_VERSION } : {}) });
         checked += 1;
         if (found.digest) reread += 1;
@@ -265,7 +268,9 @@ export async function runValuationJob(options: JobOptions) {
   /* 2. Value everything after a new close, or when any accounts changed. */
   const last = await store.getState('valued') as { session?: string; model?: string } | null;
   const newSession = last?.session !== session || last?.model !== MODEL_VERSION;
-  if (!newSession && reread === 0) return { session, checked, reread, failed, valued: 0 };
+  // Never noted counts as yes: accounts read by an earlier version may still be waiting.
+  const unvalued = reread > 0 || await store.getState('unvalued') !== false;
+  if (!newSession && !unvalued) return { session, checked, reread, failed, valued: 0 };
 
   const companies = await store.companies();
   const symbols = companies.filter(({ digest }) => digest.status === 'ok' || digest.figures).map((company) => company.symbol);
@@ -283,6 +288,15 @@ export async function runValuationJob(options: JobOptions) {
   }
   // A price source that answered for few shares must not be mistaken for a finished day.
   const complete = unpriced.length <= Math.max(10, symbols.length * 0.1);
+  /*
+    Never valued and not trading: say so, or its page would promise a value forever.
+    Every later run values it again, so a price that turns up replaces this.
+  */
+  const fresh = new Set(companies.flatMap(({ symbol, computed_at }) => computed_at === null ? [symbol] : []));
+  if (complete) items.push(...unpriced.filter((symbol) => fresh.has(symbol)).map((symbol): SavedValuation => ({
+    symbol, basis: null, reread: false,
+    result: { status: 'unavailable', reason: 'no-price', category: null, modelVersion: MODEL_VERSION, date: session, price: null, statement: null, methods: [] },
+  })));
   if (unpriced.length) log('valuation_unpriced', { session, count: unpriced.length, symbols: unpriced.slice(0, 20) });
   const valued = await store.saveResults(items);
   await store.setState('bands', { session, bands: Object.fromEntries(items.flatMap(({ symbol, result }) =>
@@ -290,6 +304,7 @@ export async function runValuationJob(options: JobOptions) {
   // A half-priced day must not stand for a whole quarter.
   if (complete) await store.setState('quarters', recordQuarter(quarters, quarter));
   if (complete) await store.setState('valued', { session, model: MODEL_VERSION });
+  if (complete) await store.setState('unvalued', false);
   return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length, ...(complete ? {} : { pricesMissing: true }), tookMs: now() - started };
 }
 

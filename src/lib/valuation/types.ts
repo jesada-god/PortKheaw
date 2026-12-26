@@ -1,4 +1,5 @@
 import type { Category, MethodId } from './config';
+import type { ValuationWait } from './queue';
 import type { ProfileId } from './recipes';
 
 export type QualityId = 'roe' | 'roic' | 'margin' | 'growth' | 'debt';
@@ -157,5 +158,5 @@ export interface ValuationHistory {
 
 /** What the stock page receives. */
 export type ValuationView =
-  | { result: ValuationResult; computedAt: string | null; history?: ValuationHistory | null }
-  | { result: null; reason: UnavailableReason };
+  | { result: ValuationResult; computedAt: string | null; history?: ValuationHistory | null; wait?: ValuationWait }
+  | { result: null; reason: UnavailableReason; wait?: ValuationWait };

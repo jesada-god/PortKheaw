@@ -7,7 +7,7 @@ import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import {
-  METHOD_NAME, PROFILE_TEXT, UNAVAILABLE_TEXT, assumptionRows, comparedToBand, comparedToPrice, goingRateText, groupGapText, outlookText, qualityRows, reasonText, roughNotes, roundedEstimate, takeaway, type FormatPrice,
+  METHOD_NAME, PROFILE_TEXT, UNAVAILABLE_TEXT, assumptionRows, comparedToBand, comparedToPrice, goingRateText, groupGapText, outlookText, qualityRows, reasonText, roughNotes, roundedEstimate, takeaway, waitText, type FormatPrice,
 } from '@/src/lib/valuation/presentation';
 import { scenariosOf } from '@/src/lib/valuation/scenario';
 import type { UnavailableReason, ValuationHistory, ValuationResult } from '@/src/lib/valuation/types';
@@ -28,6 +28,7 @@ export function FairValueSection({ symbol, isFund, price }: {
 }) {
   const { state, retry } = useValuation(symbol, !isFund);
   const result = state.view?.result ?? null;
+  const wait = state.view?.wait && { ...state.view.wait, seenAt: state.seenAt };
   const history = state.view?.result ? state.view.history ?? null : null;
   const refused: UnavailableReason | null = isFund ? 'fund'
     : state.status !== 'ready' ? null
@@ -43,7 +44,7 @@ export function FairValueSection({ symbol, isFund, price }: {
       {refused ? (
         <div className="mt-3">
           <p className={styles.h2}>ยังประเมินหุ้นนี้ไม่ได้</p>
-          <p className="mt-1 text-[15px] leading-7 text-[var(--a-ink-2)]">{UNAVAILABLE_TEXT[refused]}</p>
+          <p className="mt-1 text-[15px] leading-7 text-[var(--a-ink-2)]">{refused === 'pending' && wait ? waitText(wait, wait.seenAt) : UNAVAILABLE_TEXT[refused]}</p>
         </div>
       ) : (
         <DataState

@@ -5830,5 +5830,11 @@
  "โซนจากแท่งรายสัปดาห์ · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี": "Zones from weekly bars · May differ from the card above, which uses 1 year of daily bars",
  "โซนจากแท่งรายเดือน · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี": "Zones from monthly bars · May differ from the card above, which uses 1 year of daily bars",
  "โซนจากแท่ง{0} · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี": "Zones from {0} bars · May differ from the card above, which uses 1 year of daily bars",
- "โซนจากแท่งรายวัน ช่วง {0} · อาจต่างจากการ์ดด้านบนที่ใช้ช่วง 1 ปี": "Zones from daily bars, {0} · May differ from the card above, which uses 1 year"
+ "โซนจากแท่งรายวัน ช่วง {0} · อาจต่างจากการ์ดด้านบนที่ใช้ช่วง 1 ปี": "Zones from daily bars, {0} · May differ from the card above, which uses 1 year",
+ "กำลังรอคำนวณ ลองกลับมาดูใหม่ภายหลัง": "Waiting to be calculated. Check back later",
+ "ตอนนี้มีหุ้นรอคำนวณเต็มแล้ว ยังรับหุ้นนี้เพิ่มไม่ได้": "The queue is full right now, so this stock can't be added yet",
+ "อ่านงบของบริษัทนี้ยังไม่สำเร็จ ระบบจะลองใหม่เอง น่าจะรู้ผลราว {0}": "Couldn't read this company's accounts yet. We'll retry automatically and should know around {0}",
+ "ราคาหุ้นเพิ่งถูกปรับ กำลังคำนวณใหม่ น่าจะเสร็จราว {0}": "The share price was just adjusted. Recalculating, ready around {0}",
+ "ใช้เวลานานกว่าปกติ ระบบจะลองอีกครั้งเอง น่าจะรู้ผลราว {0}": "This is taking longer than usual. We'll retry automatically and should know around {0}",
+ "กำลังคำนวณหุ้นนี้ครั้งแรก น่าจะเสร็จราว {0}": "Calculating this stock for the first time, ready around {0}"
 }

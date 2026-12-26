@@ -1,5 +1,5 @@
 import { PGlite } from '@electric-sql/pglite';
-import { createValuationStore, ValuationStoreError, type ValuationRpc } from '@/src/lib/valuation/store';
+import { createValuationStore, ValuationStoreError, type ReadCompany, type ValuationRpc } from '@/src/lib/valuation/store';
 import { readMigration } from './news-db';
 
 export const VALUATION_MIGRATION = '202612250001_fair_value.sql';
@@ -34,5 +34,9 @@ export async function createValuationDatabase() {
       throw new ValuationStoreError(name, (cause as { code?: string }).code ?? String(cause));
     }
   };
-  return { db, store: createValuationStore(rpc), reset: () => db.exec('truncate public.valuation_companies, public.valuations, public.valuation_history, public.valuation_state cascade') };
+  const readCompany: ReadCompany = async (symbol, columns) => {
+    const { rows } = await db.query<{ value: unknown }>(`select to_jsonb(c) as value from (select ${columns} from public.valuation_companies where symbol = $1) c`, [symbol]);
+    return rows[0]?.value ?? null;
+  };
+  return { db, store: createValuationStore(rpc, readCompany), reset: () => db.exec('truncate public.valuation_companies, public.valuations, public.valuation_history, public.valuation_state cascade') };
 }
