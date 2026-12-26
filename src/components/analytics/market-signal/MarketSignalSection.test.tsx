@@ -530,7 +530,7 @@ describe('MarketSignalSection', () => {
     const value = (label: string) => [...dialog.querySelectorAll('dt')]
       .find((term) => term.textContent === label)!.nextElementSibling!.textContent;
     expect(value('ราคาปิด')).toBe('6,205.2');
-    expect(value('แนวรับ / แนวต้านระยะใกล้')).toBe('5,850 / 6,450');
+    expect(value('จุดกลับตัวใกล้ราคา (ล่าง / บน)')).toBe('5,850 / 6,450');
     expect(value('RSI14')).toBe('62');
     expect(value('ราคาปิดห่างจาก EMA20')).toContain('3.42');
   });

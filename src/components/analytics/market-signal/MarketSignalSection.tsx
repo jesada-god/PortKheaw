@@ -892,7 +892,8 @@ function MarketSignalContent({ result, entitled, capability, livePrice, currency
             <Detail label="ปริมาณสะสม (OBV)" value={result.metrics.obvTrend === null ? '—' : OBV_COPY[result.metrics.obvTrend]} />
             {/*
               NOT the frame. These are the levels nearest the current price,
-              which is a different derivation from the swing anchors the zone
+              which is a different derivation from the chart's zones (shown as
+              แนวรับ/แนวต้าน on this page) and from the swing anchors the zone
               bar is cut with and routinely a very different pair of numbers —
               39.27 / 46.41 here against a frame of 27.94 / 50.17. Under the
               name "Support / Resistance", four rows above a block headed
@@ -901,7 +902,7 @@ function MarketSignalContent({ result, entitled, capability, livePrice, currency
               levels; until now it did not.
             */}
             <Detail
-              label="แนวรับ / แนวต้านระยะใกล้"
+              label="จุดกลับตัวใกล้ราคา (ล่าง / บน)"
               value={joined(result.metrics.nearestSupport, result.metrics.nearestResistance)}
             />
             <Detail label="แรงส่งขัดกับราคา (Divergence)" value={result.metrics.divergence === null ? 'ไม่พบ' : result.metrics.divergence === 'bullish' ? 'ฝั่งขึ้น' : 'ฝั่งลง'} />
@@ -3242,7 +3243,7 @@ function ZoneDetails({ zones, actionable, atr }: {
       */}
       <p className="mt-2 text-xs leading-5 text-[var(--text-muted)]" data-testid="signal-frame-vs-levels">
         ขอบกรอบสองเส้นนี้คือเส้นที่ใช้ตัดสินว่าราคาออกจากกรอบหรือยัง — {ZONE_MODE_COPY[zones.mode]}
-        {' · ส่วน “แนวรับ / แนวต้านระยะใกล้” ในหัวข้อค่าที่วัดได้ทั้งหมด เลือกจากระยะถึงราคาปัจจุบัน'}
+        {' · ส่วน “จุดกลับตัวใกล้ราคา (ล่าง / บน)” ในหัวข้อค่าที่วัดได้ทั้งหมด เลือกจากระยะถึงราคาปัจจุบัน'}
         {' จึงเป็นคนละตัวกัน และตามปกติไม่เท่ากัน'}
       </p>
       <dl className="mt-2 divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">

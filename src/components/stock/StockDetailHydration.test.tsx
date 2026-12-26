@@ -117,6 +117,13 @@ const props: React.ComponentProps<typeof StockDetailClient> = {
   advancedChartTypesEnabled: false,
   extendedIndicatorsEnabled: false,
   supportResistanceEnabled: false,
+  dailyZones: {
+    status: 'available', atr: 2, dataPoints: 250,
+    zones: ([['demand', 47, 48], ['supply', 55, 56]] as const).map(([origin, low, high]) => ({
+      id: origin, origin, low, high, createdIndex: 0, createdTime: 1_780_000_000, touches: 0, heldCount: 0, brokenCount: 0,
+      pendingCount: 0, lastTestedTime: null, hasOrderBlock: false, strongDeparture: false, mergedCount: 1,
+    })),
+  },
   marketSignal: {
     status: 'available',
     symbol: 'RKLB',

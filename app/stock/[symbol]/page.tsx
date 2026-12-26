@@ -12,7 +12,11 @@ import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { loadStockDetailGatewaySnapshot } from '@/src/lib/stock-detail/gateway-snapshot';
 import { liveGatewayAvailable } from '@/src/lib/stock-detail/live-gateway';
 import { loadKeyFigures } from '@/src/lib/stock-detail/key-figures';
+import { loadDailyZones } from '@/src/lib/stock-detail/daily-zones';
+import { AlertsRepository } from '@/src/lib/alerts/repository';
+import { countActiveAlerts } from '@/src/lib/stock-context/alert-count';
 import { loadMiniChart } from '@/src/lib/stock-detail/mini-chart';
+import { within } from '@/src/lib/stock-detail/within';
 import { marketDataGatewayConfigured } from '@/src/lib/market-data/gateway/service';
 import { getInstrumentPresentationMetadata } from '@/src/lib/instruments/presentation';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
@@ -27,6 +31,14 @@ import {
   supportResistanceEnabled,
   technicalIndicatorsEnabled,
 } from '@/src/config/features';
+
+/** Alerts the reader has switched on for this stock; 0 when signed out, `null` when unread. */
+async function loadActiveAlertCount(symbol: string): Promise<number | null> {
+  const client = await createClient();
+  const user = client ? (await client.auth.getUser()).data.user : null;
+  if (!client || !user) return 0;
+  return within(new AlertsRepository(client, user.id).list().then((alerts) => countActiveAlerts(symbol, alerts)), 2_500);
+}
 
 export default async function StockDetailPage({
   params,
@@ -70,6 +82,8 @@ export default async function StockDetailPage({
     keyFiguresResult,
     miniChartResult,
     liveGatewayResult,
+    dailyZonesResult,
+    alertCountResult,
   ] = await Promise.allSettled([
     loadStockDetailGatewaySnapshot(symbol),
     getFxRate('USD', 'THB'),
@@ -91,6 +105,8 @@ export default async function StockDetailPage({
     // The markets ตลาดวันนี้ shows bring their own chart to this page.
     market ? null : loadMiniChart(symbol),
     liveGatewayAvailable(),
+    loadDailyZones(symbol),
+    loadActiveAlertCount(symbol),
   ]);
 
   if (marketResult.status === 'rejected') {
@@ -139,6 +155,8 @@ export default async function StockDetailPage({
       marketItem={marketItemResult.status === 'fulfilled' ? hideDataSources(marketItemResult.value) : null}
       keyFigures={keyFiguresResult.status === 'fulfilled' ? hideDataSources(keyFiguresResult.value) : null}
       miniChart={miniChartResult.status === 'fulfilled' ? miniChartResult.value : null}
+      dailyZones={dailyZonesResult.status === 'fulfilled' ? dailyZonesResult.value : null}
+      activeAlerts={alertCountResult.status === 'fulfilled' ? alertCountResult.value : null}
       earningsConfirmed={earningsResult.status === 'fulfilled'
         && earningsResult.value.status === 'available'
         && isEarningsDateConfirmed(

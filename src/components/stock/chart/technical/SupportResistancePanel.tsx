@@ -221,7 +221,7 @@ export function SupportResistancePanel({
             <span className="block"><b>แนวรับ</b> {GLOSSARY.support.what}</span>
             <span className="block"><b>แนวต้าน</b> {GLOSSARY.resistance.what}</span>
             <span className="block">อ้างอิงแท่ง {basisLabel} · {methodology ?? 'โซนคำนวณจากแท่งเทียนที่ปิดแล้วซึ่งกำลังแสดงอยู่บนกราฟ'}</span>
-            <span className="block">แนวรับและแนวต้านในหน้าภาพรวมมาจากแท่งรายวันเสมอ และเป็นราคากลางของจุดกลับตัว จึงไม่ตรงกับขอบโซนบนกราฟ</span>
+            <span className="block">แนวรับและแนวต้านในการ์ดสรุปด้านบนของหน้าหุ้นมาจากโซนรายวันช่วง 1 ปีเสมอ ถ้าเลือกแท่งหรือช่วงอื่นบนกราฟ โซนจะต่างออกไป</span>
             <span className="block">{ZONE_BACKTEST_FINDING}</span>
           </span>
         </DetailPopover>

@@ -225,3 +225,18 @@ describe('Price Alert modal submission', () => {
     expect(mocks.back).not.toHaveBeenCalled();
   });
 });
+
+describe('arriving from the bell on a stock page', () => {
+  it('opens the form for that stock when it has no alert yet', async () => {
+    await act(async () => root.render(<AlertsClient initialAlerts={[savedAlert]} symbol="NVDA" />));
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector<HTMLInputElement>('input')!.value).toBe('NVDA');
+  });
+
+  it('puts that stock first, with no form in the way, when it has one', async () => {
+    const nvda: PriceAlert = { ...savedAlert, id: '1ce8ac70-ed32-4ef4-bd4f-edf2b86ae735', symbol: 'NVDA' };
+    await act(async () => root.render(<AlertsClient initialAlerts={[savedAlert, nvda]} symbol="NVDA" />));
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect([...container.querySelectorAll('article h3')].map((item) => item.textContent)).toEqual(['NVDA', 'AAPL']);
+  });
+});

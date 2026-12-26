@@ -5,6 +5,7 @@ import type {
   MarketSignalScoreComponent,
   MarketSignalState,
 } from '@/src/lib/analytics/market-signal/types';
+import { classifySupplyDemandZones, type DetectedZone, type SupplyDemandDetection } from '@/src/lib/analytics/supply-demand';
 import { buildStockSummary } from './summary';
 
 function component(normalizedScore: number | null): MarketSignalScoreComponent {
@@ -19,8 +20,6 @@ function component(normalizedScore: number | null): MarketSignalScoreComponent {
 }
 
 function signal(
-  nearestSupport: number | null,
-  nearestResistance: number | null,
   {
     emaTrend = 0.8,
     momentum = 0.8,
@@ -45,7 +44,7 @@ function signal(
     reasons: [],
     warnings: [],
     flags: [],
-    metrics: { nearestSupport, nearestResistance } as MarketSignalResult['metrics'],
+    metrics: {} as MarketSignalResult['metrics'],
     confidenceBreakdown: {} as MarketSignalResult['confidenceBreakdown'],
     status: 'available',
     state,
@@ -55,6 +54,22 @@ function signal(
     confidenceLabel: 'Medium',
     evidenceAgreement: 70,
     evidenceAgreementLabel: 'Medium',
+  };
+}
+
+const zone = (id: string, origin: 'supply' | 'demand', low: number, high: number): DetectedZone => ({
+  id, origin, low, high, createdIndex: 0, createdTime: 1_700_000_000, touches: 0, heldCount: 0, brokenCount: 0,
+  pendingCount: 0, lastTestedTime: null, hasOrderBlock: false, strongDeparture: false, mergedCount: 1,
+});
+
+/** One zone a side, each reaching away from the price, so the edge quoted is the argument. */
+function zones(support: number | null, resistance: number | null): SupplyDemandDetection {
+  return {
+    status: 'available', atr: 1, dataPoints: 250,
+    zones: [
+      ...(support === null ? [] : [zone('s', 'demand', support * 0.99, support)]),
+      ...(resistance === null ? [] : [zone('r', 'supply', resistance, resistance * 1.01)]),
+    ],
   };
 }
 
@@ -77,7 +92,7 @@ describe('the level rows', () => {
   it('restates the canonical levels and report date, each pointing at an existing tab', () => {
     const { levels } = buildStockSummary({
       ...base,
-      marketSignal: signal(185, 205),
+      marketSignal: signal(), zones: zones(185, 205),
       earnings,
     });
 
@@ -90,13 +105,33 @@ describe('the level rows', () => {
   });
 
   it('states the distance from the price the header is already showing', () => {
-    const { levels } = buildStockSummary({ ...base, price: 200, marketSignal: signal(180, null) });
+    const { levels } = buildStockSummary({ ...base, price: 200, marketSignal: signal(), zones: zones(180, null) });
     expect(levels[0]!.text).toContain('ห่างจากราคาปัจจุบัน 10.0%');
   });
 
-  it('omits a level that would be printed on the wrong side of the price', () => {
-    const { levels } = buildStockSummary({ ...base, marketSignal: signal(210, 190) });
-    expect(levels).toEqual([]);
+  it('follows a level that price has crossed to its new side, as the chart does', () => {
+    const { levels } = buildStockSummary({ ...base, marketSignal: null, zones: zones(190, null), price: 180 });
+    expect(levels.map((item) => item.id)).toEqual(['resistance']);
+    expect(levels[0]!.text).toContain('188.10 USD');
+  });
+
+  it('says so when price is inside a zone, and does not also call it near the next', () => {
+    const inside: SupplyDemandDetection = { status: 'available', atr: 1, dataPoints: 250, zones: [zone('a', 'supply', 194, 196), zone('b', 'supply', 198, 199)] };
+    const view = buildStockSummary({ ...base, marketSignal: signal(), zones: inside });
+    expect(view.levels.map((item) => item.text)).toEqual([
+      'ราคาอยู่ในโซนแนวต้าน (รายวัน) 194.00 USD – 196.00 USD',
+      expect.stringContaining('แนวต้านใกล้ที่สุด (รายวัน) 198.00 USD'),
+    ]);
+    expect(view.closing).toBe('ยังเป็นขาขึ้น');
+  });
+
+  it('names the same edges as the zones the chart lists', () => {
+    const detection = zones(185, 205);
+    const chart = classifySupplyDemandZones(detection, 195);
+    if (chart.status !== 'available') throw new Error('no zones');
+    const { levels } = buildStockSummary({ ...base, marketSignal: null, zones: detection });
+    expect(levels[0]!.text).toContain(formatPrice(chart.demand[0]!.high));
+    expect(levels[1]!.text).toContain(formatPrice(chart.supply[0]!.low));
   });
 });
 
@@ -106,7 +141,7 @@ describe('distance from the headline price', () => {
     [13.08, 12.5, 14, '4.4%', '7.0%'],
     [0.8, 0.76, 0.9, '5.0%', '12.5%'],
   ])('measures from %p', (price, support, resistance, below, above) => {
-    const { levels } = buildStockSummary({ ...base, price, marketSignal: signal(support, resistance) });
+    const { levels } = buildStockSummary({ ...base, price, marketSignal: signal(), zones: zones(support, resistance) });
     expect(levels[0]!.text).toContain(`ห่างจากราคาปัจจุบัน ${below}`);
     expect(levels[1]!.text).toContain(`ห่างจากราคาปัจจุบัน ${above}`);
   });
@@ -144,7 +179,7 @@ describe('the report date', () => {
 
 describe('what a reading was measured on', () => {
   const basis = (metrics: Partial<Extract<MarketSignalResult, { status: 'available' }>['metrics']>) => {
-    const value = signal(null, null);
+    const value = signal();
     Object.assign(value.metrics, metrics);
     return buildStockSummary({ ...base, marketSignal: value }).statuses.map((row) => row.basis);
   };
@@ -181,7 +216,7 @@ describe('the status rows', () => {
     [-0.41, 'bad', 'ขาลง'],
     [-1, 'bad', 'ขาลง'],
   ])('reads a trend component of %p as %s', (normalized, level, label) => {
-    const { statuses } = buildStockSummary({ ...base, marketSignal: signal(null, null, { emaTrend: normalized }) });
+    const { statuses } = buildStockSummary({ ...base, marketSignal: signal({ emaTrend: normalized }), zones: zones(null, null) });
     const trend = statuses.find((row) => row.id === 'trend')!;
     expect(trend.level).toBe(level);
     expect(trend.label).toBe(label);
@@ -190,7 +225,7 @@ describe('the status rows', () => {
   it('gives แนวโน้ม and แรงส่ง their own words for the same level', () => {
     const { statuses } = buildStockSummary({
       ...base,
-      marketSignal: signal(null, null, { emaTrend: 0.9, momentum: 0.9 }),
+      marketSignal: signal({ emaTrend: 0.9, momentum: 0.9 }), zones: zones(null, null),
     });
     expect(statuses.map((row) => row.name)).toEqual(['แนวโน้ม', 'แรงส่ง']);
     expect(statuses[0]!.label).toBe('ขาขึ้น');
@@ -205,13 +240,13 @@ describe('the status rows', () => {
   it('drops a component the engine could not compute', () => {
     const { statuses } = buildStockSummary({
       ...base,
-      marketSignal: signal(null, null, { emaTrend: null, momentum: 0.9 }),
+      marketSignal: signal({ emaTrend: null, momentum: 0.9 }), zones: zones(null, null),
     });
     expect(statuses.map((row) => row.id)).toEqual(['momentum']);
   });
 
   it('never prints a score, a placeholder or a locked row', () => {
-    const { statuses } = buildStockSummary({ ...base, marketSignal: signal(185, 205) });
+    const { statuses } = buildStockSummary({ ...base, marketSignal: signal(), zones: zones(185, 205) });
     for (const row of statuses) {
       expect(row.label).not.toMatch(/\d/);
       expect(row.label).not.toMatch(/—|N\/A|ล็อก|อัปเกรด/);
@@ -225,7 +260,7 @@ describe('the status rows', () => {
    * real service — fundamentals publishes P/E and market cap, and no verdict.
    */
   it('has no row for a judgement no service makes', () => {
-    const { statuses } = buildStockSummary({ ...base, marketSignal: signal(185, 205), earnings });
+    const { statuses } = buildStockSummary({ ...base, marketSignal: signal(), zones: zones(185, 205), earnings });
     expect(statuses.map((row) => row.name)).toEqual(['แนวโน้ม', 'แรงส่ง']);
     for (const row of statuses) {
       expect(row.name).not.toBe('มูลค่าหุ้น');
@@ -245,20 +280,20 @@ describe('the status rows', () => {
 describe('the closing line', () => {
   it('names the direction, and the level the price is standing near', () => {
     // 205 is 2.5% above 195 — inside the 3% band.
-    expect(buildStockSummary({ ...base, price: 200, marketSignal: signal(150, 205) }).closing)
+    expect(buildStockSummary({ ...base, price: 200, marketSignal: signal(), zones: zones(150, 205) }).closing)
       .toBe('ยังเป็นขาขึ้น แต่ราคาใกล้แนวต้าน');
-    expect(buildStockSummary({ ...base, price: 200, marketSignal: signal(196, 400) }).closing)
+    expect(buildStockSummary({ ...base, price: 200, marketSignal: signal(), zones: zones(196, 400) }).closing)
       .toBe('ยังเป็นขาขึ้น และราคาใกล้แนวรับ');
   });
 
   it('says the direction alone when the price is not near either edge', () => {
-    expect(buildStockSummary({ ...base, price: 200, marketSignal: signal(150, 400) }).closing)
+    expect(buildStockSummary({ ...base, price: 200, marketSignal: signal(), zones: zones(150, 400) }).closing)
       .toBe('ยังเป็นขาขึ้น');
   });
 
   it('reads the direction off the same table the card paints itself from', () => {
     const closingFor = (state: MarketSignalState, emaTrend: number | null) =>
-      buildStockSummary({ ...base, price: 200, marketSignal: signal(null, null, { state, emaTrend }) }).closing;
+      buildStockSummary({ ...base, price: 200, marketSignal: signal({ state, emaTrend }), zones: zones(null, null) }).closing;
     expect(closingFor('STRONG_BEARISH', -0.8)).toBe('ยังเป็นขาลง');
     expect(closingFor('SIDEWAYS', 0)).toBe('ยังไม่มีทิศทางชัดเจน');
     expect(closingFor('SIDEWAYS', null)).toBe('ยังไม่มีทิศทางชัดเจน');
@@ -267,7 +302,7 @@ describe('the closing line', () => {
 
   it('never contradicts the แนวโน้ม row printed under it', () => {
     const view = (state: MarketSignalState, emaTrend: number, support: number | null = null) =>
-      buildStockSummary({ ...base, price: 200, marketSignal: signal(support, null, { state, emaTrend }) });
+      buildStockSummary({ ...base, price: 200, marketSignal: signal({ state, emaTrend }), zones: zones(support, null) });
     expect(view('SIDEWAYS', -0.8).closing).toBe('แนวโน้มเป็นขาลง แต่สัญญาณรวมยังไม่ชัดเจน');
     expect(view('SIDEWAYS', -0.8, 199).closing).toBe('แนวโน้มเป็นขาลง แต่สัญญาณรวมยังไม่ชัดเจน · ราคาใกล้แนวรับ');
     expect(view('BULLISH', -0.8).closing).toBe('สัญญาณรวมเป็นบวก แต่แนวโน้มเป็นขาลง');
@@ -285,13 +320,13 @@ describe('the closing line', () => {
    * range, and "ใกล้แนวต้าน และใกล้แนวรับ" is a sentence that cancels itself out.
    */
   it('never names both edges at once', () => {
-    const closing = buildStockSummary({ ...base, price: 200, marketSignal: signal(199, 201) }).closing!;
+    const closing = buildStockSummary({ ...base, price: 200, marketSignal: signal(), zones: zones(199, 201) }).closing!;
     expect(closing).toContain('แนวต้าน');
     expect(closing).not.toContain('แนวรับ');
   });
 
   it('is a sentence, never a paragraph, and never mentions how it was produced', () => {
-    const closing = buildStockSummary({ ...base, price: 200, marketSignal: signal(150, 205) }).closing!;
+    const closing = buildStockSummary({ ...base, price: 200, marketSignal: signal(), zones: zones(150, 205) }).closing!;
     expect(closing.length).toBeLessThan(60);
     for (const banned of ['AI', 'ระบบประเมิน', 'จากการวิเคราะห์', 'มีความเป็นไปได้', '%']) {
       expect(closing).not.toContain(banned);
@@ -326,7 +361,7 @@ describe('the whole view', () => {
       ...base,
       price: null,
       formatPrice,
-      marketSignal: signal(185, 205),
+      marketSignal: signal(), zones: zones(185, 205),
       earnings,
     });
     const text = [

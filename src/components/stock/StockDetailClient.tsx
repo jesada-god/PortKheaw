@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Bell, Share2, Star } from 'lucide-react';
+import { ArrowLeft, Share2, Star } from 'lucide-react';
 import { useWatchlistPicker } from '@/src/components/watchlist/useWatchlistPicker';
 import type { WatchlistChoices } from '@/src/lib/watchlist/types';
 import { BackButton } from '@/src/components/layout/BackButton';
@@ -34,6 +34,8 @@ import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
 import { buildStockSummary } from '@/src/lib/stock-detail/summary';
 import { StockSummaryCard } from './StockSummaryCard';
+import { StockAlertBell } from './StockAlertBell';
+import type { SupplyDemandDetection } from '@/src/lib/analytics/supply-demand';
 import { resolveYearRange, type StockKeyFigures } from '@/src/lib/stock-detail/key-figures-view';
 import { YearRangeBar } from './YearRangeBar';
 import { FinancialsSection } from './financials/FinancialsSection';
@@ -186,6 +188,10 @@ interface StockDetailClientProps {
   keyFigures?: StockKeyFigures | null;
   /** Finished daily closes of the last three months. `null`: no answer. */
   miniChart?: MiniChartPoint[] | null;
+  /** The Chart tab's own daily zones, so the summary names the same levels. */
+  dailyZones?: SupplyDemandDetection | null;
+  /** Alerts switched on for this stock; `null` when they could not be read. */
+  activeAlerts?: number | null;
 }
 
 function MetricCard({
@@ -280,6 +286,8 @@ export function StockDetailClient({
   earningsConfirmed = false,
   keyFigures = null,
   miniChart = null,
+  dailyZones = null,
+  activeAlerts = null,
   marketItem = null,
 }: StockDetailClientProps) {
   const { addToast } = useToast();
@@ -558,7 +566,7 @@ export function StockDetailClient({
   /*
    * The compact summary, built from the canonical values this page already
    * resolved: the header's own price, the market-signal engine's own
-   * nearest support/resistance, and the earnings calendar's report date. Rows
+   * readings, the chart's own daily zones, and the earnings calendar's report date. Rows
    * whose destination tab does not exist for this instrument are dropped —
    * a crypto pair has no Financials tab to send anybody to.
    */
@@ -567,6 +575,7 @@ export function StockDetailClient({
       price: headlinePrice,
       formatPrice: priceDisplay.format,
       marketSignal,
+      zones: dailyZones,
       earnings,
       earningsConfirmed,
       now: exchangeNow,
@@ -695,13 +704,7 @@ export function StockDetailClient({
           >
             <Star size={20} fill={watched ? 'currentColor' : 'none'} />
           </button>
-          <button
-            onClick={() => addToast({ title: 'แจ้งเตือนราคา — กำลังจะมา', type: 'info' })}
-            aria-label="แจ้งเตือนราคา (ยังไม่เปิดใช้งาน)"
-            className="flex min-h-11 min-w-11 items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)]"
-          >
-            <Bell size={20} />
-          </button>
+          <StockAlertBell key={`${symbol}:${activeAlerts}`} symbol={symbol} active={activeAlerts} />
           <button
             onClick={() => void share()}
             aria-label="แชร์"

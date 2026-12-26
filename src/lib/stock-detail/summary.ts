@@ -2,6 +2,7 @@ import { calendarDaysUntil } from '@/src/lib/analytics/earnings/normalize';
 import type { EarningsSchedule } from '@/src/lib/analytics/earnings/types';
 import { DEFAULT_TECHNICAL_PARAMETERS } from '@/src/lib/analytics/technical/validation';
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
+import { classifySupplyDemandZones, type SupplyDemandDetection } from '@/src/lib/analytics/supply-demand';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import { exchangeSessionDate, US_EQUITY_TIMEZONE } from '@/src/lib/market-data/session';
 import {
@@ -15,8 +16,8 @@ import {
  *
  * Every row restates a value some existing canonical service already produced
  * for this page: the status rows come from the market-signal engine's own score
- * components, the nearest support and resistance from its support/resistance
- * calculation, and the report date from the earnings calendar service. This
+ * components, the nearest support and resistance from the zones the Chart tab
+ * draws, and the report date from the earnings calendar service. This
  * module formats and orders them. It runs no technical analysis of its own.
  *
  * THE RULE THAT DECIDES WHICH ROWS EXIST, and the reason there are two status
@@ -89,8 +90,8 @@ export interface StockSummaryView {
 const NEAR_LEVEL_PERCENT = 3;
 
 /**
- * The engine always reads daily bars. The chart draws zones from whatever bars it is
- * showing, so without this the two pages seem to disagree about one level.
+ * These are the zones of the chart's opening view, daily bars over one year. A reader
+ * who switches the chart to other bars gets other zones, so the row says which it means.
  */
 const LEVEL_BASIS = 'รายวัน';
 
@@ -157,6 +158,25 @@ function momentumBasis(signal: MarketSignalResult): string | null {
   return parts.length > 0 ? parts.join(' + ') : null;
 }
 
+/** The nearest zone on each side, quoted at the edge price meets first, as the chart tags it. */
+interface NearestLevels {
+  support: number | null;
+  resistance: number | null;
+  /** The zone price is standing in, if any. */
+  inside: { side: 'support' | 'resistance'; low: number; high: number } | null;
+}
+
+function nearestLevels(zones: SupplyDemandDetection | null, price: number | null): NearestLevels {
+  const result = zones ? classifySupplyDemandZones(zones, price) : null;
+  if (result?.status !== 'available') return { support: null, resistance: null, inside: null };
+  const { active } = result;
+  return {
+    support: result.demand[0]?.high ?? null,
+    resistance: result.supply[0]?.low ?? null,
+    inside: active && { side: active.origin === 'supply' ? 'resistance' : 'support', low: active.low, high: active.high },
+  };
+}
+
 function distancePercent(level: number, price: number | null): number | null {
   if (price === null || !Number.isFinite(price) || price <= 0) return null;
   return Math.abs(level - price) / price * 100;
@@ -208,26 +228,23 @@ function buildClosing(
   marketSignal: MarketSignalResult | null,
   price: number | null,
   trend: StatusLevel | null,
+  { support, resistance, inside }: NearestLevels,
 ): string | null {
   if (!marketSignal || marketSignal.status !== 'available') return null;
   const { text: direction, contrast } = directionSentence(MARKET_SIGNAL_STATUS[marketSignal.state], trend);
 
-  const support = marketSignal.metrics.nearestSupport ?? null;
-  const resistance = marketSignal.metrics.nearestResistance ?? null;
+  // Standing in a zone has its own row; "near" the next one would contradict it.
+  if (inside) return direction;
   /*
    * Resistance is checked first and only one clause is ever added. Price near
    * both edges at once happens on a narrow range, and naming both would produce
    * "ใกล้แนวต้าน และใกล้แนวรับ" — a sentence that cancels itself out.
    */
   const nearResistance = resistance !== null
-    && Number.isFinite(resistance)
-    && (price === null || resistance >= price)
     && (distancePercent(resistance, price) ?? Number.POSITIVE_INFINITY) <= NEAR_LEVEL_PERCENT;
   if (nearResistance) return contrast ? `${direction} · ราคาใกล้แนวต้าน` : `${direction} แต่ราคาใกล้แนวต้าน`;
 
   const nearSupport = support !== null
-    && Number.isFinite(support)
-    && (price === null || support <= price)
     && (distancePercent(support, price) ?? Number.POSITIVE_INFINITY) <= NEAR_LEVEL_PERCENT;
   if (nearSupport) return contrast ? `${direction} · ราคาใกล้แนวรับ` : `${direction} และราคาใกล้แนวรับ`;
 
@@ -253,6 +270,7 @@ export function buildStockSummary({
   price,
   formatPrice,
   marketSignal,
+  zones = null,
   earnings,
   earningsConfirmed = false,
   now,
@@ -263,6 +281,8 @@ export function buildStockSummary({
   formatPrice: (value: number) => string | null;
   /** Elite-gated; `null` for a reader without it, which drops every signal row. */
   marketSignal: MarketSignalResult | null;
+  /** The chart's own daily zones, before a price has sorted them into sides. */
+  zones?: SupplyDemandDetection | null;
   /** `null` when the calendar was not asked, or answered unavailable. */
   earnings: EarningsSchedule | null;
   /**
@@ -298,23 +318,23 @@ export function buildStockSummary({
   }
 
   const levels: StockSummaryItem[] = [];
-  const support = available?.metrics.nearestSupport ?? null;
-  const resistance = available?.metrics.nearestResistance ?? null;
-
-  /*
-   * A level is only shown on the side it belongs on. The engine reports the
-   * nearest zone of each kind, and a "support" printed above the current price
-   * would be describing a level the price has already broken — truthful as a
-   * zone, misleading as a summary line.
-   */
-  if (support !== null && Number.isFinite(support) && (price === null || support <= price)) {
+  const nearest = nearestLevels(zones, price);
+  const { support, resistance, inside } = nearest;
+  if (inside) {
+    levels.push({
+      id: 'inside',
+      text: `ราคาอยู่ในโซน${inside.side === 'resistance' ? 'แนวต้าน' : 'แนวรับ'} (${LEVEL_BASIS}) ${formatPrice(inside.low)} – ${formatPrice(inside.high)}`,
+      target: 'Chart',
+    });
+  }
+  if (support !== null) {
     levels.push({
       id: 'support',
       text: `แนวรับใกล้ที่สุด (${LEVEL_BASIS}) ${formatPrice(support)}${distanceText(support, price)}`,
       target: 'Chart',
     });
   }
-  if (resistance !== null && Number.isFinite(resistance) && (price === null || resistance >= price)) {
+  if (resistance !== null) {
     levels.push({
       id: 'resistance',
       text: `แนวต้านใกล้ที่สุด (${LEVEL_BASIS}) ${formatPrice(resistance)}${distanceText(resistance, price)}`,
@@ -334,5 +354,5 @@ export function buildStockSummary({
     });
   }
 
-  return { statuses, levels, closing: buildClosing(available, price, statuses.find((row) => row.id === 'trend')?.level ?? null) };
+  return { statuses, levels, closing: buildClosing(available, price, statuses.find((row) => row.id === 'trend')?.level ?? null, nearest) };
 }

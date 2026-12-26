@@ -71,10 +71,18 @@ function parseEarningsDays(raw: string): number | null {
 }
 const dateTime = (value: string | null) => value ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(value)) : 'ยังไม่เคย';
 
-export function AlertsClient({ initialAlerts }: { initialAlerts: PriceAlert[] }) {
+/**
+ * `symbol` is the stock the reader came from: its alerts lead the list, and with
+ * none yet the form opens already filled in for it.
+ */
+export function AlertsClient({ initialAlerts, symbol = null }: { initialAlerts: PriceAlert[]; symbol?: string | null }) {
+  // BRK-B and BRK.B are one stock.
+  const isAsked = (alert: PriceAlert) => alert.symbol.replace('-', '.') === symbol?.replace('-', '.');
+  const blankForm: AlertFormValues = symbol ? { ...blank, symbol } : blank;
   const router = useRouter();
   const [alerts, setAlerts] = useState(initialAlerts); const [editing, setEditing] = useState<PriceAlert | null>(null);
-  const [form, setForm] = useState<AlertFormValues>(blank); const [open, setOpen] = useState(false); const [pending, startTransition] = useTransition();
+  const [form, setForm] = useState<AlertFormValues>(blankForm);
+  const [open, setOpen] = useState(symbol !== null && !initialAlerts.some((alert) => isAsked(alert))); const [pending, startTransition] = useTransition();
   const [submitting, setSubmitting] = useState(false); const [formError, setFormError] = useState('');
   const [evaluating, setEvaluating] = useState(false); const { addToast } = useToast();
   const submittingRef = useRef(false);
@@ -89,7 +97,7 @@ export function AlertsClient({ initialAlerts }: { initialAlerts: PriceAlert[] })
       targetValue: String(alert.targetValue),
       cooldownMinutes: String(alert.cooldownMinutes),
       enabled: alert.enabled,
-    } : blank);
+    } : blankForm);
     setFormError('');
     setOpen(true);
   }
@@ -174,6 +182,7 @@ export function AlertsClient({ initialAlerts }: { initialAlerts: PriceAlert[] })
     finally { setEvaluating(false); }
   }
 
+  const listed = symbol ? [...alerts].sort((a, b) => Number(isAsked(b)) - Number(isAsked(a))) : alerts;
   const formComplete = form.symbol.trim() !== ''
     && form.targetValue.trim() !== ''
     && form.cooldownMinutes.trim() !== '';
@@ -198,7 +207,7 @@ export function AlertsClient({ initialAlerts }: { initialAlerts: PriceAlert[] })
     <div className="flex flex-wrap justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Price Alerts</h2><p className="text-xs text-slate-500">{alerts.length} รายการ</p></div>
       <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto"><Button className="min-w-0 px-2 sm:px-4" variant="outline" onClick={evaluate} isLoading={evaluating}><RefreshCw size={16} className="mr-2 flex-none" /><span className="truncate">ตรวจสอบตอนนี้</span></Button><Button className="min-w-0 px-2 sm:px-4" onClick={() => showForm()}><Plus size={16} className="mr-2 flex-none" /><span className="truncate">สร้าง Alert</span></Button></div></div>
     {alerts.length === 0 ? <EmptyState className="panel" icon={BellRing} title="ยังไม่มี Price Alert" description="สร้างเงื่อนไขจากราคา เปอร์เซ็นต์การเปลี่ยนแปลง หรือวันประกาศผลประกอบการ ได้จากปุ่มด้านบน" /> :
-      <div className="space-y-3">{alerts.map((alert) => <article key={alert.id} className={`rounded-2xl border p-4 sm:p-5 ${alert.enabled ? 'border-slate-700 bg-[#151B28]' : 'border-slate-800 bg-slate-900/50 opacity-70'}`}>
+      <div className="space-y-3">{listed.map((alert) => <article key={alert.id} className={`rounded-2xl border p-4 sm:p-5 ${alert.enabled ? 'border-slate-700 bg-[#151B28]' : 'border-slate-800 bg-slate-900/50 opacity-70'}`}>
         <div className="flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><h3 className="text-lg font-bold text-white">{alert.symbol}</h3><span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${alert.enabled ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-700 text-slate-400'}`}>{alert.enabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</span></div>
           <p className="text-sm text-slate-300">{describeCondition(alert.condition, alert.targetValue)}</p><p className="mt-2 text-xs text-slate-500">Cooldown {alert.cooldownMinutes} นาที · ตรวจล่าสุด {dateTime(alert.lastEvaluatedAt)} · Trigger ล่าสุด {dateTime(alert.lastTriggeredAt)}</p></div>
           <div className="flex items-center gap-1"><label className="flex min-h-11 cursor-pointer items-center gap-2 px-2 text-xs text-slate-400"><input type="checkbox" checked={alert.enabled} disabled={pending} onChange={() => toggle(alert)} className="h-4 w-4 accent-[#D4FF00]" />เปิด</label>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createAlertAction, setAlertEnabledAction } from '@/app/alerts/actions';
 import { findZoneAlert, ZONE_ALERT_COOLDOWN_MINUTES, zoneAlertRule } from '@/src/lib/alerts/zone-alert';
 import type { ZoneRole } from '@/src/lib/analytics/supply-demand';
+import { STOCK_ALERTS_CHANGED, type StockAlertsChange } from '@/src/lib/stock-context/alerts-changed';
 import { stockContextSchema, type StockAlert, type StockContext } from '@/src/lib/stock-context/types';
 
 export interface ZoneAlertZone { id: string; role: ZoneRole; low: number; high: number }
@@ -59,6 +60,9 @@ export function useStockContext(symbol: string, enabled: boolean) {
           : await createAlertAction({ symbol, ...rule, cooldownMinutes: ZONE_ALERT_COOLDOWN_MINUTES, enabled: true });
         if (!result.ok) { setError({ zoneId: zone.id, message: result.message }); return; }
         const created = result.alert;
+        window.dispatchEvent(new CustomEvent<StockAlertsChange>(STOCK_ALERTS_CHANGED, {
+          detail: { symbol, delta: existing?.enabled ? -1 : 1 },
+        }));
         setLoaded((previous) => {
           if (previous?.symbol !== symbol || !previous.context?.alerts) return previous;
           const list = previous.context.alerts;
