@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isoShift } from '@/src/lib/financials/companyfacts';
 import { VALUATION_CONFIG as C, type MethodId } from './config';
 import {
-  blendMethods, classify, commonEquity, normalRatio, ownMultiple, ownYearlyMultiple, peerMedian, peerPoint, revenueGrowth, valueCompany, valueFromFigures, weightsFor, yearlySwing,
+  blendMethods, settle, classify, commonEquity, normalRatio, ownMultiple, ownYearlyMultiple, peerMedian, peerPoint, revenueGrowth, valueCompany, valueFromFigures, weightsFor, yearlySwing,
   type Calibration, type CompanyInput, type MonthlyClose, type PeerPoint,
 } from './engine';
 import { earningsPoint, knownBefore, readCompanyFacts, type FiscalYear } from './facts';
@@ -99,11 +99,13 @@ describe('multiples', () => {
 describe('the published value', () => {
   const steady = company(yearsOf(2018, 7, 0.05));
   it('blends three methods with weights that add up to one', () => {
-    const result = value(steady);
+    const result = value(steady, peers());
     if (result.status !== 'available') throw new Error(result.reason);
     expect(result.methods.map((method) => method.id).sort()).toEqual(['dcf', 'own-pe', 'sector-pe']);
     expect(result.methods.reduce((sum, method) => sum + method.weight, 0)).toBeCloseTo(1, 12);
-    expect(result.value).toBeCloseTo(result.methods.reduce((sum, method) => sum + method.value * method.weight, 0), 10);
+    const values = result.methods.map((method) => method.value);
+    expect(result.value).toBeGreaterThan(Math.min(...values));
+    expect(result.value).toBeLessThan(Math.max(...values));
     expect(result.reasons.length).toBeLessThanOrEqual(4);
     expect(result.assumptions.normalEps).toBeCloseTo((1000 * 1.05 ** 6 * 0.1) / 100, 6);
   });
@@ -131,7 +133,6 @@ describe('the published value', () => {
   it('does not average methods that are more than twice apart, and says so', () => {
     const result = available(value(steady, peers({ pe: 90 })));
     expect(result.rough).toEqual(['wide']);
-    expect(result.methods.map((method) => method.value)).toContain(result.value);
     expect(result.value).toBeLessThan(Math.max(...result.methods.map((method) => method.value)));
   });
   it('values a business that loses money on its sales', () => {
@@ -167,11 +168,11 @@ describe('the published value', () => {
 describe('stand-ins', () => {
   it('averages methods that agree, and goes by the share\'s own past when they do not', () => {
     const method = (id: MethodId, amount: number, weight: number) => ({ id, value: amount, weight });
-    expect(blendMethods([method('dcf', 10, 0.5), method('own-pe', 20, 0.5)], 15)).toEqual({ value: 15, wide: false });
+    expect(blendMethods([method('dcf', 12, 0.5), method('own-pe', 18, 0.5)], 15)).toEqual({ value: 15, wide: false });
     const apart = [method('dcf', 10, 0.3), method('own-pe', 100, 0.3), method('sector-pe', 20, 0.4)];
-    expect(blendMethods(apart, 60)).toEqual({ value: 100, wide: true });
+    expect(blendMethods(apart, 70)).toEqual({ value: expect.closeTo(100, 8), wide: true });
     // Its own past would more than double the price: the middle of all three instead.
-    expect(blendMethods(apart, 40)).toEqual({ value: 20, wide: true });
+    expect(blendMethods(apart, 40)).toEqual({ value: expect.closeTo(20, 8), wide: true });
   });
   it('reads past price to sales only where the share counts are comparable', () => {
     const input = company(yearsOf(2018, 7, 0));
@@ -292,5 +293,25 @@ describe('the band around a value', () => {
   });
   it('knows no swing from a short history', () => {
     expect(yearlySwing(closes(20).slice(-12), DATE)).toBeNull();
+  });
+});
+
+describe('no leaps', () => {
+  const method = (id: MethodId, value: number, weight: number) => ({ id, value, weight });
+  const shown = (price: number) => settle({
+    main: [method('own-ps', 83, 0.5), method('own-pe', 83, 0.5)], others: [{ id: 'dcf', value: 9 }, { id: 'sector-pe', value: 16 }, { id: 'sector-ps', value: 12 }], few: false, price,
+  });
+  it('moves a little when the price does, all the way from the recipe to every method', () => {
+    for (let price = 90; price > 20; price *= 0.99) {
+      expect(Math.abs(Math.log(shown(price * 0.99).value / shown(price).value))).toBeLessThan(0.06);
+    }
+    expect(shown(80).value).toBeCloseTo(83, 8);
+    expect(shown(30)).toMatchObject({ value: 16, pooled: true });
+  });
+  it('gives weights that add up to one', () => {
+    const result = settle({ main: [method('own-pe', 100, 1)], others: [{ id: 'dcf', value: 60 }], few: false, price: 70 });
+    expect([...result.weights.values()].reduce((sum, weight) => sum + weight, 0)).toBeCloseTo(1, 12);
+    expect(result.weights.get('own-pe')).toBeGreaterThan(result.weights.get('dcf')!);
+    expect(result.weights.get('dcf')).toBeGreaterThan(0);
   });
 });

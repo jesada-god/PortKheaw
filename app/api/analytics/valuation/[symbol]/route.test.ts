@@ -15,10 +15,17 @@ describe('GET /api/analytics/valuation/[symbol]', () => {
     vi.stubGlobal('fetch', fetcher);
     store.view.mockResolvedValue({ result: { status: 'available', value: 10 }, computedAt: 'now' });
     const response = await call('brk.b');
-    expect(await response.json()).toEqual({ data: { result: { status: 'available', value: 10 }, computedAt: 'now' } });
+    expect(await response.json()).toEqual({ data: { result: { status: 'available', value: 10 }, computedAt: 'now', history: null } });
     expect(store.view).toHaveBeenCalledWith('BRK-B');
     expect(store.request).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('adds the past of a stock that has one, on today\'s share count', async () => {
+    const read = async (splitSinceHistory?: number) => {
+      store.view.mockResolvedValue({ result: { status: 'available', value: 10, splitSinceHistory }, computedAt: 'now' });
+      return (await (await call('NVDA')).json()).data.history.points.at(-1).price as number;
+    };
+    expect(await read(2)).toBeCloseTo(await read() / 2, 8);
   });
   it.each([['queued', 'pending'], ['fund', 'fund'], ['unknown', 'no-statements']])('turns %s into %s for a stock never valued', async (answer, reason) => {
     store.view.mockResolvedValue(null);

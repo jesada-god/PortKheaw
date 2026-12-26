@@ -12,8 +12,8 @@ describe('scoring', () => {
     expect(errors.steady!.dcf).toEqual({ error: expect.closeTo(Math.log(1.1) / 2, 10), samples: 2 });
   });
   it('scores what the app would show', () => {
-    expect(blend(observation({ methods: [{ id: 'dcf', value: 100 }] }), { useTuned: false, errors: {} })).toBe(100);
-    expect(blend(observation({ methods: [{ id: 'dcf', value: 40 }, { id: 'own-pe', value: 100 }, { id: 'sector-pe', value: 60 }] }), { useTuned: false, errors: {} })).toBe(100);
+    expect(blend(observation({ methods: [{ id: 'dcf', value: 100 }] }), { useTuned: false, errors: {} })).toBeCloseTo(100, 8);
+    expect(blend(observation({ methods: [{ id: 'dcf', value: 40 }, { id: 'own-pe', value: 100 }, { id: 'sector-pe', value: 60 }] }), { useTuned: false, errors: {} })).toBeCloseTo(100, 10);
     expect(blend(observation(), { useTuned: false, errors: {} })).toBeCloseTo(110, 10);
     expect(score([observation(), observation({ methods: [] })], { useTuned: false, errors: {} })).toMatchObject({ samples: 1, considered: 2 });
   });

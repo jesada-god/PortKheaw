@@ -7,14 +7,16 @@ import { ResponsiveDialog } from '@/src/components/ui/ResponsiveDialog';
 import { Skeleton } from '@/src/components/ui/Skeleton';
 import { formatThaiDateOnly } from '@/src/lib/presentation/datetime';
 import {
-  METHOD_NAME, PROFILE_TEXT, UNAVAILABLE_TEXT, assumptionRows, comparedToBand, comparedToPrice, outlookText, reasonText, roughNotes, roundedEstimate, type FormatPrice,
+  METHOD_NAME, PROFILE_TEXT, UNAVAILABLE_TEXT, assumptionRows, comparedToBand, comparedToPrice, goingRateText, groupGapText, outlookText, qualityRows, reasonText, roughNotes, roundedEstimate, takeaway, type FormatPrice,
 } from '@/src/lib/valuation/presentation';
-import type { UnavailableReason, ValuationResult } from '@/src/lib/valuation/types';
+import { scenariosOf } from '@/src/lib/valuation/scenario';
+import type { UnavailableReason, ValuationHistory, ValuationResult } from '@/src/lib/valuation/types';
 import styles from '../analysis.module.css';
 import { usePriceDisplay } from '../price-display';
+import { PastValues } from './PastValues';
+import { TryScenario } from './TryScenario';
 import { useValuation } from './useValuation';
 
-const TONE = { up: 'text-[var(--a-up)]', down: 'text-[var(--a-down-text)]', flat: 'text-[var(--a-ink-3)]' } as const;
 type Available = Extract<ValuationResult, { status: 'available' }>;
 
 /** มูลค่าเหมาะสม: the range we worked out, why, what lies ahead, and the working on tap. */
@@ -26,6 +28,7 @@ export function FairValueSection({ symbol, isFund, price }: {
 }) {
   const { state, retry } = useValuation(symbol, !isFund);
   const result = state.view?.result ?? null;
+  const history = state.view?.result ? state.view.history ?? null : null;
   const refused: UnavailableReason | null = isFund ? 'fund'
     : state.status !== 'ready' ? null
       : result === null ? (state.view.result === null ? state.view.reason : null)
@@ -46,7 +49,7 @@ export function FairValueSection({ symbol, isFund, price }: {
           className="mt-3"
           skeleton={<div className="grid gap-3"><Skeleton className="h-9 w-44" /><Skeleton className="h-4 w-36" /><Skeleton className="mt-2 h-20 w-full" /></div>}
         >
-          {result?.status === 'available' && <Value result={result} price={price} />}
+          {result?.status === 'available' && <Value result={result} price={price} history={history} />}
         </DataState>
       )}
       {result?.status === 'available' && !refused && (
@@ -56,8 +59,10 @@ export function FairValueSection({ symbol, isFund, price }: {
   );
 }
 
-function Value({ result, price }: { result: Available; price: number | null }) {
+function Value({ result, price, history }: { result: Available; price: number | null; history: ValuationHistory | null }) {
   const [open, setOpen] = useState(false);
+  const [trying, setTrying] = useState(false);
+  const scenarios = scenariosOf(result);
   const display = usePriceDisplay('USD');
   const format: FormatPrice = (value) => display.format(value) ?? '';
   const { band } = result;
@@ -66,20 +71,26 @@ function Value({ result, price }: { result: Available; price: number | null }) {
     const text = display.format(rounded.value, { min: rounded.digits }) ?? '';
     return unit || !display.currency ? text : text.replace(` ${display.currency}`, '');
   };
+  const range = (low: number, high: number) => `${estimate(low, false)} – ${estimate(high, true)}`;
   const gap = band ? comparedToBand(band, price) : comparedToPrice(result.value, price);
+  const summary = takeaway(result.reasons);
   const why = result.reasons.filter((reason) => reason.id !== 'reverse-dcf');
   const ahead = [
     ...result.reasons.filter((reason) => reason.id === 'reverse-dcf').map((reason) => reasonText(reason, format)),
     ...(result.nextYearEps === undefined ? [] : [outlookText(result.nextYearEps, price, format)]),
   ];
   const profile = result.assumptions.profile && !result.rough?.some((reason) => reason === 'all-methods' || reason === 'stand-in') ? PROFILE_TEXT[result.assumptions.profile] : null;
+  const { quality } = result;
+  const wholeGroup = quality ? groupGapText(quality) : null;
   const rough = roughNotes(result.rough ?? [], result.methods.map((method) => method.value), format, Boolean(band));
   return (
     <>
-      <p className="figure-lead mt-2 break-words text-[clamp(30px,9.7vw,38px)] font-semibold leading-[1.4] text-[var(--a-ink)]" data-testid="fair-value-amount">{band ? `${estimate(band.low, false)} – ${estimate(band.high, true)}` : format(result.value)}</p>
+      <p className="figure-lead mt-2 break-words text-[clamp(30px,9.7vw,38px)] font-semibold leading-[1.4] text-[var(--a-ink)]" data-testid="fair-value-amount">{band ? range(band.low, band.high) : format(result.value)}</p>
       {band && <p className="text-[15px] leading-7 text-[var(--a-ink-2)]">ค่ากลาง {estimate(result.value, true)}</p>}
-      {gap && <p className={`mt-1 text-base font-semibold ${TONE[rough.length ? 'flat' : gap.direction]}`}>{gap.text}</p>}
+      {gap && <p className="mt-1 text-base font-semibold text-[var(--a-ink)]">{gap}</p>}
+      {summary && <p data-testid="fair-value-takeaway" className="mt-1 break-words text-[15px] leading-7 text-[var(--a-ink-2)]">{summary}</p>}
       {band && <p className={`${styles.small} mt-1`}>ทดสอบย้อนหลังแล้ว ราคาในอีก 1 ปีอยู่ในช่วงแบบนี้ราวครึ่งหนึ่งของเวลา</p>}
+      {wholeGroup && <p data-testid="fair-value-group" className="mt-1 break-words text-[15px] leading-7 text-[var(--a-ink-2)]">{wholeGroup}</p>}
       {rough.length > 0 && (
         <div data-testid="fair-value-rough" className="mt-3 text-[15px] leading-7 text-[var(--a-ink-2)]">
           <p className="font-semibold text-[var(--a-ink)]">ประเมินคร่าวๆ</p>
@@ -100,6 +111,27 @@ function Value({ result, price }: { result: Available; price: number | null }) {
           <Points items={ahead} />
         </div>
       )}
+      {quality && (
+        <div data-testid="fair-value-quality">
+          <h3 className="mt-6 text-base font-semibold text-[var(--a-ink)]">คุณภาพธุรกิจ</h3>
+          <p className={`${styles.small} mt-1`}>เทียบกับกลุ่มเดียวกัน {quality.companies} บริษัท ไม่ได้ใช้คำนวณช่วงราคา</p>
+          <dl className="mt-2 grid gap-3">
+            {qualityRows(quality).map(({ label, value, note }) => (
+              <div key={label} className="flex min-w-0 items-baseline justify-between gap-4">
+                <dt className="min-w-0 break-words text-[15px] leading-6 text-[var(--a-ink-2)]">{label}<span className={`${styles.small} block`}>{note}</span></dt>
+                <dd className="shrink-0 text-right text-[15px] font-semibold tabular-nums text-[var(--a-ink)]">{value}</dd>
+              </div>
+            ))}
+          </dl>
+          {result.goingRate && <p data-testid="fair-value-going-rate" className="mt-3 break-words text-[15px] leading-7 text-[var(--a-ink-2)]">{goingRateText(result.goingRate, price, format)}</p>}
+        </div>
+      )}
+      {history && <PastValues history={history} today={{ date: result.date, price: price ?? result.price, ...band }} display={display} range={range} />}
+      {scenarios.length > 0 && (
+        <button type="button" aria-haspopup="dialog" aria-expanded={trying} onClick={() => setTrying(true)} className={`${styles.secondary} mt-6`}>
+          ลองปรับสมมติฐานเอง
+        </button>
+      )}
       <button
         type="button"
         aria-haspopup="dialog"
@@ -109,6 +141,9 @@ function Value({ result, price }: { result: Available; price: number | null }) {
       >
         ดูรายละเอียดการคำนวณ <ChevronRight aria-hidden="true" size={16} />
       </button>
+      <ResponsiveDialog isOpen={trying} onClose={() => setTrying(false)} title="ลองปรับสมมติฐานเอง">
+        <TryScenario scenarios={scenarios} price={price ?? result.price} format={format} />
+      </ResponsiveDialog>
       <ResponsiveDialog isOpen={open} onClose={() => setOpen(false)} title="รายละเอียดการคำนวณ">
         <Working result={result} format={format} />
       </ResponsiveDialog>

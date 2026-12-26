@@ -1,5 +1,5 @@
 import { MODEL_VERSION, type Category, type MethodId } from './config';
-import { bandKind, blendMethods, weightsFor, type Calibration } from './engine';
+import { bandKind, settle, weightsFor, type Calibration } from './engine';
 import { median } from './models';
 import { RECIPES, type ProfileId } from './recipes';
 import type { BandKind, MethodResult, RoughReason } from './types';
@@ -28,6 +28,12 @@ export const logError = (future: number, value: number) => Math.abs(Math.log(fut
 /** A company without a recipe of its own is scored with its industry's formula. */
 const keyOf = (item: Observation) => item.profile && RECIPES[item.profile] ? item.profile : item.category;
 
+/** The methods this kind of business is valued by, without the ones that only checked them. */
+const mainOf = (item: Observation) => {
+  const recipe = item.profile && RECIPES[item.profile];
+  return item.methods.filter(({ id }) => !recipe || item.rough?.includes('stand-in') || id in recipe.weights);
+};
+
 /** Method error by kind of company, where the usual methods could be used. Give it the tuning period only. */
 export function measureErrors(items: readonly Observation[]): Calibration['errors'] {
   const found = new Map<Category | ProfileId, Map<MethodId, number[]>>();
@@ -35,7 +41,7 @@ export function measureErrors(items: readonly Observation[]): Calibration['error
     if (rests(item)) continue;
     const methods = found.get(keyOf(item)) ?? new Map<MethodId, number[]>();
     found.set(keyOf(item), methods);
-    for (const { id, value } of item.methods) methods.set(id, [...methods.get(id) ?? [], logError(item.future, value)]);
+    for (const { id, value } of mainOf(item)) methods.set(id, [...methods.get(id) ?? [], logError(item.future, value)]);
   }
   return Object.fromEntries([...found].map(([category, methods]) => [category, Object.fromEntries(
     [...methods].map(([id, errors]) => [id, { error: median(errors)!, samples: errors.length }]),
@@ -45,10 +51,14 @@ export function measureErrors(items: readonly Observation[]): Calibration['error
 /** The published number for an observation, or `null` where the app would show none. */
 export function blend(item: Observation, calibration: Calibration): number | null {
   if (item.methods.length === 0) return null;
-  if (item.rough?.includes('all-methods')) return median(item.methods.map((method) => method.value));
+  const listed = mainOf(item);
   const recipe = item.profile ? RECIPES[item.profile] : undefined;
-  const { used } = weightsFor(item.category, item.methods.map((method) => method.id), calibration, recipe ? { id: item.profile!, recipe } : null);
-  return blendMethods(item.methods.map(({ id, value }) => ({ id, value, weight: used.get(id)! })), item.price).value;
+  const { used } = weightsFor(item.category, listed.map((method) => method.id), calibration, recipe ? { id: item.profile!, recipe } : null);
+  return settle({
+    main: listed.map(({ id, value }) => ({ id, value, weight: used.get(id)! })),
+    others: item.methods.filter((method) => !listed.includes(method)),
+    few: item.rough?.includes('few-main') ?? false, price: item.price,
+  }).value;
 }
 
 const BAND_KINDS: readonly BandKind[] = ['firm', 'wide', 'pooled'];

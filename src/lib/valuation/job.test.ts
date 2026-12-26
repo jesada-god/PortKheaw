@@ -3,9 +3,11 @@ import { SecNotFoundError } from '@/src/lib/financials/sec-client';
 import { createValuationDatabase } from '@/src/test/valuation-db';
 import type { MonthlyClose } from './engine';
 import { companyFacts, yearsOf } from './fixtures';
-import { basisAgrees, latestReport, runValuationJob, type JobSources } from './job';
+import { basisAgrees, latestReport, recordQuarter, runValuationJob, type JobSources } from './job';
 import type { ValuationStore } from './store';
 
+// As if the file had been written a quarter before these runs.
+vi.mock('./history', async (original) => ({ ...await original<typeof import('./history')>(), HISTORY_LAST: '2023-12-31' }));
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 const SESSION = '2024-04-30';
@@ -264,5 +266,28 @@ describe('what analysts expect', () => {
     expect((await at(SESSION, vi.fn(async () => new Map([['CO1', 3.5]])))).nextYearEps).toBe(3.5);
     expect((await at('2024-05-31', down)).nextYearEps).toBeUndefined();
     expect(log).toHaveBeenCalledWith('valuation_outlook_failed', { reason: 'down' });
+  });
+});
+
+describe('quarter ends after the history file', () => {
+  const day = (date: string) => ({ date, companies: { A: [1, 2, 1.2, 0.1] as [number, number, number, number] } });
+  it('replaces the quarter under way each day and keeps the finished ones', () => {
+    const kept = recordQuarter([day('2030-09-30'), day('2030-11-05')], day('2030-11-06'));
+    expect(kept.map((item) => item.date)).toEqual(['2030-09-30', '2030-11-06']);
+    expect(recordQuarter(kept, day('2031-01-02')).map((item) => item.date)).toEqual(['2030-09-30', '2030-11-06', '2031-01-02']);
+  });
+  it('drops what the file already holds', () => {
+    expect(recordQuarter([day('2020-03-31')], day('2020-06-30'))).toEqual([]);
+  });
+  it('is saved with the ranges, and read back into later results', async () => {
+    const calibration = { ...NONE, band: { width: { firm: 0.5, wide: 0.5, pooled: 0.6 } } };
+    await store.setState('quarters', [{ date: '2024-03-28', companies: { CO1: [10, 12, 1.5, null] } }]);
+    await run(sources(), { calibration });
+    const bands = await store.getState('bands') as { bands: Record<string, number[]> };
+    expect(bands.bands.CO1).toHaveLength(2);
+    expect((await store.view('CO1'))?.result).toMatchObject({ recent: [{ date: '2024-03-28', price: 10, low: 8, high: 18 }] });
+    const kept = await store.getState('quarters') as Array<{ date: string; companies: Record<string, number[]> }>;
+    expect(kept.map((item) => item.date)).toEqual(['2024-03-28', SESSION]);
+    expect(kept[1]!.companies.CO1).toHaveLength(4);
   });
 });

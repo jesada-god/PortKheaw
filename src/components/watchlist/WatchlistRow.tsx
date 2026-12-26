@@ -12,6 +12,8 @@ import { stockDetailHref } from '@/src/lib/instruments/routes';
 import { isStrongMove } from '@/src/lib/presentation/move';
 import { STATUS_PRESENTATION } from '@/src/lib/presentation/status';
 import { EARNINGS_NOTICE_DAYS } from '@/src/lib/watchlist/context';
+import type { ValueBand } from '@/src/lib/valuation/bands';
+import { comparedToBand, roundedEstimate } from '@/src/lib/valuation/presentation';
 import type { WatchlistRow as RowData } from '@/src/lib/watchlist/rows';
 
 /** `loading` until the signals arrive; `none` when the plan does not cover this stock. */
@@ -137,9 +139,11 @@ export function WatchlistRowPending({ symbol }: { symbol: string }) {
 const level = (value: number | null) => (value === null ? 'ยังไม่มีข้อมูล' : formatNumber(value));
 
 /** The sheet's lower half: the numbers a row leaves out, then what can be done with the stock. */
-export function WatchlistRowDetail({ row, trend, onChoose, onPin, onTop, onRemove }: {
+export function WatchlistRowDetail({ row, trend, band, onChoose, onPin, onTop, onRemove }: {
   row: RowData;
   trend: TrendState;
+  /** Fair-value range in dollars. */
+  band?: ValueBand;
   onChoose: () => void;
   onPin: () => void;
   /** Absent when it is first already. The way to arrange a list without dragging. */
@@ -147,6 +151,8 @@ export function WatchlistRowDetail({ row, trend, onChoose, onPin, onTop, onRemov
   onRemove: () => void;
 }) {
   const { support, resistance, volume, earningsDays } = row.expanded;
+  const standing = band && row.currency === 'USD' ? comparedToBand(band, row.price) : null;
+  const estimate = (value: number) => { const { value: rounded, digits } = roundedEstimate(value, 1); return formatNumber(rounded, digits); };
   const waiting = trend === 'loading' ? 'กำลังโหลด…' : null;
   const facts: [string, string][] = [
     // Support and resistance come from the paid signal, so a plan without it has no empty cells to read.
@@ -168,6 +174,15 @@ export function WatchlistRowDetail({ row, trend, onChoose, onPin, onTop, onRemov
               <dd className="figure-data truncate text-sm text-[var(--text)]">{value}</dd>
             </div>
           ))}
+          {band && standing && (
+            <div className="col-span-2 min-w-0" data-testid={`watchlist-value-${row.symbol}`}>
+              <dt className="text-[11px] text-[var(--text-muted)]">มูลค่าเหมาะสม</dt>
+              <dd className="text-sm text-[var(--text)]">
+                <span className="figure-data">{estimate(band.low)} – {estimate(band.high)}</span>
+                <span className="block text-xs text-[var(--text-secondary)]">{standing}</span>
+              </dd>
+            </div>
+          )}
         </dl>
         {trend === 'ready' && row.trend.demoted && (
           <p className="mt-2 text-[11px] text-[var(--text-secondary)]">ข้อมูลบางส่วนของหุ้นตัวนี้ยังไม่ครบ จึงยังไม่สรุปแนวโน้มให้ชัดกว่านี้</p>

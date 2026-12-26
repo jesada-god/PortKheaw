@@ -11,7 +11,10 @@ import type { Unsorted } from './sources/profile-model';
 import type { YieldPoint } from './sources/treasury';
 import { yieldOn } from './sources/treasury';
 import type { Digest, DueCompany, PriceBasis, SavedValuation, StoredCompany, UniverseCompany, ValuationStore } from './store';
-import type { MarketFigures, UnavailableReason, ValuationResult } from './types';
+import { HISTORY_AS_OF, HISTORY_LAST, premiumsOf } from './history';
+import { groupGaps, qualityOf } from './quality';
+import { goingRates, marketValues, rowOf } from './relative';
+import type { MarketFigures, UnavailableReason, ValuationHistory, ValuationResult } from './types';
 
 const TICKERS_URL = 'https://www.sec.gov/files/company_tickers.json';
 const cikPath = (cik: string) => `CIK${cik.padStart(10, '0')}.json`;
@@ -133,15 +136,26 @@ export function basisAgrees(basis: PriceBasis | null, closes: readonly MonthlyCl
   return Math.abs(basis.close / again.close / expected - 1) < 0.03;
 }
 
+/** One quarter's last session: `[price, value, reach, premium]` per share, as they stood that day. */
+export interface QuarterRecord { date: string; companies: Record<string, [price: number, value: number, reach: number, premium: number | null]> }
+const quarterOf = (date: string) => `${date.slice(0, 4)}-${Math.ceil(Number(date.slice(5, 7)) / 3)}`;
+
+/** Finished quarters the history file lacks, and the one under way, whose record is replaced daily until it ends. */
+export function recordQuarter(saved: readonly QuarterRecord[], today: QuarterRecord): QuarterRecord[] {
+  return [...saved.filter(({ date }) => date > HISTORY_LAST && quarterOf(date) < quarterOf(today.date)), ...(today.date > HISTORY_LAST ? [today] : [])];
+}
+
 export function valueAll(companies: readonly StoredCompany[], context: {
   closes: ReadonlyMap<string, MonthlyClose[]>; market: readonly MonthlyClose[]; riskFree: number; session: string; calibration: Calibration;
   /** Kinds of business the model chose, for companies outside `profiles.json`. */
   sorted?: ReadonlyMap<string, ProfileId>;
-}): { items: SavedValuation[]; unpriced: string[] } {
+  /** Quarter ends recorded since the history file was written. */
+  quarters?: readonly QuarterRecord[];
+}): { items: SavedValuation[]; unpriced: string[]; quarter: QuarterRecord } {
   const { session } = context;
   const items: SavedValuation[] = [];
   const unpriced: string[] = [];
-  const inputs: Array<{ input: CompanyInput; basis: PriceBasis | null; reread: boolean }> = [];
+  const inputs: Array<{ input: CompanyInput; basis: PriceBasis | null; reread: boolean; splits: readonly StockSplit[] }> = [];
   const abroad: Array<{ input: Parameters<typeof valueFromFigures>[0]; basis: PriceBasis | null }> = [];
   const refuse = (company: StoredCompany, reason: UnavailableReason, reread = false) => {
     const result: ValuationResult = { status: 'unavailable', reason, category: null, modelVersion: MODEL_VERSION, date: session, price: null, statement: null, methods: [] };
@@ -163,19 +177,51 @@ export function valueAll(companies: readonly StoredCompany[], context: {
     const basis = settled ? { ...settled, factor: splitFactor(settled.date, splits) } : null;
     if (digest.status !== 'ok') { abroad.push({ basis, input: { ...common, figures: digest.figures!, refusal: digest.status } }); continue; }
     inputs.push({
-      basis, reread: ask,
+      basis, reread: ask, splits,
       input: { ...common, fundamentals: digest.fundamentals, earnings: digest.earnings, closes },
     });
   }
   const peers = inputs.map(({ input }) => peerPoint(input));
-  for (const { input, basis, reread } of inputs) {
+  const past = (context.quarters ?? []).filter(({ date }) => date > HISTORY_LAST && quarterOf(date) < quarterOf(session));
+  const paid = marketValues(inputs.flatMap(({ input }) => rowOf(input) ?? []));
+  const rates = goingRates(paid, (symbol) => [...premiumsOf(symbol), ...past.map(({ companies: at }) => at[symbol]?.[3] ?? null)]);
+  const quality = qualityOf(inputs.map(({ input }) => input));
+  const kinds = new Map<ProfileId, ValuationResult[]>();
+  const quarter: QuarterRecord = { date: session, companies: {} };
+  for (const { input, basis, reread, splits } of inputs) {
     const result = valueCompany(input, { peers, market: context.market, riskFree: context.riskFree, calibration: context.calibration, recipes: RECIPES });
     items.push({ symbol: input.symbol, result, reread, basis });
+    if (input.profile) kinds.set(input.profile, [...kinds.get(input.profile) ?? [], result]);
+    if (result.status !== 'available') continue;
+    const split = splitFactor(HISTORY_AS_OF, splits);
+    if (split !== 1) result.splitSinceHistory = split;
+    const own = quality.get(input.symbol);
+    if (own) result.quality = own;
+    const rate = rates.get(input.symbol);
+    if (rate) result.goingRate = rate;
+    const recent = past.flatMap(({ date, companies: at }): ValuationHistory['points'] => {
+      const point = at[input.symbol];
+      if (!point) return [];
+      const factor = splitFactor(date, splits);
+      const [price, value, reach] = point;
+      return [{ date, price: price / factor, ...(reach ? { low: value / reach / factor, high: (value * reach) / factor } : {}) }];
+    });
+    if (recent.length) result.recent = recent;
+    const short = (value: number) => Number(value.toPrecision(5));
+    const market = paid.get(input.symbol);
+    quarter.companies[input.symbol] = [
+      short(result.price), short(result.value), result.band ? short(result.band.high / result.value) : 0, market === undefined ? null : short(Math.log(result.price / market)),
+    ];
+  }
+  const gaps = groupGaps(kinds);
+  for (const { result } of items) {
+    const gap = result.status === 'available' && result.quality ? gaps.get(result.quality.kind) : undefined;
+    if (gap !== undefined && result.status === 'available') result.quality = { ...result.quality!, gap };
   }
   for (const { input, basis } of abroad) {
     items.push({ symbol: input.symbol, result: valueFromFigures(input, { peers, riskFree: context.riskFree }), reread: false, basis });
   }
-  return { items, unpriced };
+  return { items, unpriced, quarter };
 }
 
 export async function runValuationJob(options: JobOptions) {
@@ -229,7 +275,8 @@ export async function runValuationJob(options: JobOptions) {
   const outlook = await nextYearEps(options, companies.map((company) => company.symbol));
   const market = closes.get('SPY') ?? [];
   if (market.at(-1)?.date !== session) throw new Error('No market price for the session');
-  const { items, unpriced } = valueAll(companies, { closes, market, riskFree, session, calibration: options.calibration, sorted });
+  const quarters = (await store.getState('quarters') ?? []) as QuarterRecord[];
+  const { items, unpriced, quarter } = valueAll(companies, { closes, market, riskFree, session, calibration: options.calibration, sorted, quarters });
   for (const { symbol, result } of items) {
     const eps = outlook[symbol];
     if (result.status === 'available' && typeof eps === 'number') result.nextYearEps = eps;
@@ -238,6 +285,10 @@ export async function runValuationJob(options: JobOptions) {
   const complete = unpriced.length <= Math.max(10, symbols.length * 0.1);
   if (unpriced.length) log('valuation_unpriced', { session, count: unpriced.length, symbols: unpriced.slice(0, 20) });
   const valued = await store.saveResults(items);
+  await store.setState('bands', { session, bands: Object.fromEntries(items.flatMap(({ symbol, result }) =>
+    result.status === 'available' && result.band ? [[symbol, [result.band.low, result.band.high].map((value) => Number(value.toPrecision(5)))]] : [])) });
+  // A half-priced day must not stand for a whole quarter.
+  if (complete) await store.setState('quarters', recordQuarter(quarters, quarter));
   if (complete) await store.setState('valued', { session, model: MODEL_VERSION });
   return { session, checked, reread, failed, valued, available: items.filter((item) => item.result.status === 'available').length, unpriced: unpriced.length, ...(complete ? {} : { pricesMissing: true }), tookMs: now() - started };
 }

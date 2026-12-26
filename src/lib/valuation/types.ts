@@ -1,6 +1,17 @@
 import type { Category, MethodId } from './config';
 import type { ProfileId } from './recipes';
 
+export type QualityId = 'roe' | 'roic' | 'margin' | 'growth' | 'debt';
+/** The business beside others of its kind. Facts only: never part of a value. */
+export interface Quality {
+  kind: ProfileId;
+  companies: number;
+  /** `place`: in the top, middle or bottom third of the others. `debt` is net debt over a year's profit before depreciation. */
+  items: Array<{ id: QualityId; value: number; middle: number; place: 'high' | 'middle' | 'low' }>;
+  /** The middle share's price over its value, less one, across the kind. */
+  gap?: number;
+}
+
 /** Money is in US dollars per share or US dollars; rates are fractions. */
 
 export type UnavailableReason =
@@ -20,6 +31,8 @@ export type UnavailableReason =
 export type RoughReason =
   /** The recipe alone strayed from the price or fell short, so every method had a say. */
   | 'all-methods'
+  /** Said beside `all-methods`: fewer than two of the recipe's own methods could be used. */
+  | 'few-main'
   /** Several times above or below the price: more likely our error than the market's. */
   | 'far'
   /** The highest method is more than twice the lowest. */
@@ -112,6 +125,16 @@ export type ValuationResult =
     band?: { low: number; high: number };
     /** Analysts' mean EPS for the next fiscal year. Context only: never part of `value`. */
     nextYearEps?: number;
+    quality?: Quality;
+    /**
+     * What the market pays today for a business with such figures, per share, and how far above
+     * it the share usually trades (0.2 is 20%). Context only: never part of `value`.
+     */
+    goingRate?: { value: number; usual: number };
+    /** Quarter ends after the history file was written, on today's share count. */
+    recent?: ValuationHistory['points'];
+    /** New shares per old one since the history file was written. Absent when none were split. */
+    splitSinceHistory?: number;
     price: number;
     statement: StatementRef;
     methods: MethodResult[];
@@ -123,7 +146,16 @@ export type ValuationResult =
   }
   | ResultBase & { status: 'unavailable'; reason: UnavailableReason; category: Category | null; methods: MethodResult[] };
 
+/** Past quarter ends as today's formulas would have valued them. */
+export interface ValuationHistory {
+  points: Array<{ date: string; price: number; low?: number; high?: number }>;
+  /** How often the price a year later was below, inside and above the band, over the whole test. */
+  below: number;
+  inside: number;
+  above: number;
+}
+
 /** What the stock page receives. */
 export type ValuationView =
-  | { result: ValuationResult; computedAt: string | null }
+  | { result: ValuationResult; computedAt: string | null; history?: ValuationHistory | null }
   | { result: null; reason: UnavailableReason };

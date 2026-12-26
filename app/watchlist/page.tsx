@@ -15,6 +15,7 @@ import { recordBetaFunnelEvent } from '@/src/lib/beta/beta-server';
 import { watchlistV2Enabled } from '@/src/config/features';
 import { WHAT_CHANGED_LIMIT } from '@/src/lib/watchlist/what-changed';
 import { resolvePageEntitlement } from '@/src/lib/subscription/page-entitlement';
+import { loadValueBands } from '@/src/lib/valuation/bands';
 import { loadWatchlistPage } from '@/src/lib/watchlist/service';
 import { loadWatchlistChoices } from '@/src/lib/watchlist/choices';
 import type { WhatChangedSection } from '@/src/lib/watchlist/what-changed-service';
@@ -63,6 +64,7 @@ export default async function WatchlistPage({
     ]);
     const symbols = watchlist.items.map((item) => item.symbol);
     const lines = loadDayLines(symbols).catch(() => ({}));
+    const bands = loadValueBands(symbols);
     const view = await loadWatchlistPage({
       client,
       watchlist,
@@ -82,6 +84,7 @@ export default async function WatchlistPage({
             showsEarnings={symbols.length <= UPCOMING_EARNINGS_SYMBOL_LIMIT}
             signals={view.signals}
             lines={lines}
+            bands={bands}
           />
           {/*
             Below the rows: it arrives late, and above them it would push the list down.
