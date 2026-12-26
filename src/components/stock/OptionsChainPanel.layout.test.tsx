@@ -14,10 +14,11 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
 const loadExpirations = vi.fn();
 const loadChain = vi.fn();
 const resetChain = vi.fn();
+const retryExpirations = vi.fn();
 vi.mock('@/src/lib/stock-detail/options-source', () => ({
   DEFAULT_EXPIRATIONS_COOLDOWN_MS: 60_000,
   OPTIONS_CHAIN_RATE_LIMIT_COOLDOWN_MS: 60_000,
-  optionsExpirationsCoordinator: { load: (symbol: string) => loadExpirations(symbol) },
+  optionsExpirationsCoordinator: { load: (symbol: string) => loadExpirations(symbol), retry: (symbol: string) => retryExpirations(symbol) },
   optionsChainCoordinator: {
     load: (symbol: string, expiration: string, price: number | null, options: { wallsEntitled?: boolean }) => loadChain(symbol, expiration, price, options),
     reset: (symbol: string, expiration: string, wallsEntitled?: boolean) => resetChain(symbol, expiration, wallsEntitled),
@@ -68,14 +69,15 @@ let root: Root;
 
 beforeEach(() => {
   vi.stubGlobal('React', React);
-  // The panel only requests data while the tab is active; jsdom reports the
-  // document as unfocused, which would keep it in its idle state forever.
-  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  // Every case here runs in a window without focus, as beside another app or the
+  // console: the page used to ask for nothing there and say there was no data.
+  vi.spyOn(document, 'hasFocus').mockReturnValue(false);
   push.mockReset();
   onBack.mockReset();
   loadExpirations.mockReset().mockResolvedValue({ ok: true, data: { underlyingSymbol: 'AAPL', expirations: [EXPIRATION], provider: 'alpaca', asOf: AS_OF, timestampKind: 'receipt', status: 'delayed', delayedMinutes: 15, warnings: [] }, expirations: [EXPIRATION] });
   loadChain.mockReset().mockResolvedValue({ ok: true, chain });
   resetChain.mockReset().mockReturnValue(true);
+  retryExpirations.mockReset();
   window.localStorage.clear();
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -299,8 +301,9 @@ describe('OptionsChainPanel page', () => {
   it('says what went wrong and lets the reader try again', async () => {
     loadExpirations.mockResolvedValueOnce({ ok: false, data: null, expirations: [], classification: { reason: 'chain-unavailable', retryable: true, stopsPolling: false }, retryAfterSeconds: null });
     await renderChain();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('ข้อมูลออปชันยังไม่พร้อมใช้งาน');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('โหลดข้อมูลออปชันไม่สำเร็จ');
     await act(async () => { button('ลองใหม่').click(); });
+    expect(retryExpirations).toHaveBeenCalledWith('AAPL');
     for (let index = 0; index < 4; index += 1) await act(async () => { await Promise.resolve(); });
     expect(rows()).toHaveLength(2);
   });
@@ -308,8 +311,31 @@ describe('OptionsChainPanel page', () => {
   it('says so when the stock has no options at all', async () => {
     loadExpirations.mockResolvedValue({ ok: true, data: { underlyingSymbol: 'AAPL', expirations: [], provider: 'alpaca', asOf: AS_OF, timestampKind: 'receipt', status: 'delayed', delayedMinutes: 15, warnings: [] }, expirations: [] });
     await renderChain();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('ไม่พบสัญญาออปชัน');
+    expect(container.querySelector('[data-testid="options-none"]')?.textContent).toContain('หุ้นนี้ไม่มีออปชันให้ดู');
+    // An answer, not a failure: nothing to try again.
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(button('ลองใหม่')).toBeUndefined();
     expect(loadChain).not.toHaveBeenCalled();
+  });
+
+  it('says it is loading until the answer arrives, never that there is no data', async () => {
+    let answer!: (value: unknown) => void;
+    loadExpirations.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await renderChain();
+    expect(loadExpirations).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('วันหมดอายุ กำลังโหลด…');
+    expect(text()).not.toMatch(/ยังไม่มีข้อมูล|ไม่มีออปชัน|ไม่สำเร็จ/);
+    await act(async () => { answer({ ok: true, data: { underlyingSymbol: 'AAPL', expirations: [EXPIRATION], provider: 'alpaca', asOf: AS_OF, timestampKind: 'receipt', status: 'delayed', delayedMinutes: 15, warnings: [] }, expirations: [EXPIRATION] }); });
+    for (let index = 0; index < 4; index += 1) await act(async () => { await Promise.resolve(); });
+    expect(rows()).toHaveLength(2);
+  });
+
+  it('says the phone is offline instead of waiting forever', async () => {
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    await renderChain();
+    expect(loadExpirations).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="options-error"]')?.textContent).toContain('ออฟไลน์อยู่');
+    expect(button('ลองใหม่')).toBeDefined();
   });
 
   it('asks for nothing below Pro, and locks only the Elite parts for Pro', async () => {

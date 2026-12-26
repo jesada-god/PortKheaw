@@ -153,6 +153,14 @@ export class OptionsChainCoordinator {
     return true;
   }
 
+  /** The reader pressed "try again": skips the pause after an outage, never a rate limit or a refusal. */
+  retry(symbol: string, expiration: string, wallsEntitled = true): void {
+    const state = this.states.get(optionsRequestKey(symbol, expiration, wallsEntitled));
+    if (!state?.outcome || state.outcome.ok || state.blocked || state.outcome.classification?.reason === 'rate-limited') return;
+    state.outcome = null;
+    state.cooldownUntil = 0;
+  }
+
   clear(): void {
     for (const state of this.states.values()) state.controller?.abort();
     this.states.clear();

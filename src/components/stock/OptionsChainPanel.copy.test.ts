@@ -8,8 +8,8 @@ describe('OptionsChainPanel state copy', () => {
   });
 
   it('distinguishes a truthful no-data state from a rate limit', () => {
-    expect(optionsPanelErrorLabel('not-found', 0))
-      .toBe('ไม่พบสัญญาออปชัน');
+    expect(optionsPanelErrorLabel('no-expirations', 0))
+      .toBe('หุ้นนี้ไม่มีออปชันให้ดู');
   });
 
   it('states an entitlement refusal as a permanent account limitation, never as a retryable wait', () => {

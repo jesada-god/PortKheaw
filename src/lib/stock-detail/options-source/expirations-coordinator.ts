@@ -115,6 +115,18 @@ export class OptionsExpirationsCoordinator {
     return true;
   }
 
+  /**
+   * The reader pressed "try again" on a failure. Unlike {@link reset} it does not
+   * wait out the short pause kept after an outage, which would replay the same
+   * failure at every press; a rate limit and a refusal still stand.
+   */
+  retry(symbol: string): void {
+    const entry = this.state.get(symbol.toUpperCase());
+    if (!entry?.outcome || entry.outcome.ok || entry.blocked || entry.outcome.classification?.reason === 'rate-limited') return;
+    entry.outcome = null;
+    entry.cooldownUntil = 0;
+  }
+
   /** Test/teardown hook. */
   clear(symbol?: string): void {
     if (symbol) this.state.delete(symbol.toUpperCase());

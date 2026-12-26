@@ -97,4 +97,15 @@ describe('OptionsExpirationsCoordinator', () => {
     await coordinator.load('RKLB');
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
+  it('retry() asks again at once after an outage, but not after a rate limit or a refusal', async () => {
+    const outage: ExpirationsOutcome = { ...rateLimited(null), classification: { reason: 'chain-unavailable', retryable: true, stopsPolling: false } };
+    for (const [first, calls] of [[outage, 2], [rateLimited(30), 1], [entitlement(), 1]] as const) {
+      const fetcher = vi.fn(async () => first);
+      const coordinator = new OptionsExpirationsCoordinator(fetcher, () => 0);
+      await coordinator.load('RKLB');
+      coordinator.retry('RKLB');
+      await coordinator.load('RKLB');
+      expect(fetcher).toHaveBeenCalledTimes(calls);
+    }
+  });
 });

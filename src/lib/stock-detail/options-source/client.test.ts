@@ -158,6 +158,14 @@ describe('fetchOptionsSr — reuses the chain route and reads server-gated walls
 });
 
 describe('fetchOptionsExpirations', () => {
+  it('tells a stock without options from a failed request', async () => {
+    const answer = (status: number, code: string) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ data: null, error: { code } }), { status })));
+    answer(404, 'not-found');
+    expect((await fetchOptionsExpirations('RKLB', new AbortController().signal)).classification?.reason).toBe('no-expirations');
+    answer(502, 'provider-unavailable');
+    expect((await fetchOptionsExpirations('RKLB', new AbortController().signal)).classification).toMatchObject({ reason: 'chain-unavailable', retryable: true });
+  });
+
   it('returns only non-expired expirations, sorted', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       data: {

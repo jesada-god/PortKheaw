@@ -51,7 +51,10 @@ export async function fetchOptionsExpirations(symbol: string, signal: AbortSigna
   const retryAfterHeader = Number(response.headers.get('retry-after'));
   const retryAfterSeconds = payload.error?.retryAfterSeconds ?? (Number.isFinite(retryAfterHeader) && retryAfterHeader > 0 ? retryAfterHeader : null);
   if (!response.ok || !payload.data) {
-    const classification = classifyOptionsFailure(response.status, payload.error?.code);
+    // A 404 here is an answer: this stock has no option dates.
+    const classification: OptionsFailureClassification = response.status === 404
+      ? { reason: 'no-expirations', retryable: false, stopsPolling: false }
+      : classifyOptionsFailure(response.status, payload.error?.code);
     return { ok: false, data: null, expirations: [], provider: payload.meta?.provider ?? null, classification, message: payload.error?.message ?? 'Options expirations are unavailable.', retryAfterSeconds };
   }
   const parsed = optionsExpirationsSchema.safeParse(payload.data);

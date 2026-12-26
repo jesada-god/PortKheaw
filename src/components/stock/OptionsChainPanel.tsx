@@ -7,7 +7,7 @@ import { LockedNotice } from '@/src/components/subscription/EntitlementGate';
 import { useEntitlement } from '@/src/components/subscription/EntitlementProvider';
 import { LockedFeatureButton } from '@/src/components/subscription/LockedFeatureButton';
 import { KheawLoadingBoundary } from '@/src/components/ui/KheawLoadingBoundary';
-import { useAppActive } from '@/src/hooks/useAppActive';
+import { useAppVisible } from '@/src/hooks/useAppVisible';
 import {
   calculateAtmIv,
   calculateExpectedMove,
@@ -104,7 +104,7 @@ function DataStamp({ status, delayedMinutes, asOf, timestampKind }: {
   asOf: string | undefined;
   timestampKind: MarketTimestampKind | undefined;
 }) {
-  if (!status || !asOf) return <p>ยังไม่มีข้อมูลออปชัน</p>;
+  if (!status || !asOf) return null;
   const delay = status === 'delayed' && delayedMinutes ? ` ${delayedMinutes} นาที` : '';
   return <p>{CHAIN_STATUS_COPY[status]}{delay} · {TIMESTAMP_COPY[timestampKind ?? 'receipt']} {formatBangkokDateTime(asOf)}</p>;
 }
@@ -317,6 +317,11 @@ function OiConcentration({ levels, spot, drawn, onLine }: {
   );
 }
 
+/** The stock has no option dates at all: an answer, not a failure. */
+const NO_OPTIONS = 'no-expirations';
+/** Asking again cannot change these. */
+const FINAL_ERRORS: ReadonlySet<string> = new Set([NO_OPTIONS, 'forbidden', 'entitlement-required', 'subscription-required', 'unsupported', 'provider-not-configured']);
+
 /**
  * An entitlement refusal is a permanent, account-level fact and must never be
  * phrased as a transient hiccup — the user would keep retrying something that
@@ -330,7 +335,8 @@ function errorLabel(code: string | undefined): string {
   if (code === 'rate-limited') return 'ข้อมูลออปชันถูกจำกัดชั่วคราว กรุณาลองใหม่ภายหลัง';
   if (code === 'provider-not-configured') return 'ยังไม่ได้ตั้งค่าผู้ให้บริการ Options';
   if (code === 'unsupported') return ENTITLEMENT_LABEL;
-  return 'ข้อมูลออปชันยังไม่พร้อมใช้งาน';
+  if (code === 'offline') return 'ออฟไลน์อยู่ ต่ออินเทอร์เน็ตแล้วลองใหม่';
+  return 'โหลดข้อมูลออปชันไม่สำเร็จ';
 }
 
 export function optionsPanelErrorLabel(code: string | undefined, cooldownSeconds: number): string {
@@ -339,7 +345,7 @@ export function optionsPanelErrorLabel(code: string | undefined, cooldownSeconds
       ? `ข้อมูลออปชันถูกจำกัดชั่วคราว · ลองใหม่ใน ${cooldownSeconds} วินาที`
       : 'ข้อมูลออปชันถูกจำกัดชั่วคราว · ลองใหม่อีกครั้ง';
   }
-  if (code === 'not-found') return 'ไม่พบสัญญาออปชัน';
+  if (code === NO_OPTIONS) return 'หุ้นนี้ไม่มีออปชันให้ดู';
   return errorLabel(code);
 }
 
@@ -364,7 +370,8 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
   onBack: () => void;
 }) {
   const router = useRouter();
-  const appActive = useAppActive();
+  // Visible is enough: a page beside another window is being read without holding focus.
+  const appVisible = useAppVisible();
   const { can } = useEntitlement();
   /*
    * Reading the ledger at all is a Pro capability, and the three analytics on
@@ -405,7 +412,7 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
   }, [cooldownUntil]);
 
   const requestExpirations = useCallback(async () => {
-    if (!navigator.onLine) { setError({ code: 'offline', message: 'ออฟไลน์อยู่ จึงไม่เรียกผู้ให้บริการ' }); return; }
+    if (!navigator.onLine) { setError({ code: 'offline', message: 'ออฟไลน์อยู่' }); return; }
     const requestGeneration = ++generation.current;
     setLoading(true); setError(null);
     try {
@@ -423,7 +430,7 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
       if (!outcome.data) throw Object.assign(new Error('Expiration response validation failed'), { code: 'invalid-response' });
       setExpirations(outcome.data);
       setExpiration((current) => outcome.expirations.includes(current) ? current : defaultExpiration(outcome.expirations, rangeDay));
-      if (!outcome.expirations.length) setError({ code: 'not-found', message: 'ไม่พบวันหมดอายุจริงจากผู้ให้บริการ' });
+      if (!outcome.expirations.length) setError({ code: NO_OPTIONS, message: 'ไม่พบวันหมดอายุ' });
     } catch (cause) {
       if (generation.current !== requestGeneration) return;
       setExpirations(null); setChain(null);
@@ -441,7 +448,8 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
   }, [expirations]);
 
   const requestChain = useCallback(async (targetExpiration: string, force = false) => {
-    if (!targetExpiration || !navigator.onLine || (!force && Date.now() < cooldownUntil)) return;
+    if (!targetExpiration || (!force && Date.now() < cooldownUntil)) return;
+    if (!navigator.onLine) { setError({ code: 'offline', message: 'ออฟไลน์อยู่' }); return; }
     const requestGeneration = ++generation.current;
     setLoading(true); setError(null); setChain(null);
     try {
@@ -475,17 +483,17 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
   }, [acceptedPrice, cooldownUntil, skipEmptyExpiration, symbol]);
 
   useEffect(() => {
-    if (!chainEntitled || !appActive || (saveData && !userStarted) || expirations || error) return;
+    if (!chainEntitled || !appVisible || (saveData && !userStarted) || expirations || error) return;
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) void requestExpirations(); });
     return () => { cancelled = true; };
-  }, [chainEntitled, appActive, error, expirations, requestExpirations, saveData, userStarted]);
+  }, [chainEntitled, appVisible, error, expirations, requestExpirations, saveData, userStarted]);
   useEffect(() => {
-    if (!chainEntitled || !appActive || !expiration || chain?.expiration === expiration || error) return;
+    if (!chainEntitled || !appVisible || !expiration || chain?.expiration === expiration || error) return;
     let cancelled = false;
     queueMicrotask(() => { if (!cancelled) void requestChain(expiration); });
     return () => { cancelled = true; };
-  }, [chainEntitled, appActive, chain?.expiration, error, expiration, now, requestChain]);
+  }, [chainEntitled, appVisible, chain?.expiration, error, expiration, now, requestChain]);
 
   const spot = acceptedPrice !== null && Number.isFinite(acceptedPrice) && acceptedPrice > 0
     ? acceptedPrice
@@ -530,6 +538,14 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
     [rows],
   );
   const cooldown = Math.max(0, Math.ceil((cooldownUntil - now) / 1_000));
+  const noOptions = error?.code === NO_OPTIONS;
+  // Also true before the request has left, so the page never reads as "nothing here".
+  const waiting = loading || (!error && !chain);
+  const retry = () => {
+    if (expirations) optionsChainCoordinator.retry(symbol, expiration, false);
+    else optionsExpirationsCoordinator.retry(symbol);
+    setUserStarted(true); setError(null);
+  };
   const displayedError = error ? optionsPanelErrorLabel(error.code, cooldown) : null;
 
   const toggleChartLines = (...lines: StrikeLine[]) => {
@@ -617,13 +633,13 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
             >
               {expirationLabel(value, today)} · {daysBetween(today, value) === 0 ? 'วันนี้' : `${daysBetween(today, value) ?? UNAVAILABLE} วัน`}
             </button>
-          )) : <span className="flex min-h-11 items-center text-[15px] text-[var(--a-ink-3)]">วันหมดอายุ {UNAVAILABLE}</span>}
+          )) : <span className="flex min-h-11 items-center text-[15px] text-[var(--a-ink-3)]">วันหมดอายุ {waiting ? 'กำลังโหลด…' : UNAVAILABLE}</span>}
         </div>
         <button
           type="button"
           aria-label={cooldown ? `โหลดใหม่ได้ในอีก ${cooldown} วินาที` : 'โหลดข้อมูลออปชันใหม่'}
-          disabled={loading || cooldown > 0 || !appActive}
-          onClick={() => void (chain ? requestChain(expiration, true) : requestExpirations())}
+          disabled={loading || cooldown > 0}
+          onClick={() => { if (chain) void requestChain(expiration, true); else retry(); }}
           className="flex size-11 flex-none items-center justify-center rounded-full text-[var(--a-ink-2)]"
         >
           {cooldown ? <span className="text-[13px]">{cooldown}s</span> : <RefreshCw aria-hidden="true" size={19} className={loading ? 'motion-safe:animate-spin' : ''} />}
@@ -631,15 +647,17 @@ export function OptionsChainPanel({ symbol, acceptedPrice, underlyingLabel, now:
       </div>
 
       {error && (
-        <div role="alert" className={`${styles.section} pb-0`}>
+        <div role={noOptions ? 'status' : 'alert'} className={`${styles.section} pb-0`} data-testid={noOptions ? 'options-none' : 'options-error'}>
           <p className="text-base leading-7">{displayedError}</p>
-          <p className={styles.small}>ไม่ได้ใช้ตัวเลขอื่นมาแทน</p>
-          <button type="button" className={`${styles.secondary} mt-4`} disabled={loading || cooldown > 0} onClick={() => { setUserStarted(true); setError(null); }}>ลองใหม่</button>
+          <p className={styles.small}>{noOptions ? 'หุ้นบางตัวไม่มีออปชันซื้อขายในตลาด' : 'ไม่ได้ใช้ตัวเลขอื่นมาแทน'}</p>
+          {FINAL_ERRORS.has(error.code ?? '') ? null : (
+            <button type="button" className={`${styles.secondary} mt-4`} disabled={loading || cooldown > 0} onClick={retry}>ลองใหม่</button>
+          )}
         </div>
       )}
 
       <div className="px-5">
-        <KheawLoadingBoundary loading={loading} ready={Boolean(chain)} message="กำลังโหลดข้อมูลออปชัน" className="mt-6">
+        <KheawLoadingBoundary loading={waiting} ready={Boolean(chain)} message="กำลังโหลดข้อมูลออปชัน" className="mt-6">
           {null}
         </KheawLoadingBoundary>
       </div>

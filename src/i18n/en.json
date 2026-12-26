@@ -5798,5 +5798,10 @@
  "ธุรกิจที่โต ทำกำไร และมีหนี้ใกล้กัน ตลาดให้ราคาราว {0} ต่อหุ้น ตอนนี้หุ้นนี้แพงกว่า {1} ปกติถูกกว่า {2}": "The market pays about {0} a share for businesses with similar growth, profit and debt. This stock is now {1} above and usually {2} below",
  "ธุรกิจที่โต ทำกำไร และมีหนี้ใกล้กัน ตลาดให้ราคาราว {0} ต่อหุ้น ตอนนี้หุ้นนี้ถูกกว่า {1} ปกติใกล้เคียงกัน": "The market pays about {0} a share for businesses with similar growth, profit and debt. This stock is now {1} below and usually about level",
  "ธุรกิจที่โต ทำกำไร และมีหนี้ใกล้กัน ตลาดให้ราคาราว {0} ต่อหุ้น ตอนนี้หุ้นนี้ถูกกว่า {1} ปกติแพงกว่า {2}": "The market pays about {0} a share for businesses with similar growth, profit and debt. This stock is now {1} below and usually {2} above",
- "ธุรกิจที่โต ทำกำไร และมีหนี้ใกล้กัน ตลาดให้ราคาราว {0} ต่อหุ้น ตอนนี้หุ้นนี้ถูกกว่า {1} ปกติถูกกว่า {2}": "The market pays about {0} a share for businesses with similar growth, profit and debt. This stock is now {1} below and usually {2} below"
+ "ธุรกิจที่โต ทำกำไร และมีหนี้ใกล้กัน ตลาดให้ราคาราว {0} ต่อหุ้น ตอนนี้หุ้นนี้ถูกกว่า {1} ปกติถูกกว่า {2}": "The market pays about {0} a share for businesses with similar growth, profit and debt. This stock is now {1} below and usually {2} below",
+ "ออฟไลน์อยู่ ต่ออินเทอร์เน็ตแล้วลองใหม่": "You're offline. Connect to the internet and try again",
+ "โหลดข้อมูลออปชันไม่สำเร็จ": "Couldn't load options data",
+ "หุ้นนี้ไม่มีออปชันให้ดู": "This stock has no options to show",
+ "หุ้นบางตัวไม่มีออปชันซื้อขายในตลาด": "Some stocks have no options traded on the market",
+ "วันหมดอายุ กำลังโหลด…": "Expiration: loading…"
 }
