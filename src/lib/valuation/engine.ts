@@ -245,11 +245,6 @@ export function peerMedian(
   return null;
 }
 
-const evenWeights = (ids: readonly MethodId[]) => {
-  const even = new Map(ids.map((id) => [id, 1 / ids.length] as const));
-  return { base: even, used: even, tuned: false };
-};
-
 const broad = (group: { sic: string }) => group.sic === '' ? { broad: true } : {};
 /** Kinds of company that are priced on their profit. */
 const EARNS: Partial<Record<Category, true>> = { 'fast-growth': true, steady: true, cyclical: true, financial: true };
@@ -267,23 +262,54 @@ export function weightsFor(
 }
 
 /**
- * The number to show. Methods within `maxSpread` of each other are averaged. Further
- * apart, one extreme would drag the average, so the share's own past multiples decide:
- * on past data they were closest to later prices. The exception is an own-past value
- * over `maxSpread` times the price, where the weighted middle of all methods was
- * closer. Measured in docs/fair-value.md.
+ * One figure from several methods. Methods near each other are averaged. Far apart,
+ * one extreme would drag the average, so the share's own past multiples decide: on
+ * past data they were closest to later prices. The exception is an own-past value far
+ * over the price, where the weighted middle of all methods was closer. Each rule
+ * gives way to the next gradually (`handOver`). Measured in docs/fair-value.md.
  */
+/** 0 up to the first ratio, 1 from the second, in between by the log. */
+const ramp = (ratio: number, [from, to]: readonly [number, number]) => clamp(Math.log(ratio / from) / Math.log(to / from), 0, 1);
+const between = (from: number, to: number, share: number) => Math.exp((1 - share) * Math.log(from) + share * Math.log(to));
+
 export function blendMethods(methods: readonly Pick<MethodResult, 'id' | 'value' | 'weight'>[], price: number): { value: number; wide: boolean } {
   const sorted = [...methods].sort((a, b) => a.value - b.value);
-  const wide = sorted.at(-1)!.value > C.maxSpread * sorted[0]!.value;
+  const spread = sorted.at(-1)!.value / sorted[0]!.value;
+  const wide = spread > C.maxSpread;
   const average = (items: typeof methods) =>
     items.reduce((sum, item) => sum + item.value * item.weight, 0) / items.reduce((sum, item) => sum + item.weight, 0);
-  if (!wide) return { value: average(methods), wide };
-  const past = methods.filter((method) => method.id.startsWith('own-'));
-  if (past.length && average(past) <= C.maxSpread * price) return { value: average(past), wide };
+  const apart = ramp(spread, C.handOver.spread);
+  if (apart === 0) return { value: average(methods), wide };
   let reached = 0;
-  const middle = sorted.find((method) => (reached += method.weight) >= 0.5 - 1e-9);
-  return { value: (middle ?? sorted.at(-1)!).value, wide };
+  const middle = (sorted.find((method) => (reached += method.weight) >= 0.5 - 1e-9) ?? sorted.at(-1)!).value;
+  const own = methods.filter((method) => method.id.startsWith('own-'));
+  const decided = own.length ? between(average(own), middle, ramp(average(own) / price, C.handOver.past)) : middle;
+  return { value: between(average(methods), decided, apart), wide };
+}
+
+/**
+ * The published number and how much each method counted for in it.
+ *
+ * `main` are the methods for this kind of business, with their weights; `others` is
+ * every further method that could be worked out. Far from the price, a recipe is more
+ * often wrong than the market, and so is a single answer (`few`): the middle of
+ * everything was closer in both, so it takes over as the recipe strays.
+ */
+export function settle({ main, others, few, price }: {
+  main: readonly Pick<MethodResult, 'id' | 'value' | 'weight'>[];
+  others: readonly Pick<MethodResult, 'id' | 'value'>[];
+  few: boolean; price: number;
+}): { value: number; wide: boolean; pooled: boolean; weights: Map<MethodId, number> } {
+  const first = main.length ? blendMethods(main, price) : null;
+  const all = [...main, ...others];
+  const astray = first === null || few ? 1 : others.length ? ramp(Math.max(first.value / price, price / first.value), C.handOver.stray) : 0;
+  const middle = median(all.map((method) => method.value))!;
+  const value = first === null || astray === 1 ? middle : between(first.value, middle, astray);
+  const weights = new Map<MethodId, number>(all.map(({ id }) => [id, astray / all.length]));
+  for (const { id, weight } of main) weights.set(id, weights.get(id)! + (1 - astray) * weight);
+  const spread = Math.max(...all.map((method) => method.value)) / Math.min(...all.map((method) => method.value));
+  const pooled = astray === 1;
+  return { value, wide: pooled ? spread > C.maxSpread : first!.wide, pooled, weights };
 }
 
 /** The path through the formulas for a company of a known kind. Its weights come from the recipe. */
@@ -306,6 +332,8 @@ export function valueCompany(input: CompanyInput, context: {
   calibration: Calibration;
   /** How each kind of business is valued. A kind left out is valued by industry code. */
   recipes?: Partial<Record<ProfileId, Recipe>>;
+  /** Also list the methods that ended up not counting. For the backtest. */
+  listAll?: boolean;
 }): ValuationResult {
   const { fundamentals: item, price, date } = input;
   const statement = { periodEnd: item.periodEnd, filedAt: item.filedAt, form: item.form };
@@ -444,16 +472,10 @@ export function valueCompany(input: CompanyInput, context: {
   }
 
   /* ------------------------------------------------------ the recipe checked */
-  // Far from the price, a recipe is more often wrong than the market; so is a single
-  // answer. The middle of everything that could be worked out was closer in both.
-  let pooled = false;
-  if (chosen && every.size > values.size) {
-    const own = [...values].map(([id, value]) => ({ id, value }));
-    const used = own.length ? weightsFor(category, own.map(({ id }) => id), context.calibration, chosen).used : null;
-    const first = used && blendMethods(own.map((method) => ({ ...method, weight: used.get(method.id)! })), price).value;
-    pooled = own.length < C.minMethods || first! > C.strayFromPrice * price || first! * C.strayFromPrice < price;
-    if (pooled) for (const [id, value] of every) values.set(id, value);
-  }
+  const own = new Set(values.keys());
+  const checked = chosen !== null && every.size > values.size;
+  const few = checked && own.size < C.minMethods;
+  if (few) for (const [id, value] of every) values.set(id, value);
 
   /* ------------------------------------------------------------- stand-ins */
   // Each step runs only while there are fewer than two answers.
@@ -491,22 +513,26 @@ export function valueCompany(input: CompanyInput, context: {
   const stoodIn = values.size > before;
 
   /* ---------------------------------------------------------------- blend */
-  const ids = [...values.keys()];
-  const weights = !ids.length ? null : pooled ? evenWeights(ids) : weightsFor(category, ids, context.calibration, chosen);
-  const methods = ids.map((id): MethodResult => ({ id, value: values.get(id)!, weight: weights!.used.get(id)!, baseWeight: weights!.base.get(id)! }))
-    .sort((a, b) => b.weight - a.weight);
-  if (methods.length === 0) {
+  if (values.size === 0) {
     const income = commonIncome(ttm);
-    return unavailable(income !== null && income <= 0 ? 'losses' : 'not-enough-data', methods);
+    return unavailable(income !== null && income <= 0 ? 'losses' : 'not-enough-data');
   }
-  const blended = blendMethods(methods, price);
-  const { wide } = blended;
-  const value = pooled ? median(methods.map((method) => method.value))! : blended.value;
+  const mainIds = [...values.keys()].filter((id) => !few || own.has(id));
+  const weights = mainIds.length ? weightsFor(category, mainIds, context.calibration, chosen) : null;
+  const main = mainIds.map((id) => ({ id, value: values.get(id)!, weight: weights!.used.get(id)! }));
+  const others = [...new Map([...every, ...values])].filter(([id]) => !mainIds.includes(id)).map(([id, value]) => ({ id, value }));
+  const settled = settle({ main, others, few, price });
+  const { value, wide, pooled } = settled;
+  const amount = new Map([...every, ...values]);
+  const methods = [...settled.weights].filter(([, weight]) => context.listAll || weight > 0.005)
+    .map(([id, weight]): MethodResult => ({ id, value: amount.get(id)!, weight, baseWeight: weights?.base.get(id) ?? weight }))
+    .sort((a, b) => b.weight - a.weight);
   const rough: RoughReason[] = [
     ...(pooled ? ['all-methods' as const] : []),
+    ...(few ? ['few-main' as const] : []),
     ...(isFar(value, price) ? ['far' as const] : []),
     ...(wide ? ['wide' as const] : []),
-    ...(methods.length < C.minMethods ? ['one-method' as const] : []),
+    ...(every.size + (stoodIn ? 1 : 0) < C.minMethods ? ['one-method' as const] : []),
     ...(stoodIn ? ['stand-in' as const] : []),
     ...(age > C.staleDays ? ['old-statements' as const] : []),
   ];
@@ -526,7 +552,7 @@ export function valueCompany(input: CompanyInput, context: {
   return {
     status: 'available', value, price, date, modelVersion: MODEL_VERSION, statement, methods, assumptions,
     ...(reach ? { band: { low: value / reach, high: value * reach } } : {}),
-    tunedWeights: weights!.tuned, reasons: told, rough,
+    tunedWeights: weights?.tuned ?? false, reasons: told, rough,
   };
 }
 

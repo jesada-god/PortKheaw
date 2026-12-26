@@ -127,7 +127,7 @@ describe('the kind of business', () => {
   it('is not given as the reason when other methods were used', async () => {
     await render(respond({ result: { ...chip, rough: ['all-methods'] }, computedAt: null }));
     expect(shown()).toBeNull();
-    expect(container.textContent).toContain('จึงใช้ค่ากลางของทุกวิธี');
+    expect(container.textContent).toContain('จึงให้ทุกวิธีช่วยกันประเมิน');
   });
 });
 
@@ -137,7 +137,7 @@ describe('the range', () => {
   it('leads the card, with the middle, where the price stands and how it held up', async () => {
     await render(respond({ result: ranged, computedAt: null }));
     expect(amount()).toBe('80.4 – 125 USD');
-    for (const part of ['ค่ากลาง 100 USD', 'ราคาตอนนี้อยู่ในช่วงนี้', 'ราวครึ่งหนึ่งของเวลา']) expect(container.textContent).toContain(part);
+    for (const part of ['ค่ากลาง 100 USD', 'ราคาตอนนี้อยู่ในช่วงนี้', 'ราวครึ่งหนึ่งของเวลา', 'ราคานี้คาดให้ธุรกิจโตช้ากว่าที่ผ่านมา']) expect(container.textContent).toContain(part);
   });
   it('follows the page into baht', async () => {
     await render(respond({ result: ranged, computedAt: null }), { baht: 30 });
@@ -147,7 +147,55 @@ describe('the range', () => {
     await render(respond({ result: ranged, computedAt: null }));
     const ahead = container.querySelector('[data-testid="fair-value-ahead"]')!;
     expect(ahead.querySelectorAll('li')).toHaveLength(2);
-    expect(ahead.textContent).toContain('ราคานี้ต้องโตปีละ 2%');
+    expect(ahead.textContent).toContain('ราคานี้คาดว่ารายได้จะโตปีละ 2%');
     expect(ahead.textContent).toContain('20.0 เท่าของกำไรนั้น');
+  });
+});
+
+describe('the past', () => {
+  const quarter = (index: number) => `202${1 + Math.floor(index / 4)}-${['03-31', '06-30', '09-30', '12-31'][index % 4]}`;
+  const history = { below: 1, inside: 11, above: 30, points: Array.from({ length: 12 }, (_, index) => ({ date: quarter(index), price: 50 + index, ...(index === 5 ? {} : { low: 40, high: 70 }) })) };
+  const past = () => container.querySelector('[data-testid="fair-value-past"]');
+  it('says how often the range held for this stock, and reads out a day by keyboard', async () => {
+    await render(respond({ result, computedAt: null, history }));
+    expect(past()!.textContent).toContain('ย้อนดู 42 ครั้ง ราคาในอีก 1 ปีอยู่ในช่วง 11 ครั้ง สูงกว่าช่วง 30 ครั้ง ต่ำกว่าช่วง 1 ครั้ง');
+    expect(past()!.querySelectorAll('tr')).toHaveLength(13);
+    const chart = past()!.querySelector('[role="group"]')!;
+    await act(async () => chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })));
+    expect(past()!.querySelector('[aria-live]')!.textContent).toContain('61.00 USD');
+  });
+  it('is left out when there is too little of it', async () => {
+    await render(respond({ result, computedAt: null, history: { ...history, points: history.points.slice(0, 2) } }));
+    expect(past()).toBeNull();
+    await render(respond({ result, computedAt: null }));
+    expect(past()).toBeNull();
+  });
+});
+
+describe('trying other assumptions', () => {
+  it('changes its own number and leaves the card alone', async () => {
+    await render(respond({ result: { ...result, nextYearEps: 8 }, computedAt: null }));
+    await act(async () => button('ลองปรับสมมติฐานเอง')!.click());
+    const shown = () => document.querySelector('[data-testid="scenario-value"]')!.textContent;
+    const before = shown();
+    await act(async () => button('จากกำไร')!.click());
+    expect(shown()).toBe('115.00 USD');
+    await act(async () => button('ใช้กำไรที่นักวิเคราะห์คาด')!.click());
+    expect(shown()).toBe('184.00 USD');
+    await act(async () => button('ค่าของเรา')!.click());
+    expect(shown()).toBe('115.00 USD');
+    expect(before).not.toBe('115.00 USD');
+    expect(container.querySelector('[data-testid="fair-value-amount"]')?.textContent).toBe('120.00 USD');
+  });
+});
+
+describe('the business beside its group', () => {
+  const quality = { kind: 'chip' as const, companies: 23, gap: 0.4, items: [{ id: 'roic' as const, value: 0.31, middle: 0.12, place: 'high' as const }] };
+  it('shows quality apart from the range, and never colours a gap as good or bad', async () => {
+    await render(respond({ result: { ...result, band: { low: 110, high: 140 }, quality }, computedAt: null }));
+    expect(container.querySelector('[data-testid="fair-value-quality"]')?.textContent).toContain('สูงกว่ากลุ่ม · กลุ่มอยู่ที่ 12%');
+    expect(container.querySelector('[data-testid="fair-value-group"]')?.textContent).toBe('หุ้นกลุ่มชิปโดยรวม ราคาสูงกว่าที่ประเมินราว 40%');
+    expect(container.textContent).toContain('ราคาตอนนี้ต่ำกว่าช่วงนี้');
+    expect(container.innerHTML).not.toMatch(/--a-up|--a-down/);
   });
 });

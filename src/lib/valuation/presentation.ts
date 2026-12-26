@@ -1,6 +1,6 @@
 import { VALUATION_CONFIG, type Category, type MethodId } from './config';
 import type { ProfileId } from './recipes';
-import type { Assumptions, Reason, RoughReason, UnavailableReason } from './types';
+import type { Assumptions, Quality, QualityId, Reason, RoughReason, UnavailableReason } from './types';
 
 /** Every Thai sentence of the fair-value card. Fixed templates with real numbers. */
 
@@ -34,8 +34,8 @@ export function reasonText(reason: Reason, price: FormatPrice): string {
     case 'sector-pb': return `${group(reason)} ซื้อขายกันราว ${times(reason.multiple)}ของมูลค่าทางบัญชี`;
     case 'residual-income': return `ทุนของผู้ถือหุ้นทำกำไรได้ปีละ ${percent(reason.roe)} เทียบกับที่ควรได้ ${percent(reason.required)}`;
     case 'reverse-dcf': return Math.abs(reason.implied - reason.past) < VALUATION_CONFIG.reverseDcf.tellingGap
-      ? `ราคานี้${reason.implied > 0 ? 'ต้อง' : 'เผื่อไว้ว่ารายได้'}${pace(reason.implied)} ใกล้กับ ${reason.years} ปีที่ผ่านมาซึ่ง${pace(reason.past)}`
-      : `ราคานี้${reason.implied > 0 ? 'ต้อง' : 'เผื่อไว้ว่ารายได้'}${pace(reason.implied)} แต่ ${reason.years} ปีที่ผ่านมา${pace(reason.past)}`;
+      ? `ราคานี้คาดว่ารายได้จะ${pace(reason.implied)} ใกล้กับ ${reason.years} ปีที่ผ่านมาซึ่ง${pace(reason.past)}`
+      : `ราคานี้คาดว่ารายได้จะ${pace(reason.implied)} แต่ ${reason.years} ปีที่ผ่านมา${pace(reason.past)}`;
   }
 }
 
@@ -43,7 +43,10 @@ export function reasonText(reason: Reason, price: FormatPrice): string {
 export function roughNotes(reasons: readonly RoughReason[], values: readonly number[], price: FormatPrice, hasBand = false): string[] {
   const text: Record<RoughReason, string> = {
     far: 'ตัวเลขนี้ห่างจากราคาตลาดมาก ไม่ควรใช้อ้างอิง',
-    'all-methods': 'วิธีหลักของธุรกิจแบบนี้ใช้กับหุ้นนี้ได้ไม่ดี จึงใช้ค่ากลางของทุกวิธี',
+    'all-methods': reasons.includes('few-main')
+      ? 'ข้อมูลไม่พอสำหรับวิธีหลักของธุรกิจแบบนี้ จึงใช้ค่ากลางของทุกวิธี'
+      : 'ผลจากวิธีหลักห่างจากราคาราว 2 เท่าขึ้นไป จึงให้ทุกวิธีช่วยกันประเมิน',
+    'few-main': '',
     wide: hasBand ? 'แต่ละวิธีให้ผลต่างกันมาก ดูผลของทุกวิธีได้ในรายละเอียด' : `แต่ละวิธีให้ผลต่างกันมาก ตั้งแต่ ${price(Math.min(...values))} ถึง ${price(Math.max(...values))}`,
     foreign: 'เป็นบริษัทต่างประเทศ จึงเทียบกำไรและยอดขาย 12 เดือนล่าสุดกับหุ้นในสหรัฐแทน',
     'one-method': 'ข้อมูลพอให้คำนวณได้แค่วิธีเดียว',
@@ -54,19 +57,26 @@ export function roughNotes(reasons: readonly RoughReason[], values: readonly num
 }
 
 /** "สูงกว่าราคาตอนนี้ 12%", measured against the price in the page header. */
-export function comparedToPrice(value: number, price: number | null): { text: string; direction: 'up' | 'down' | 'flat' } | null {
+export function comparedToPrice(value: number, price: number | null): string | null {
   if (price === null || !(price > 0)) return null;
   const gap = value / price - 1;
-  if (Math.abs(gap) < 0.005) return { text: 'ใกล้เคียงราคาตอนนี้', direction: 'flat' };
-  return { text: `${gap > 0 ? 'สูง' : 'ต่ำ'}กว่าราคาตอนนี้ ${percent(gap)}`, direction: gap > 0 ? 'up' : 'down' };
+  if (Math.abs(gap) < 0.005) return 'ใกล้เคียงราคาตอนนี้';
+  return `${gap > 0 ? 'สูง' : 'ต่ำ'}กว่าราคาตอนนี้ ${percent(gap)}`;
 }
 
-/** Where the price stands against the band; its direction is the business's side of it, as in `comparedToPrice`. */
-export function comparedToBand(band: { low: number; high: number }, price: number | null): { text: string; direction: 'up' | 'down' | 'flat' } | null {
+/** Where the price stands against the band. Never coloured: shares under their band did no better afterwards. */
+export function comparedToBand(band: { low: number; high: number }, price: number | null): string | null {
   if (price === null || !(price > 0)) return null;
-  if (price < band.low) return { text: `ราคาตอนนี้ต่ำกว่าช่วงนี้ ${percent(1 - price / band.low)}`, direction: 'up' };
-  if (price > band.high) return { text: `ราคาตอนนี้สูงกว่าช่วงนี้ ${percent(price / band.high - 1)}`, direction: 'down' };
-  return { text: 'ราคาตอนนี้อยู่ในช่วงนี้', direction: 'flat' };
+  if (price < band.low) return `ราคาตอนนี้ต่ำกว่าช่วงนี้ ${percent(1 - price / band.low)}`;
+  if (price > band.high) return `ราคาตอนนี้สูงกว่าช่วงนี้ ${percent(price / band.high - 1)}`;
+  return 'ราคาตอนนี้อยู่ในช่วงนี้';
+}
+
+/** Read under where the price stands: whether the growth it expects is more or less than there has been. */
+export function takeaway(reasons: readonly Reason[]): string | null {
+  const growth = reasons.find((reason) => reason.id === 'reverse-dcf');
+  if (!growth || Math.abs(growth.implied - growth.past) < VALUATION_CONFIG.reverseDcf.tellingGap) return null;
+  return growth.implied > growth.past ? 'ราคานี้คาดให้ธุรกิจโตเร็วกว่าที่ผ่านมา' : 'ราคานี้คาดให้ธุรกิจโตช้ากว่าที่ผ่านมา';
 }
 
 /** Three figures are as many as an estimate can stand behind. `scale` turns dollars into what is shown. */
@@ -81,6 +91,35 @@ export function outlookText(eps: number, price: number | null, format: FormatPri
   if (eps <= 0) return 'นักวิเคราะห์คาดว่าปีงบหน้ายังขาดทุน';
   const text = `นักวิเคราะห์คาดกำไรปีงบหน้า ${format(eps)} ต่อหุ้น`;
   return price !== null && price > 0 ? `${text} ราคาตอนนี้คิดเป็น ${times(price / eps)}ของกำไรนั้น` : text;
+}
+
+const QUALITY_NAME: Record<QualityId, string> = {
+  roic: 'กำไรต่อเงินที่ลงทุนในธุรกิจ', roe: 'กำไรต่อทุนผู้ถือหุ้น', margin: 'กำไรสุทธิต่อยอดขาย', growth: 'รายได้โตต่อปี', debt: 'หนี้สุทธิต่อกำไรก่อนหักค่าเสื่อม',
+};
+/** The business beside others of its kind, one line a figure. */
+export function qualityRows({ items }: Quality): Array<{ label: string; value: string; note: string }> {
+  return items.map(({ id, value, middle, place }) => {
+    const owed = (amount: number) => amount <= 0 ? 'เงินสดมากกว่าหนี้' : times(amount);
+    const written = id === 'debt' ? owed : signedPercent;
+    const standing = id === 'debt'
+      ? { high: 'หนี้มากกว่ากลุ่ม', middle: 'ใกล้เคียงกลุ่ม', low: 'หนี้น้อยกว่ากลุ่ม' }[place]
+      : { high: 'สูงกว่ากลุ่ม', middle: 'ใกล้เคียงกลุ่ม', low: 'ต่ำกว่ากลุ่ม' }[place];
+    return { label: QUALITY_NAME[id], value: written(value), note: `${standing} · กลุ่มอยู่ที่ ${written(middle)}` };
+  });
+}
+
+/** How the share stands to businesses with like figures, now and usually. */
+export function goingRateText({ value, usual }: { value: number; usual: number }, price: number | null, format: FormatPrice): string {
+  const text = `ธุรกิจที่โต ทำกำไร และมีหนี้ใกล้กัน ตลาดให้ราคาราว ${format(value)} ต่อหุ้น`;
+  if (price === null || !(price > 0)) return text;
+  const side = (gap: number) => Math.abs(gap) < 0.05 ? 'ใกล้เคียงกัน' : `${gap > 0 ? 'แพง' : 'ถูก'}กว่า ${percent(gap)}`;
+  return `${text} ตอนนี้หุ้นนี้${side(price / value - 1)} ปกติ${side(usual)}`;
+}
+
+/** Said only when a whole kind of business stands well away from its values. */
+export function groupGapText({ kind, gap }: Quality): string | null {
+  if (gap === undefined || Math.abs(gap) < 0.15) return null;
+  return `หุ้นกลุ่ม${PROFILE_TEXT[kind].label}โดยรวม ราคา${gap > 0 ? 'สูง' : 'ต่ำ'}กว่าที่ประเมินราว ${percent(gap)}`;
 }
 
 export const UNAVAILABLE_TEXT: Record<UnavailableReason, string> = {

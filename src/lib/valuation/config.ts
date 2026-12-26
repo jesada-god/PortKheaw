@@ -5,7 +5,7 @@
  * changes published values, so `MODEL_VERSION` moves with it and the backtest is
  * run again (`npm run valuation:backtest`).
  */
-export const MODEL_VERSION = 'pk-value-3';
+export const MODEL_VERSION = 'pk-value-4';
 
 export type Category = 'fast-growth' | 'steady' | 'cyclical' | 'financial' | 'reit' | 'unprofitable-growth';
 export type MethodId = 'dcf' | 'own-pe' | 'sector-pe' | 'residual-income' | 'own-paffo' | 'sector-paffo' | 'sector-ev-sales'
@@ -49,6 +49,8 @@ export const VALUATION_CONFIG = {
   evEbitda: { max: 50 },
   /** Price to sales and price to book, one point per fiscal year. */
   yearly: { max: 50, years: 5, minYears: 3, reportedAfterDays: 60, priceWithinDays: 45 },
+  /** Fewer others than this say nothing about a kind of business. */
+  quality: { minPeers: 7 },
   peers: {
     min: 5,
     /** Leading SIC digits tried in turn until enough companies match. */
@@ -87,8 +89,20 @@ export const VALUATION_CONFIG = {
    * of them all (see `blendMethods`), and it is shown as rough together with its range.
    */
   maxSpread: 2,
-  /** A recipe's answer this many times above or below the price is checked against every method. */
-  strayFromPrice: 2,
+  /**
+   * One rule hands over to the other between these two ratios. A single limit would
+   * let the figure leap when the price moved by a few cents.
+   */
+  handOver: {
+    /** A recipe's answer over the price, or under it: from the recipe alone to every method. */
+    stray: [1.1, 2],
+    /** Highest method over lowest: from their average to the share's own past. */
+    spread: [1.6, 2.4],
+    /** Its own past over the price: to the weighted middle of all methods. */
+    past: [1.6, 2.4],
+  },
+  /** Past quarter ends a share's usual gap to the market's going rate is read from (relative.ts). */
+  relative: { quarters: 12, minQuarters: 6 },
   /** A figure this many times above or below the price carries a warning of its own. */
   farFromPrice: 3,
   /** The band's width grows with the square root of the share's own yearly swing. */

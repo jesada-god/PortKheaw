@@ -4,6 +4,7 @@ import { checkAnalyticsRateLimit } from '@/src/lib/analytics/rate-limit';
 import { tickerKey } from '@/src/lib/financials/service';
 import { hideDataSources } from '@/src/lib/market-data/public-source';
 import { symbolSchema } from '@/src/lib/market-data/validation';
+import { historyOf } from '@/src/lib/valuation/history';
 import { getValuationStore, ValuationStoreError } from '@/src/lib/valuation/store';
 import type { ValuationView } from '@/src/lib/valuation/types';
 
@@ -28,7 +29,10 @@ async function getHandler(request: Request, context: { params: Promise<{ symbol:
   try {
     if (!store) throw new Error('Valuation store is not configured');
     const row = await store.view(symbol);
-    if (row?.result) return answer({ result: row.result, computedAt: row.computedAt });
+    if (row?.result) {
+      const history = row.result.status === 'available' ? historyOf(symbol, row.result.splitSinceHistory, row.result.recent) : null;
+      return answer({ result: row.result, computedAt: row.computedAt, history });
+    }
     const queued = row ? 'queued' : await store.request(symbol);
     return answer({ result: null, reason: queued === 'fund' ? 'fund' : queued === 'unknown' ? 'no-statements' : 'pending' });
   } catch (error) {

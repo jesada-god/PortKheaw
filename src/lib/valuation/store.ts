@@ -60,7 +60,7 @@ function historyDetail(result: ValuationResult) {
   return {
     methods, filed: result.statement.filedAt, reasons: result.reasons.map((reason) => reason.id), rough: result.rough ?? [],
     // Kept day by day: past forecasts cannot be had later, and testing them needs a record.
-    band: result.band, nextYearEps: result.nextYearEps,
+    band: result.band, nextYearEps: result.nextYearEps, quality: result.quality?.items.map(({ id, value, place }) => [id, Number(value.toPrecision(4)), place]),
     assumptions: { category, profile, riskFree, beta, wacc, growthStart, cashMargin, netMargin, shares },
   };
 }

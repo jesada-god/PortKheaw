@@ -27,6 +27,7 @@ import { sortWatchlistRows, WATCHLIST_SORT_LABELS, type WatchlistSortKey } from 
 import { withLivePrice } from '@/src/lib/watchlist/live';
 import { checkWatchlistName, WATCHLIST_NAME_MAX } from '@/src/lib/watchlist/naming';
 import { moveWithin } from '@/src/lib/watchlist/order';
+import type { ValueBand } from '@/src/lib/valuation/bands';
 import type { WatchlistRow as RowData } from '@/src/lib/watchlist/rows';
 import type { WatchlistSignals } from '@/src/lib/watchlist/service';
 import type { WatchlistActionResult, WatchlistChoices } from '@/src/lib/watchlist/types';
@@ -45,6 +46,8 @@ import {
   WatchlistRowPending,
   type TrendState,
 } from './WatchlistRow';
+
+const NO_BANDS: Promise<Record<string, ValueBand>> = Promise.resolve({});
 
 type Filter = 'all' | 'up' | 'down' | 'earnings';
 
@@ -73,7 +76,7 @@ function useStreamed<T>(promise: Promise<T>): T | null {
  * space already kept for them, so nothing moves under the reader's thumb.
  */
 export function WatchlistV2Client({
-  watchlist, choices, rows: renderedRows, homeListId, showsTrend, showsEarnings, signals: streamedSignals, lines: streamedLines,
+  watchlist, choices, rows: renderedRows, homeListId, showsTrend, showsEarnings, signals: streamedSignals, lines: streamedLines, bands: streamedBands = NO_BANDS,
 }: {
   /** `order` is the reader's own arrangement, absent when they never made one. */
   watchlist: { id: string; name: string; order?: string[] };
@@ -86,6 +89,8 @@ export function WatchlistV2Client({
   showsEarnings: boolean;
   signals: Promise<WatchlistSignals>;
   lines: Promise<Record<string, number[]>>;
+  /** Fair-value ranges, for the stocks that have one. */
+  bands?: Promise<Record<string, ValueBand>>;
 }) {
   const router = useRouter();
   const { addToast } = useToast();
@@ -93,6 +98,7 @@ export function WatchlistV2Client({
   const picker = useWatchlistPicker(choices);
   const signals = useStreamed(streamedSignals);
   const lines = useStreamed(streamedLines);
+  const bands = useStreamed(streamedBands);
   const reducedMotion = useReducedMotion();
   const [chosenSort, setSort] = useEntryState<WatchlistSortKey | null>('watchlist-sort', null);
   /** An arrangement the server has not repeated back yet. */
@@ -387,6 +393,7 @@ export function WatchlistV2Client({
           details: (
             <WatchlistRowDetail
               row={peek}
+              band={bands?.[peek.symbol]}
               trend={trendOf(peek)}
               onChoose={() => { setPeeked(null); picker.choose(peek.symbol); }}
               onPin={() => {
