@@ -179,7 +179,9 @@ describe('the strip above the chart', () => {
     await mount();
     expect(at('zone-basis')!.textContent).toBe('โซนจากแท่งรายวัน');
     await mount({ interval: 'Week' });
-    expect(at('zone-basis')!.textContent).toBe('โซนจากแท่งรายสัปดาห์ · หน้าภาพรวมใช้แท่งรายวัน');
+    expect(at('zone-basis')!.textContent).toBe('โซนจากแท่งรายสัปดาห์ · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี');
+    await mount({ range: '5y' });
+    expect(at('zone-basis')!.textContent).toContain('อาจต่างจากการ์ดด้านบนที่ใช้ช่วง 1 ปี');
   });
 });
 

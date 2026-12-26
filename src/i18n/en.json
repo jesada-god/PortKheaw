@@ -5826,5 +5826,9 @@
  "ลองราคาต่อไม่ได้แล้ว เลือกสัญญาใหม่ของหุ้นตัวเดิมได้เลย": "You can't try prices on it any more. Choose a new contract on the same stock",
  "เหลือเวลาไม่ถึงหนึ่งวัน จึงลองราคาต่อไม่ได้ เลือกสัญญาที่หมดอายุทีหลังได้เลย": "Less than a day is left, so prices can't be tried on it. Choose a contract that expires later",
  "สัญญาณรวมเปลี่ยนระดับ": "The overall signal changed level",
- "สัญญาณรวมเปลี่ยนจาก{0}เป็น{1}": "The overall signal changed from {0} to {1}"
+ "สัญญาณรวมเปลี่ยนจาก{0}เป็น{1}": "The overall signal changed from {0} to {1}",
+ "โซนจากแท่งรายสัปดาห์ · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี": "Zones from weekly bars · May differ from the card above, which uses 1 year of daily bars",
+ "โซนจากแท่งรายเดือน · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี": "Zones from monthly bars · May differ from the card above, which uses 1 year of daily bars",
+ "โซนจากแท่ง{0} · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี": "Zones from {0} bars · May differ from the card above, which uses 1 year of daily bars",
+ "โซนจากแท่งรายวัน ช่วง {0} · อาจต่างจากการ์ดด้านบนที่ใช้ช่วง 1 ปี": "Zones from daily bars, {0} · May differ from the card above, which uses 1 year"
 }

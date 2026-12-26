@@ -78,7 +78,15 @@ const EMA_STYLES = [
   { key: 'ema200', period: 200, color: '#f472b6', label: 'EMA 200' },
 ] as const;
 
-/** Which bars the zones come from, in words, when they are not the overview's daily ones. */
+/**
+ * Which bars the zones come from. On anything but one year of daily bars they are
+ * other zones than the summary card at the top of the page quotes, so it says so.
+ */
+function zoneBasisText(interval: CandleInterval, range: CandleRange): string {
+  if (interval !== '1D') return `โซนจากแท่ง${zoneBasisName(interval)} · อาจต่างจากการ์ดด้านบนที่ใช้แท่งรายวัน 1 ปี`;
+  return range === '1y' ? 'โซนจากแท่งรายวัน' : `โซนจากแท่งรายวัน ช่วง ${rangeOption(range).label} · อาจต่างจากการ์ดด้านบนที่ใช้ช่วง 1 ปี`;
+}
+
 function zoneBasisName(interval: CandleInterval): string {
   if (interval === 'Week') return 'รายสัปดาห์';
   if (interval === 'Month') return 'รายเดือน';
@@ -567,7 +575,7 @@ export function TechnicalAnalysisChart({
         <ChartPanelTabs tab={tab} optionsAvailable={optionsTicker} onSelect={onTabChange}>
           {(tab === 'zone' || tab === 'plan') && zoneResult.status === 'available' && (
             <p className="-mt-1.5 mb-3 text-[13px] leading-relaxed text-[var(--text-secondary)]" data-testid="zone-basis">
-              {interval === '1D' ? 'โซนจากแท่งรายวัน' : `โซนจากแท่ง${zoneBasisName(interval)} · หน้าภาพรวมใช้แท่งรายวัน`}
+              {zoneBasisText(interval, range)}
             </p>
           )}
           {tab === 'clean' && (
