@@ -111,6 +111,30 @@ describe('what each tab draws', () => {
     expect(onToggle).toHaveBeenCalledWith('macd');
   });
 
+  it('runs every study from the first candle, using older bars it does not draw', async () => {
+    const older = Array.from({ length: 600 }, (_, index) => {
+      const close = level(index - 600);
+      return { timestamp: prices[0].time - (600 - index) * 86_400, open: close, high: close + 1, low: close - 1, close, volume: 1_000 };
+    });
+    answers.candles = { data: {
+      symbol: 'AAPL', provider: 'x', attemptedProviders: ['x'], requestedInterval: '1D', actualInterval: '1D', sourceInterval: '1D', requestedRange: '1y',
+      actualStart: older[0].timestamp, actualEnd: older.at(-1)!.timestamp, exchangeTimezone: 'America/New_York', currency: 'USD', dataStatus: 'end-of-day',
+      delayedByMinutes: null, adjusted: true, aggregated: false, cacheStatus: 'miss', candles: older, warnings: [], fallbackReason: null,
+    } };
+    await mount({ preferences: { ...DEFAULT_CHART_PREFERENCES, panelTab: 'clean', ema20: true, ema200: true, rsi: true, macd: true } });
+    const { emaLines, rsi, macd, bars } = hoisted.chart!;
+    const times = prices.map((price) => price.time);
+    expect(bars.map((bar) => bar.time)).toEqual(times);
+    expect(emaLines.map((line) => line.id)).toEqual(expect.arrayContaining(['ema20', 'ema200']));
+    [...emaLines, rsi!, macd!].forEach((line) => expect(line.points.map((point) => point.time)).toEqual(times));
+    expect(fetched.filter((url) => url.includes('period1='))).toHaveLength(1);
+  });
+
+  it('reads no older bars while every study is off', async () => {
+    await mount({ preferences: { ...DEFAULT_CHART_PREFERENCES, ema20: false, ema50: false, ema100: false, ema200: false, rsi: false, macd: false } });
+    expect(fetched.some((url) => url.includes('period1='))).toBe(false);
+  });
+
   it('highlights the zone picked in the list', async () => {
     await mount();
     const row = host.querySelector<HTMLElement>('li[data-testid^="sr-zone-"]')!;
@@ -313,10 +337,10 @@ describe('SPY / QQQ', () => {
   it('is off until asked for, then starts both from the same bar', async () => {
     answers.candles = candles(days.map((_day, index) => 400 + index));
     await mount();
-    expect(fetched.some((url) => url.includes('/candles'))).toBe(false);
+    expect(fetched.some((url) => /symbol=(SPY|QQQ)/.test(url))).toBe(false);
     await press('compare-trigger');
     await press('chart-compare-SPY');
-    expect(fetched.find((url) => url.includes('/candles'))).toContain('symbol=SPY&interval=1D&range=1y&adjusted=true&session=regular');
+    expect(fetched.find((url) => url.includes('symbol=SPY'))).toContain('symbol=SPY&interval=1D&range=1y&adjusted=true&session=regular');
     expect(at('chart-compare-reading-SPY')!.textContent).toContain('+24.75%');
     expect(hoisted.chart!.compareLines![0].points[0].value).toBeCloseTo(prices[0].close, 8);
     await press('chart-compare-SPY');
@@ -334,7 +358,8 @@ describe('SPY / QQQ', () => {
 
 it('asks for none of this on an instrument that is not a US stock', async () => {
   await mount({ usEquity: false });
-  expect(fetched).toEqual([]);
+  // The older bars its own EMA lines start from are the only read.
+  expect(fetched.filter((url) => !(url.includes('symbol=AAPL&') && url.includes('period1=')))).toEqual([]);
   expect(at('compare-trigger')).toBeNull();
   expect(hoisted.chart!.newsMarkers).toEqual([]);
 });

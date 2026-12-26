@@ -16,3 +16,4 @@ export {
   type MacdPoint,
   type MacdSeries,
 } from './series';
+export { fromFirstBar, warmupBounds, withWarmup } from './warmup';

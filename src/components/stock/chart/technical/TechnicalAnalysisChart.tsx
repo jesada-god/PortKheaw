@@ -15,8 +15,10 @@ import {
   MACD_SLOW,
   RSI_PERIOD,
   emaSeries,
+  fromFirstBar,
   macdSeries,
   rsiSeries,
+  withWarmup,
 } from '@/src/lib/analytics/chart-indicators';
 import {
   buildZoneTradePlan,
@@ -58,6 +60,7 @@ import { BENCHMARK_COLORS, ChartCompareReadings, type CompareReading } from './C
 import { ChartNewsPanel } from './ChartNewsPanel';
 import { MyCostLine } from './MyCostLine';
 import { useBenchmarks } from './useBenchmarks';
+import { useIndicatorWarmup } from './useIndicatorWarmup';
 import { useChartNews } from './useChartNews';
 import { useStockContext } from './useStockContext';
 import { BENCHMARKS, compareWithBenchmark, type Benchmark } from '@/src/lib/analytics/benchmark-compare';
@@ -153,9 +156,9 @@ function sliceVisible(bars: readonly CanonicalBar[], range: VisibleLogicalRange 
  *
  * One canonical bar array feeds every consumer here — the drawn candles, the
  * volume histogram, EMA/RSI/MACD, the visible-range volume profile and the S/R
- * touch/hold/break statistics. Every toggle on the toolbar is a pure
- * re-derivation of those bars, so nothing but a genuine interval/range change
- * ever reaches the network.
+ * touch/hold/break statistics. A toggle on the toolbar is a re-derivation of
+ * those bars. The one extra read is the older bars EMA, RSI and MACD start from,
+ * once per interval/range, when the first of them is on.
  */
 export function TechnicalAnalysisChart({
   symbol,
@@ -211,34 +214,45 @@ export function TechnicalAnalysisChart({
     : bars.at(-1)?.close ?? null;
 
   // ── Indicators: memoized on the dataset + settings only ────────────────────
+  // Calculated from bars older than the first candle, so each line spans the
+  // whole chart; only the points on displayed candles are kept.
+  const candleQuery = `interval=${interval}&range=${range}&adjusted=${adjusted}&session=${session}`;
+  const olderBars = useIndicatorWarmup({
+    symbol,
+    interval,
+    query: candleQuery,
+    firstTime: historyBars[0]?.time ?? null,
+    enabled: preferences.rsi || preferences.macd || EMA_STYLES.some((style) => preferences[style.key]),
+  });
+  const studyBars = useMemo(() => withWarmup(olderBars, bars), [olderBars, bars]);
   const emaLines = useMemo<EmaLineSpec[]>(() => EMA_STYLES.flatMap((style) => {
     if (!preferences[style.key]) return [];
-    const series = emaSeries(bars, style.period);
+    const series = emaSeries(studyBars, style.period);
     if (series.status !== 'available') return [];
-    return [{ id: style.key, label: style.label, color: style.color, points: series.points }];
-  }), [bars, preferences]);
+    return [{ id: style.key, label: style.label, color: style.color, points: fromFirstBar(series.points, bars) }];
+  }), [studyBars, bars, preferences]);
 
   const rsi = useMemo(() => {
     if (!preferences.rsi) return null;
-    const series = rsiSeries(bars, RSI_PERIOD);
-    return series.status === 'available' ? { points: series.points } : null;
-  }, [bars, preferences.rsi]);
+    const series = rsiSeries(studyBars, RSI_PERIOD);
+    return series.status === 'available' ? { points: fromFirstBar(series.points, bars) } : null;
+  }, [studyBars, bars, preferences.rsi]);
   const rsiUnavailable = useMemo(() => {
     if (!preferences.rsi) return null;
-    const series = rsiSeries(bars, RSI_PERIOD);
+    const series = rsiSeries(studyBars, RSI_PERIOD);
     return series.status === 'unavailable' ? series.reason : null;
-  }, [bars, preferences.rsi]);
+  }, [studyBars, preferences.rsi]);
 
   const macd = useMemo(() => {
     if (!preferences.macd) return null;
-    const series = macdSeries(bars, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
-    return series.status === 'available' ? { points: series.points } : null;
-  }, [bars, preferences.macd]);
+    const series = macdSeries(studyBars, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
+    return series.status === 'available' ? { points: fromFirstBar(series.points, bars) } : null;
+  }, [studyBars, bars, preferences.macd]);
   const macdUnavailable = useMemo(() => {
     if (!preferences.macd) return null;
-    const series = macdSeries(bars, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
+    const series = macdSeries(studyBars, MACD_FAST, MACD_SLOW, MACD_SIGNAL);
     return series.status === 'unavailable' ? series.reason : null;
-  }, [bars, preferences.macd]);
+  }, [studyBars, preferences.macd]);
 
   // Every study's value belongs to the bar being read, so all of them are printed
   // in the strip above the chart and none of them over the candles.
@@ -275,7 +289,7 @@ export function TechnicalAnalysisChart({
   // ── SPY / QQQ, re-based on the first bar in view ───────────────────────────
   const { entryOf, retry: retryBenchmark } = useBenchmarks(
     benchmarks,
-    `interval=${interval}&range=${range}&adjusted=${adjusted}&session=${session}`,
+    candleQuery,
   );
   // Whole bars only, so a pan within one bar redraws nothing.
   const firstVisible = visibleRange ? Math.max(0, Math.ceil(visibleRange.from)) : null;
