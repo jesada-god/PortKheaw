@@ -60,6 +60,7 @@ import {
 } from '@/src/config/signal';
 import { intervalVerdict, scoreInterval } from '@/src/lib/analytics/bounded-score';
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
+import { componentStatus, TREND_LABEL } from '@/src/lib/stock-detail/summary';
 import { MARKET_SIGNAL_STATUS, type StatusLevel } from '@/src/lib/presentation/status';
 
 /**
@@ -91,13 +92,7 @@ export const WATCHLIST_TREND_BANDS = {
  * uptrend, not a downtrend, and painting it the same red as STRONG_BEARISH
  * would contradict the engine's own description of it.
  */
-export const WATCHLIST_TREND_WORD: Readonly<Record<StatusLevel, string>> = {
-  good: 'ขาขึ้น',
-  neutral: 'ทรงตัว',
-  weak: 'อ่อนแรง',
-  bad: 'ขาลง',
-  unknown: 'ยังไม่มีข้อมูล',
-};
+export const WATCHLIST_TREND_WORD = TREND_LABEL;
 
 export interface WatchlistTrend {
   level: StatusLevel;
@@ -228,6 +223,23 @@ export function watchlistTrend(result: MarketSignalResult | null): WatchlistTren
     word: WATCHLIST_TREND_WORD[level],
     demoted: level !== engineLevel,
   };
+}
+
+/**
+ * The word in the แนวโน้ม column: the same reading, with the same word, as the
+ * แนวโน้ม row at the top of the stock page the row opens.
+ *
+ * `watchlistTrend` above is the engine's overall verdict, five components and
+ * their gates together. Printed under the name แนวโน้ม it contradicted the stock
+ * page, which reads the price averages alone: NVDA was ทรงตัว in the list and
+ * ขาลง on its own page, from the same candles. The overall verdict is still what
+ * "what changed today" compares against its own history.
+ */
+export function shownTrend(result: MarketSignalResult | null): WatchlistTrend {
+  if (result === null || result.status !== 'available') return UNKNOWN;
+  const { available, normalizedScore } = result.scoreBreakdown.emaTrend;
+  const level = available ? componentStatus(normalizedScore) : 'unknown';
+  return { level, word: WATCHLIST_TREND_WORD[level], demoted: false };
 }
 
 /**

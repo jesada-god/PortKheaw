@@ -105,7 +105,7 @@ const LEVEL_BASIS = 'รายวัน';
  */
 const COMPONENT_THRESHOLDS = { good: 70, neutral: 50, weak: 30 } as const;
 
-function componentStatus(normalizedScore: number | null | undefined): StatusLevel {
+export function componentStatus(normalizedScore: number | null | undefined): StatusLevel {
   if (normalizedScore === null || normalizedScore === undefined || !Number.isFinite(normalizedScore)) {
     return 'unknown';
   }
@@ -113,7 +113,7 @@ function componentStatus(normalizedScore: number | null | undefined): StatusLeve
 }
 
 /** The words each row uses for each level. Four levels, four phrases, no scores. */
-const TREND_LABEL: Readonly<Record<StatusLevel, string>> = {
+export const TREND_LABEL: Readonly<Record<StatusLevel, string>> = {
   good: 'ขาขึ้น',
   neutral: 'ทรงตัว',
   weak: 'อ่อนแรง',

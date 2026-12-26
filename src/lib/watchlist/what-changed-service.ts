@@ -10,6 +10,7 @@ import { MARKET_SIGNAL_STATUS, type StatusLevel } from '@/src/lib/presentation/s
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
 import { mapWithConcurrency } from '@/src/lib/overview/service';
 import type { WatchlistRow } from './rows';
+import { watchlistTrend } from './trend';
 import {
   whatChanged,
   type DailyBar,
@@ -48,7 +49,7 @@ import {
  * NOTHING IS RECOMPUTED HERE
  * ===========================================================================
  * The day figure is the row's, from the shared day-change rule. The trend is
- * `watchlistTrend`'s, already through the bounded interval. Support and
+ * the overall signal's, by `watchlistTrend`, already through the bounded interval. Support and
  * resistance are the signal engine's own metrics, already on the row. The
  * report date is the earnings service's. This file's whole job is to put four
  * existing answers into one shape and hand it to a pure function.
@@ -194,7 +195,8 @@ function inputFor(
     previousClose: previousCloseOf(bars),
     support: row.expanded.support,
     resistance: row.expanded.resistance,
-    trend: row.trend,
+    // The overall signal, like the history it is compared with; the row's own word reads the averages alone.
+    trend: signal === null ? null : watchlistTrend(signal),
     previousTrendLevel: previousTrendLevelOf(signal),
     earningsDays: row.expanded.earningsDays,
   };

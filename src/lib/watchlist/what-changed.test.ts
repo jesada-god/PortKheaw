@@ -336,7 +336,7 @@ describe('what changed — the published trend changing level', () => {
   it('fires when the level actually changed', () => {
     const result = detectWhatChanged(trendInput('bad', 'good'));
     expect(ids(result)).toContain('trend-change');
-    expect(textOf(result, 'trend-change')).toBe('แนวโน้มเปลี่ยนจากขาขึ้นเป็นขาลง');
+    expect(textOf(result, 'trend-change')).toBe('สัญญาณรวมเปลี่ยนจากขาขึ้นเป็นขาลง');
   });
 
   it('is silent when the level is the same as before', () => {

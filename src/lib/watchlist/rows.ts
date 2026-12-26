@@ -29,7 +29,7 @@
  */
 
 import type { MarketSignalResult } from '@/src/lib/analytics/market-signal/types';
-import { watchlistTrend, type WatchlistTrend } from './trend';
+import { shownTrend, type WatchlistTrend } from './trend';
 import type { WatchlistDayChange } from './day-change';
 
 /** The four numbers the expanded row adds, each absent rather than guessed. */
@@ -122,7 +122,7 @@ export function buildWatchlistRow(input: WatchlistRowInput): WatchlistRow {
     price: input.price,
     currency: input.currency,
     day: input.day,
-    trend: watchlistTrend(input.signal),
+    trend: shownTrend(input.signal),
     expanded: detailFromSignal(input.signal, input.volume, input.earningsDays),
   };
 }

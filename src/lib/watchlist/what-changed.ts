@@ -349,7 +349,7 @@ export const WHAT_CHANGED_DETECTORS: readonly WhatChangedDetector[] = [
   },
   {
     id: 'trend-change',
-    name: 'แนวโน้มเปลี่ยนระดับ',
+    name: 'สัญญาณรวมเปลี่ยนระดับ',
     importance: 4,
     /*
       Silent on a demoted reading — see the monotonicity note at the top of this
@@ -370,7 +370,7 @@ export const WHAT_CHANGED_DETECTORS: readonly WhatChangedDetector[] = [
       if (current.level === previous) return null;
       return {
         level: current.level === 'good' ? 'good' : current.level === 'neutral' ? 'neutral' : 'bad',
-        text: `แนวโน้มเปลี่ยนจาก${WATCHLIST_TREND_WORD[previous]}เป็น${WATCHLIST_TREND_WORD[current.level]}`,
+        text: `สัญญาณรวมเปลี่ยนจาก${WATCHLIST_TREND_WORD[previous]}เป็น${WATCHLIST_TREND_WORD[current.level]}`,
       };
     },
   },

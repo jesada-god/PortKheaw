@@ -187,9 +187,8 @@ describe('the row', () => {
   });
 
   it('says nothing from either banned list, and publishes no score', async () => {
-    await render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: true } })]);
+    await render([row({ trend: { level: 'neutral', word: 'ทรงตัว', demoted: false } })]);
     await more('AAPL');
-    expect(text()).toContain('ข้อมูลบางส่วน');
     for (const phrase of [...CARD_MUST_NOT_SAY, ...NEVER_SAY, 'คะแนน', 'ความมั่นใจ']) expect(text(), phrase).not.toContain(phrase);
   });
 

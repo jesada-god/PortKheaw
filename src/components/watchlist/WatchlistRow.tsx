@@ -184,9 +184,6 @@ export function WatchlistRowDetail({ row, trend, band, onChoose, onPin, onTop, o
             </div>
           )}
         </dl>
-        {trend === 'ready' && row.trend.demoted && (
-          <p className="mt-2 text-[11px] text-[var(--text-secondary)]">ข้อมูลบางส่วนของหุ้นตัวนี้ยังไม่ครบ จึงยังไม่สรุปแนวโน้มให้ชัดกว่านี้</p>
-        )}
         <p className="mt-2 text-[11px] text-[var(--text-muted)]">{row.day.copy.caption}</p>
       </div>
       <div className={`grid gap-2 ${onTop ? 'grid-cols-2' : 'grid-cols-3'}`}>

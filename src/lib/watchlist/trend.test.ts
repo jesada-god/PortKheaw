@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MARKET_SIGNAL_SCORE_WEIGHTS } from '@/src/config/signal';
+import { buildStockSummary } from '@/src/lib/stock-detail/summary';
 import { CARD_MUST_NOT_SAY, NEVER_SAY } from '@/src/lib/presentation/banned-copy';
 import type {
   MarketSignalComponentId,
@@ -9,6 +10,7 @@ import type {
 } from '@/src/lib/analytics/market-signal/types';
 import {
   WATCHLIST_TREND_WORD,
+  shownTrend,
   trendProminence,
   watchlistTrend,
 } from './trend';
@@ -74,6 +76,21 @@ function signal(
 const definiteness: Record<string, number> = {
   unknown: 0, neutral: 0, weak: 1, good: 2, bad: 2,
 };
+
+describe('the word in the list and the word on the stock page', () => {
+  /* NVDA on 26 Dec 2026: averages at −19 of 30, the overall verdict SIDEWAYS. */
+  it.each([[-19, 'ขาลง'], [-12, 'อ่อนแรง'], [0, 'ทรงตัว'], [12.5, 'ขาขึ้น'], [30, 'ขาขึ้น']])('are the same at %s points: %s', (emaTrend, word) => {
+    const result = signal('SIDEWAYS', { emaTrend, momentum: 5 });
+    const page = buildStockSummary({ price: 100, formatPrice: String, marketSignal: result, zones: null, earnings: null }).statuses.find((row) => row.id === 'trend');
+    expect(shownTrend(result).word).toBe(word);
+    expect(page).toMatchObject({ label: word, level: shownTrend(result).level });
+  });
+
+  it('has no reading where the averages could not be worked out', () => {
+    expect(shownTrend(signal('BULLISH', { emaTrend: null, momentum: 20 })).level).toBe('unknown');
+    expect(shownTrend(null).level).toBe('unknown');
+  });
+});
 
 describe('watchlist trend — monotonicity', () => {
   /*

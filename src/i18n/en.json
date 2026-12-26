@@ -5824,5 +5824,7 @@
  "สัญญานี้หมดอายุวันนี้ เลือกสัญญาอื่น": "This contract expires today. Choose another one",
  "มีสัญญาที่ครบอายุแล้ว ลบสัญญานั้นออกเพื่อลองต่อ หรือเลือกสัญญาใหม่": "One of these contracts has reached its expiration. Remove it to continue, or choose a new contract",
  "ลองราคาต่อไม่ได้แล้ว เลือกสัญญาใหม่ของหุ้นตัวเดิมได้เลย": "You can't try prices on it any more. Choose a new contract on the same stock",
- "เหลือเวลาไม่ถึงหนึ่งวัน จึงลองราคาต่อไม่ได้ เลือกสัญญาที่หมดอายุทีหลังได้เลย": "Less than a day is left, so prices can't be tried on it. Choose a contract that expires later"
+ "เหลือเวลาไม่ถึงหนึ่งวัน จึงลองราคาต่อไม่ได้ เลือกสัญญาที่หมดอายุทีหลังได้เลย": "Less than a day is left, so prices can't be tried on it. Choose a contract that expires later",
+ "สัญญาณรวมเปลี่ยนระดับ": "The overall signal changed level",
+ "สัญญาณรวมเปลี่ยนจาก{0}เป็น{1}": "The overall signal changed from {0} to {1}"
 }
