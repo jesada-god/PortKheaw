@@ -9,7 +9,7 @@ export type PortfolioMascotMood =
   | 'smallLoss'
   | 'loss'
   | 'heavyLoss';
-export type PortfolioMascotSource = 'today' | 'total' | 'none';
+export type PortfolioMascotSource = 'total' | 'none';
 export type PortfolioMascotSpecialEvent = 'lossOver50' | 'gainOver50' | 'gainOver100';
 export type PortfolioTodayMood = PortfolioMascotMood | 'unavailable';
 
@@ -130,7 +130,7 @@ export function portfolioTodayMood(percent: number): PortfolioMascotMood {
   return 'heavyLoss';
 }
 
-function todayMoodMessage(mood: PortfolioMascotMood): string {
+function moodMessage(mood: PortfolioMascotMood): string {
   switch (mood) {
     case 'strongGain':
       return 'วาสนาผู้ใดหนอออ!';
@@ -147,31 +147,16 @@ function todayMoodMessage(mood: PortfolioMascotMood): string {
   }
 }
 
-function totalMoodMessage(mood: PortfolioMascotMood): string {
-  switch (mood) {
-    case 'strongGain':
-      return 'วาสนาผู้ใดหนอออ!';
-    case 'gain':
-      return 'ยกโลว์โชว์เหนือ';
-    case 'neutral':
-      return 'รอเจ้าตื่น';
-    case 'smallLoss':
-      return 'แค่ Pullback (มั้ง?)';
-    case 'loss':
-      return 'จะวูบของแทร่';
-    case 'heavyLoss':
-      return 'สู้ชีวิตแต่โดนกราฟสู้กลับ!';
-  }
-}
-
-export function resolvePortfolioMascotState({
-  todayReturnPct,
-  totalReturnPct,
-  todayDataComplete,
-}: {
-  todayReturnPct: number | null;
+/**
+ * Kheaw's mood is how the PORTFOLIO is doing: its gain or loss on the money put in.
+ *
+ * Never the day's move, so one red session does not make him cry over a portfolio
+ * that is well up. And never the money itself: `totalGainPercent` leaves deposits
+ * and withdrawals out of the gain, so putting money in cannot cheer him up and
+ * taking it out cannot upset him.
+ */
+export function resolvePortfolioMascotState({ totalReturnPct }: {
   totalReturnPct: number | null;
-  todayDataComplete: boolean;
 }): PortfolioMascotState {
   const finiteTotal = totalReturnPct !== null && Number.isFinite(totalReturnPct)
     ? totalReturnPct
@@ -205,17 +190,6 @@ export function resolvePortfolioMascotState({
     };
   }
 
-  if (todayDataComplete && todayReturnPct !== null && Number.isFinite(todayReturnPct)) {
-    const mood = portfolioTodayMood(todayReturnPct);
-    return {
-      mood,
-      source: 'today',
-      specialEvent: null,
-      percent: todayReturnPct,
-      message: todayMoodMessage(mood),
-    };
-  }
-
   if (finiteTotal !== null) {
     const mood = portfolioTodayMood(finiteTotal);
     return {
@@ -223,7 +197,7 @@ export function resolvePortfolioMascotState({
       source: 'total',
       specialEvent: null,
       percent: finiteTotal,
-      message: totalMoodMessage(mood),
+      message: moodMessage(mood),
     };
   }
 
@@ -279,7 +253,7 @@ export function portfolioTodayState(summary: PortfolioSummary): PortfolioTodaySt
     mood,
     amount: summary.todayChange,
     percent: summary.todayChangePercent,
-    message: todayMoodMessage(mood),
+    message: moodMessage(mood),
   };
 }
 
@@ -314,11 +288,7 @@ export function buildPortfolioGoalCardModel({
     today,
     mascot: isEmpty
       ? portfolioEmptyMascotState()
-      : resolvePortfolioMascotState({
-        todayReturnPct: summary.todayChangePercent,
-        totalReturnPct: summary.totalGainPercent,
-        todayDataComplete: today.kind === 'ready',
-      }),
+      : resolvePortfolioMascotState({ totalReturnPct: summary.totalGainPercent }),
   };
 }
 
@@ -337,9 +307,5 @@ export function portfolioSummaryMascotState(summary: PortfolioSummary): Portfoli
     && (!summary.totalGain || !(summary.cashBalance > 0))) {
     return portfolioEmptyMascotState();
   }
-  return resolvePortfolioMascotState({
-    todayReturnPct: summary.todayChangePercent,
-    totalReturnPct: summary.totalGainPercent,
-    todayDataComplete: portfolioTodayState(summary).kind === 'ready',
-  });
+  return resolvePortfolioMascotState({ totalReturnPct: summary.totalGainPercent });
 }

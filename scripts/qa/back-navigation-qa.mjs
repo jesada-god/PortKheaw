@@ -298,7 +298,6 @@ const WALKS = [
   ['12. พอร์ต -> พอร์ตย่อย -> ประวัติ -> กลับทีละชั้น', {}, async (session) => {
     const { page, tab, at, back } = session;
     await home(session); await tab('/portfolio'); await at('/portfolio');
-    await page.getByRole('tab', { name: 'แยกพอร์ต' }).click();
     await page.getByTestId('portfolio-card-list').getByTestId(`portfolio-card-${PORTFOLIO_ID}`).click();
     const drill = page.getByLabel('กลับไปหน้าสินทรัพย์ของฉัน');
     await drill.waitFor(); await page.waitForTimeout(300);

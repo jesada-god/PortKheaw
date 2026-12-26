@@ -5,6 +5,7 @@ import {
   buildPortfolioGoalCardModel,
   portfolioTodayMood,
   portfolioTodayState,
+  portfolioSummaryMascotState,
   resolvePortfolioMascotState,
 } from './goal-card';
 import type { MarketPriceInput, PortfolioSummary, PortfolioTransaction } from './types';
@@ -94,24 +95,39 @@ describe('portfolio goal card model', () => {
     expect(portfolioTodayMood(value)).toBe(expected);
   });
 
-  it('prioritizes complete finite Today P/L for normal mood', () => {
-    expect(resolvePortfolioMascotState({
-      todayReturnPct: -1,
-      totalReturnPct: 12.51,
-      todayDataComplete: true,
-    })).toMatchObject({
-      mood: 'smallLoss',
-      source: 'today',
-      specialEvent: null,
-      percent: -1,
-    });
+  it('reads the portfolio, not the day', () => {
+    const up = { ...readySummary(-8), totalGain: 40, totalGainPercent: 4 };
+    expect(portfolioSummaryMascotState(up)).toMatchObject({ mood: 'strongGain', source: 'total', percent: 4 });
+    const down = { ...readySummary(5), totalGain: -40, totalGainPercent: -4 };
+    expect(portfolioSummaryMascotState(down)).toMatchObject({ mood: 'loss', source: 'total', percent: -4 });
   });
 
-  it('falls back to the selected scope total without substituting zero for unavailable values', () => {
+  it('is not cheered by a deposit nor upset by a withdrawal', () => {
+    const ledger = [
+      transaction({ id: '1', type: 'deposit', amount: '1000' }),
+      transaction({ id: '2', type: 'acquisition', symbol: 'KHEAW', quantity: '1', price: '100', occurredAtTime: '2026-07-31T14:31:00.000Z' }),
+    ];
+    const later = (type: 'deposit' | 'withdrawal') => transaction({ id: '3', type, amount: '500', occurredAtTime: '2026-07-31T15:00:00.000Z' });
+    const flat = { KHEAW: { price: 100, previousClose: 100 } };
+    for (const type of ['deposit', 'withdrawal'] as const) {
+      const moved = calculatePortfolio([...ledger, later(type)], flat);
+      expect(moved.totalGain).toBe(0);
+      expect(moved.totalGainPercent).toBe(0);
+      expect(portfolioSummaryMascotState(moved).mood).toBe('neutral');
+    }
+    const up = { KHEAW: { price: 140, previousClose: 100 } };
+    const before = calculatePortfolio(ledger, up);
+    const after = calculatePortfolio([...ledger, later('withdrawal')], up);
+    expect(after.totalGain).toBe(before.totalGain);
+    expect(after.totalGainPercent).toBe(before.totalGainPercent);
+    expect(portfolioSummaryMascotState(after)).toEqual(portfolioSummaryMascotState(before));
+    // A deposit adds no gain either; it only spreads the same gain over more money.
+    expect(calculatePortfolio([...ledger, later('deposit')], up).totalGain).toBe(before.totalGain);
+  });
+
+  it('reads the selected scope total without substituting zero for unavailable values', () => {
     expect(resolvePortfolioMascotState({
-      todayReturnPct: null,
       totalReturnPct: 12.51,
-      todayDataComplete: false,
     })).toEqual({
       mood: 'strongGain',
       source: 'total',
@@ -120,9 +136,7 @@ describe('portfolio goal card model', () => {
       message: 'วาสนาผู้ใดหนอออ!',
     });
     expect(resolvePortfolioMascotState({
-      todayReturnPct: null,
       totalReturnPct: null,
-      todayDataComplete: false,
     })).toEqual({
       mood: 'neutral',
       source: 'none',
@@ -139,17 +153,13 @@ describe('portfolio goal card model', () => {
     [100, 'gainOver100', 'strongGain', 'โอ๊ย! รวยไม่ไหวแล้ววว'],
   ] as const)('lets total return %s trigger special event %s', (totalReturnPct, specialEvent, mood, message) => {
     expect(resolvePortfolioMascotState({
-      todayReturnPct: -1,
       totalReturnPct,
-      todayDataComplete: true,
     })).toEqual({ mood, source: 'total', specialEvent, percent: totalReturnPct, message });
   });
 
   it('keeps +12.51% on the normal fallback path', () => {
     expect(resolvePortfolioMascotState({
-      todayReturnPct: null,
       totalReturnPct: 12.51,
-      todayDataComplete: false,
     })).toMatchObject({ mood: 'strongGain', source: 'total', specialEvent: null });
   });
 
@@ -162,9 +172,7 @@ describe('portfolio goal card model', () => {
     [-8, 'สู้ชีวิตแต่โดนกราฟสู้กลับ!'],
   ] as const)('uses source-safe total copy for normal mood %s', (totalReturnPct, message) => {
     expect(resolvePortfolioMascotState({
-      todayReturnPct: null,
       totalReturnPct,
-      todayDataComplete: false,
     }).message).toBe(message);
   });
 

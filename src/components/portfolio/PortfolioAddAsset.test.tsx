@@ -234,8 +234,14 @@ function openSheet() {
   click(ctas[0]);
 }
 
+// With a single portfolio its card is already on the page, and there is no switch.
+function showPortfolioCards() {
+  const toggle = byText('[data-testid="tracker-view-toggle"] button', 'ตามพอร์ต');
+  if (toggle) click(toggle);
+}
+
 function openPortfolioDetail(id: string) {
-  click(byText('[data-testid="tracker-view-toggle"] button', 'แยกพอร์ต'));
+  showPortfolioCards();
   click(one(`[data-testid="portfolio-card-${id}"]`));
 }
 
@@ -358,7 +364,7 @@ describe('choosing a kind', () => {
 describe('a portfolio holding one stock and no options', () => {
   async function openReportedScreen() {
     await render(reportedCase);
-    click(byText('[data-testid="tracker-view-toggle"] button', 'แยกพอร์ต'));
+    showPortfolioCards();
     click(one(`[data-testid="portfolio-card-${LEGACY}"]`));
     expect(one('[data-testid="holdings-list"]')?.textContent).toContain('NVDA');
     expect(one('[data-testid="options-position-list"]')).toBeNull();

@@ -72,7 +72,7 @@ describe('portfolio summary card', () => {
   it('offers the balance-adjustment sheet from the total itself', () => {
     expect(hero).toContain('aria-label="ปรับยอดพอร์ต"');
     expect(hero).toContain('data-testid="portfolio-value-edit"');
-    expect(client).toContain('openValueSheet()');
+    expect(client).toContain('openValueSheet(portfolio.id, mode)');
     expect(client).toContain('requestPortfolioWrite()');
     expect(sheet).toContain('title="ปรับยอดพอร์ต"');
   });

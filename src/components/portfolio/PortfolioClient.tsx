@@ -74,6 +74,7 @@ import {
 import { OptionsSection } from './OptionsSection';
 import { PortfolioManager, type PortfolioManagerRequest } from './PortfolioManager';
 import { PortfolioValueSheet, type PortfolioValueSubmission } from './PortfolioValueSheet';
+import type { PortfolioCashMode } from '@/src/lib/portfolio/reconciliation';
 import { HoldingReconcileSheet, type HoldingReconcileSubmission } from './HoldingReconcileSheet';
 import { CsvImportSheet } from './CsvImportSheet';
 import { TransactionFormModal, transactionDisplayLabel, type TransactionFormState } from './TransactionFormModal';
@@ -144,6 +145,8 @@ function transactionDate(value: string, timezone: string) {
 }
 
 const HERO_SELECTOR = '[data-testid="portfolio-hero"]';
+/** The rail's first chip: every portfolio added together. */
+const ALL_PORTFOLIOS = 'all';
 
 /** One colour per asset class, all theme tokens, none of them a market direction. */
 const allocationColor: Record<AssetCategoryKey, string> = {
@@ -241,14 +244,13 @@ export function PortfolioClient({
   const [csvImportKey, setCsvImportKey] = useState<string | null>(null);
   // Which portfolio the sheet opens on: the one being looked at, not always the first.
   const [valueSheetPortfolioId, setValueSheetPortfolioId] = useState(portfolio.id);
+  const [valueSheetMode, setValueSheetMode] = useState<PortfolioCashMode>('target');
   const [form, setForm] = useState<TransactionFormState>(() => emptyForm(portfolio?.id, timezone));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [addAssetSheetOpen, setAddAssetSheetOpen] = useState(false);
   const [optionActionRequest, setOptionActionRequest] = useState<{ id: number; type: 'buy' | 'sell' } | null>(null);
   const [managerRequest, setManagerRequest] = useState<PortfolioManagerRequest | null>(null);
   const [view, setView] = useEntryState<TrackerView>('portfolio-view', 'assets');
-  const [assetFilter, setAssetFilter] = useEntryState<'all' | AssetCategoryKey>('portfolio-asset-filter', 'all');
-  const [portfolioFilter, setPortfolioFilter] = useEntryState<'all' | 'STOCK' | 'OPTION'>('portfolio-type-filter', 'all');
   const [screen, setScreen] = useEntryState<Screen>('portfolio-screen', { kind: 'home' });
   // Where the overview was scrolled to when a category or a portfolio was opened from it.
   const [overviewScroll, setOverviewScroll] = useEntryState('portfolio-overview-scroll', 0);
@@ -430,7 +432,8 @@ export function PortfolioClient({
     setFormOpen(true);
   }
 
-  function openValueSheet(portfolioId: string = portfolio.id) {
+  function openValueSheet(portfolioId: string = portfolio.id, mode: PortfolioCashMode = 'target') {
+    setValueSheetMode(mode);
     setValueSheetPortfolioId(portfolioId);
     setValueSheetKey(crypto.randomUUID());
     setValueSheetError('');
@@ -619,7 +622,7 @@ export function PortfolioClient({
       setValueSheetOpen(false);
       const moved = `${result.plan.deltaUsd > 0 ? '+' : '−'}${formatPortfolioMoney(Math.abs(result.plan.deltaUsd), currency, rate, true)}`;
       addToast({
-        title: submission.mode === 'deposit' ? `ฝากเงินแล้ว ${moved}`
+        title: submission.mode === 'deposit' ? `เติมเงินแล้ว ${moved}`
           : submission.mode === 'withdrawal' ? `ถอนเงินแล้ว ${moved}`
           : result.plan.type === 'deposit' ? `ปรับยอดขึ้นแล้ว ${moved}` : `ปรับยอดลงแล้ว ${moved}`,
         message: result.plan.targetTotalUsd === null
@@ -688,6 +691,23 @@ export function PortfolioClient({
     });
   }
 
+  /**
+   * The rail at the top: which money the whole screen is about. It stays where it
+   * is while everything under it changes, so nothing travels and nothing scrolls
+   * away — unlike opening a card, which goes somewhere and comes back.
+   */
+  function chooseScope(key: string) {
+    setExpandedKey(null);
+    if (key === ALL_PORTFOLIOS) {
+      setScreen({ kind: 'home' });
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    setSelectedPortfolioId(key);
+    closeForm();
+    openScreen({ kind: 'portfolio', id: key });
+  }
+
   function requestManager(kind: PortfolioManagerRequest['kind'], portfolioId?: string) {
     setOverflowOpen(false);
     setManagerRequest({ id: Date.now(), kind, portfolioId });
@@ -743,25 +763,6 @@ export function PortfolioClient({
     </button>
   </div>;
 
-  const categoryChips = [
-    { key: 'all', label: 'ทั้งหมด' },
-    ...categories.map((group) => ({ key: group.key, label: group.label, count: group.count })),
-  ];
-  const visibleCategories = assetFilter === 'all'
-    ? categories
-    : categories.filter((group) => group.key === assetFilter);
-
-  const portfolioChips = [
-    { key: 'all', label: 'ทั้งหมด', count: activePortfolios.length },
-    { key: 'STOCK', label: 'พอร์ตหุ้น', count: activePortfolios.filter((item) => item.type !== 'OPTION').length },
-    { key: 'OPTION', label: 'พอร์ตออปชัน', count: activePortfolios.filter((item) => item.type === 'OPTION').length },
-  ].filter((chip) => chip.key === 'all' || chip.count > 0);
-  const visiblePortfolios = portfolios.filter((item) => {
-    if (portfolioFilter === 'all') return true;
-    if (portfolioFilter === 'OPTION') return item.type === 'OPTION';
-    return item.type !== 'OPTION';
-  });
-
   /*
    * One line at the top when the prices under the total are not trustworthy:
    * which symbols have no price (the total reads "—"), and which are being
@@ -787,7 +788,7 @@ export function PortfolioClient({
     label: string,
     updatedAt: string | null,
     slices: HeroAllocationSlice[],
-    onEdit?: () => void,
+    onCash: (mode?: PortfolioCashMode) => void,
   ) {
     return <TrackerHero
       testId="portfolio-hero"
@@ -806,7 +807,9 @@ export function PortfolioClient({
       currencyDisabled={pending}
       thbDisabled={!hasValidRate}
       showBalances={showBalances}
-      onEditValue={onEdit}
+      onEditValue={() => onCash()}
+      onDeposit={() => onCash('deposit')}
+      onWithdraw={() => onCash('withdrawal')}
       editDisabled={!isOnline || Boolean(portfolio.archivedAt)}
       allocation={slices}
       mascot={<PortfolioMoodKheaw summary={target} visible={showBalances} testId="portfolio-hero-kheaw" />}
@@ -849,6 +852,29 @@ export function PortfolioClient({
   const detailWriteBlock = portfolioWriteBlock(effectiveTier, detailPortfolio, writableStockId);
   const detailCanWrite = !detailWriteBlock && isOnline && !detailPortfolio.archivedAt;
   const detailIsEmpty = portfolioAssetCount(detailSummary) === 0 && detailSummary.optionPositions.length === 0;
+
+  /*
+   * Active portfolios, plus the one being read if it has been archived: an
+   * archived portfolio is still readable, and a rail with no selected chip on it
+   * reads as a bug. With one portfolio there is nothing to choose, so no rail.
+   */
+  const railPortfolios = portfolios.filter((item) => item.archivedAt === null
+    || (activeScreen.kind === 'portfolio' && item.id === detailPortfolio.id));
+  const scopeRail = activeScreen.kind !== 'category' && railPortfolios.length > 1 && <FilterChips
+    label="เลือกพอร์ต"
+    value={activeScreen.kind === 'portfolio' ? detailPortfolio.id : ALL_PORTFOLIOS}
+    onChange={chooseScope}
+    items={[
+      { key: ALL_PORTFOLIOS, label: 'ทุกพอร์ต' },
+      ...railPortfolios.map((item) => ({ key: item.id, label: item.name })),
+    ]}
+  />;
+  /*
+   * Two ways to group one list, offered on the list itself. A reader with a single
+   * portfolio has nothing to switch between and simply gets both, one after the other.
+   */
+  const canSwitchView = portfolios.length > 1;
+  const viewToggle = canSwitchView ? <ViewToggle value={view} onChange={setView} /> : undefined;
 
   /*
    * The page's only call to action.
@@ -910,27 +936,40 @@ export function PortfolioClient({
       โหมดอ่านอย่างเดียวขณะออฟไลน์ — ปิดการเพิ่ม แก้ไข และลบเพื่อป้องกันข้อมูลขัดแย้ง
     </aside>}
 
+    {activeScreen.kind === 'home' && <header className="flex min-w-0 items-center justify-between gap-2">
+      <h1 className="min-w-0 truncate text-xl font-black tracking-tight text-[var(--text)]">สินทรัพย์ของฉัน</h1>
+      <div className="flex shrink-0 items-center gap-2">
+        {privacyButton}
+        {addAssetCta}
+      </div>
+    </header>}
+
+    {activeScreen.kind === 'portfolio' && <DrillHeader
+      title={detailPortfolio.name}
+      onBack={goHome}
+      action={<>
+        {privacyButton}
+        <button
+          type="button"
+          onClick={() => setOverflowOpen(true)}
+          aria-label={`ตัวเลือกของพอร์ต ${detailPortfolio.name}`}
+          data-testid="portfolio-overflow"
+          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
+        ><MoreHorizontal size={19} /></button>
+        {addAssetCta}
+      </>}
+    />}
+
+    {/* One place for both screens, so it neither moves nor remounts when the choice changes. */}
+    {scopeRail}
+
     {activeScreen.kind === 'home' && <>
-      <header className="flex min-w-0 items-center justify-between gap-2">
-        <h1 className="min-w-0 truncate text-xl font-black tracking-tight text-[var(--text)]">สินทรัพย์ของฉัน</h1>
-        <div className="flex shrink-0 items-center gap-2">
-          {privacyButton}
-          {addAssetCta}
-        </div>
-      </header>
-
-      <ViewToggle value={view} onChange={(next) => { setView(next); setAssetFilter('all'); setPortfolioFilter('all'); }} />
-
-      {view === 'assets'
-        ? <FilterChips items={categoryChips} value={assetFilter} onChange={(key) => setAssetFilter(key as 'all' | AssetCategoryKey)} label="ประเภทสินทรัพย์" />
-        : <FilterChips items={portfolioChips} value={portfolioFilter} onChange={(key) => setPortfolioFilter(key as 'all' | 'STOCK' | 'OPTION')} label="ประเภทพอร์ต" />}
-
       {heroFor(
         aggregateSummary,
-        'มูลค่าสินทรัพย์รวม',
+        railPortfolios.length > 1 ? 'มูลค่ารวมทุกพอร์ต' : 'มูลค่าสินทรัพย์รวม',
         latestPortfolioPriceTime(aggregateSummary),
         allocation,
-        () => { if (requestPortfolioWrite()) openValueSheet(); },
+        (mode) => { if (requestPortfolioWrite()) openValueSheet(portfolio.id, mode); },
       )}
 
       {/*
@@ -949,16 +988,16 @@ export function PortfolioClient({
 
       <PortfolioValueHistory ledgers={allLedgers} showBalances={showBalances} money={money} signed={signed} />
 
-      {view === 'assets'
-        ? <section className="min-w-0 space-y-3" data-testid="asset-category-list">
-          <SectionHeading title="สินทรัพย์ตามประเภท" />
-          {visibleCategories.length === 0
+      {(!canSwitchView || view === 'assets')
+        && <section className="min-w-0 space-y-3" data-testid="asset-category-list">
+          <SectionHeading title="สินทรัพย์ที่ถืออยู่" action={viewToggle} />
+          {categories.length === 0
             ? <EmptyAssets
               title="ยังไม่มีสินทรัพย์"
               description="ใช้ปุ่ม “เพิ่มสินทรัพย์” ด้านบนเพื่อบันทึกหุ้น ETF หรือออปชันรายการแรก"
             />
             : <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-              {visibleCategories.map((group) => <AssetCategoryCard
+              {categories.map((group) => <AssetCategoryCard
                 key={group.key}
                 group={group}
                 showBalances={showBalances}
@@ -968,16 +1007,13 @@ export function PortfolioClient({
                 onOpen={() => { openScreen({ kind: 'category', key: group.key }); setExpandedKey(null); }}
               />)}
             </div>}
-        </section>
-        : <section className="min-w-0 space-y-3" data-testid="portfolio-card-list">
-          <SectionHeading
-            title="พอร์ตของฉัน"
-            action={<Button size="sm" variant="outline" disabled={!isOnline} onClick={() => requestManager('create')}>
-              <Plus size={15} /> สร้างพอร์ต
-            </Button>}
-          />
+        </section>}
+
+      {(!canSwitchView || view === 'portfolios')
+        && <section className="min-w-0 space-y-3" data-testid="portfolio-card-list">
+          <SectionHeading title="พอร์ตของฉัน" action={viewToggle} />
           <div className="grid min-w-0 gap-3 lg:grid-cols-2">
-            {visiblePortfolios.map((item) => {
+            {portfolios.map((item) => {
               const itemSummary = summaries[item.id];
               const goalProgress = calculateGoalProgress(itemSummary.totalValue, {
                 targetValueUsd: item.targetValueUsd,
@@ -999,6 +1035,9 @@ export function PortfolioClient({
               />;
             })}
           </div>
+          <Button size="sm" variant="outline" disabled={!isOnline} onClick={() => requestManager('create')}>
+            <Plus size={15} /> สร้างพอร์ต
+          </Button>
         </section>}
 
       <AccountingDetails
@@ -1127,45 +1166,12 @@ export function PortfolioClient({
     })()}
 
     {activeScreen.kind === 'portfolio' && <>
-      <DrillHeader
-        title={detailPortfolio.name}
-        onBack={goHome}
-        action={<>
-          {privacyButton}
-          <button
-            type="button"
-            onClick={() => setOverflowOpen(true)}
-            aria-label={`ตัวเลือกของพอร์ต ${detailPortfolio.name}`}
-            data-testid="portfolio-overflow"
-            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full border border-[var(--border)] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--text)]"
-          ><MoreHorizontal size={19} /></button>
-          {addAssetCta}
-        </>}
-      />
-
-      <FilterChips
-        label="เลือกพอร์ต"
-        value={detailPortfolio.id}
-        onChange={(key) => { if (key === '__all') goHome(); else openPortfolio(key); }}
-        items={[
-          { key: '__all', label: '← ทั้งหมด' },
-          /*
-             Active portfolios, plus the one being read if it has been archived:
-             an archived portfolio is still readable, and a rail with no selected
-             chip on it reads as a bug.
-          */
-          ...portfolios
-            .filter((item) => item.archivedAt === null || item.id === detailPortfolio.id)
-            .map((item) => ({ key: item.id, label: item.name })),
-        ]}
-      />
-
       {heroFor(
         detailSummary,
         'มูลค่าพอร์ต',
         latestPortfolioPriceTime(detailSummary),
         [],
-        () => { if (requestPortfolioWrite()) openValueSheet(detailPortfolio.id); },
+        (mode) => { if (requestPortfolioWrite()) openValueSheet(detailPortfolio.id, mode); },
       )}
 
       {/*
@@ -1394,8 +1400,8 @@ export function PortfolioClient({
       <div className="mt-5 border-t border-[var(--border)] pt-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">เงินสดในพอร์ต</h3>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <ActionChoice icon={<ArrowDownCircle size={20} />} title="เติมเงินจำลอง" detail="เพิ่มเงินสดเข้าพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('deposit', '', '', viewedPortfolioId); }} />
-          <ActionChoice icon={<ArrowUpCircle size={20} />} title="ถอนเงินจำลอง" detail="ลดเงินสดออกจากพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openCreate('withdrawal', '', '', viewedPortfolioId); }} />
+          <ActionChoice icon={<ArrowDownCircle size={20} />} title="เติมเงินจำลอง" detail="เพิ่มเงินสดเข้าพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openValueSheet(viewedPortfolioId, 'deposit'); }} />
+          <ActionChoice icon={<ArrowUpCircle size={20} />} title="ถอนเงินจำลอง" detail="ลดเงินสดออกจากพอร์ต" onClick={() => { setAddAssetSheetOpen(false); openValueSheet(viewedPortfolioId, 'withdrawal'); }} />
           <ActionChoice icon={<Split size={20} />} title="แตกหุ้น / รวมหุ้น" detail="ปรับจำนวนหุ้นตามประกาศของบริษัท ต้นทุนรวมเท่าเดิม" onClick={() => { setAddAssetSheetOpen(false); openCreate('split', '', '', viewedPortfolioId); }} />
           <ActionChoice icon={<FileUp size={20} />} title="นำเข้าจากไฟล์ CSV" detail="เพิ่มรายการซื้อขายและเงินเข้าออกทีละหลายรายการ" testId="add-choice-csv" disabled={activePortfolios.length === 0} onClick={() => { setAddAssetSheetOpen(false); if (requestPortfolioWrite()) setCsvImportKey(crypto.randomUUID()); }} />
           <ActionChoice icon={<Repeat2 size={20} />} title="โอนระหว่างพอร์ต" detail="ย้ายเงินด้วยรายการคู่ใน Ledger" disabled={activePortfolios.length < 2} onClick={() => { setAddAssetSheetOpen(false); requestManager('transfer'); }} />
@@ -1449,6 +1455,7 @@ export function PortfolioClient({
       portfolios={portfolios.filter((item) => item.archivedAt === null)}
       summaries={summaries}
       defaultPortfolioId={valueSheetPortfolioId}
+      initialMode={valueSheetMode}
       currency={currency}
       usdThbRate={rate}
       timezone={timezone}

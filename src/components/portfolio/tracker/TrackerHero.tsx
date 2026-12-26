@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Eye, EyeOff, PencilLine } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpFromLine, Eye, EyeOff, PencilLine } from 'lucide-react';
 import { portfolioReturnToneClass } from '@/src/lib/portfolio/presentation';
 import type { SupportedCurrency } from '@/src/lib/market-data/fx/types';
 
@@ -46,6 +46,8 @@ export function TrackerHero({
   showBalances,
   onToggleBalances,
   onEditValue,
+  onDeposit,
+  onWithdraw,
   editDisabled = false,
   allocation = [],
   mascot,
@@ -74,6 +76,9 @@ export function TrackerHero({
   /** Rendered only where the screen has no header of its own to carry it. */
   onToggleBalances?: () => void;
   onEditValue?: () => void;
+  /** Simulated money in and out of the portfolio. */
+  onDeposit?: () => void;
+  onWithdraw?: () => void;
   editDisabled?: boolean;
   allocation?: HeroAllocationSlice[];
   /** น้องเขียว, beside the figures it reacts to. */
@@ -173,11 +178,32 @@ export function TrackerHero({
         </ul>
       </div>}
 
+      {onDeposit && onWithdraw && <div className="mt-4 grid grid-cols-2 gap-2">
+        <CashButton icon={<ArrowDownToLine aria-hidden="true" size={16} />} label="เติมเงิน" testId="portfolio-cash-deposit" disabled={editDisabled} onClick={onDeposit} />
+        <CashButton icon={<ArrowUpFromLine aria-hidden="true" size={16} />} label="ถอนเงิน" testId="portfolio-cash-withdraw" disabled={editDisabled} onClick={onWithdraw} />
+      </div>}
+
       {notes}
       {children}
     </div>
     {footer}
   </section>;
+}
+
+function CashButton({ icon, label, testId, disabled, onClick }: {
+  icon: ReactNode;
+  label: string;
+  testId: string;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return <button
+    type="button"
+    data-testid={testId}
+    disabled={disabled}
+    onClick={onClick}
+    className="flex min-h-11 min-w-0 items-center justify-center gap-2 rounded-[var(--radius-control)] border border-[var(--border)] bg-[var(--surface-elevated)] px-3 text-sm font-bold text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+  >{icon}{label}</button>;
 }
 
 function HeroFigure({ label, value, tone }: { label: string; value: string; tone: string }) {

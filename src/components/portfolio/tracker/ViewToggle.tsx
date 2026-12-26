@@ -3,9 +3,8 @@
 export type TrackerView = 'assets' | 'portfolios';
 
 /**
- * The screen's primary question: am I looking at what I own, or at where I keep
- * it? Both answers are drawn from the same summaries — the toggle changes how
- * they are grouped and nothing else.
+ * How the list right below is grouped: by what is owned, or by where it is kept.
+ * It changes that list and nothing else, so it lives in the list's own heading.
  */
 export function ViewToggle({ value, onChange }: {
   value: TrackerView;
@@ -13,21 +12,21 @@ export function ViewToggle({ value, onChange }: {
 }) {
   return <div
     role="tablist"
-    aria-label="มุมมองสินทรัพย์"
-    className="flex min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-1"
+    aria-label="จัดกลุ่มรายการ"
+    className="inline-flex shrink-0 rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)] p-0.5"
     data-testid="tracker-view-toggle"
   >
     {([
-      ['assets', 'แยกสินทรัพย์'],
-      ['portfolios', 'แยกพอร์ต'],
+      ['assets', 'ตามประเภท'],
+      ['portfolios', 'ตามพอร์ต'],
     ] as const).map(([key, label]) => <button
       key={key}
       type="button"
       role="tab"
       aria-selected={value === key}
       onClick={() => onChange(key)}
-      className={`min-h-10 min-w-0 flex-1 truncate rounded-lg px-3 text-sm font-bold transition-colors ${value === key
-        ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+      className={`min-h-10 whitespace-nowrap rounded-lg px-3 text-xs font-bold transition-colors ${value === key
+        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
         : 'text-[var(--text-secondary)] hover:text-[var(--text)]'}`}
     >{label}</button>)}
   </div>;

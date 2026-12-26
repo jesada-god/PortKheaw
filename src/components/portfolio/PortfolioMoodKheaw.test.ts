@@ -14,9 +14,9 @@ function summary(values: Partial<PortfolioSummary>): PortfolioSummary {
 }
 
 describe('น้องเขียวตามอารมณ์พอร์ต', () => {
-  it('reads today first, like the goal card', () => {
-    expect(portfolioMoodState(summary({ todayChangePercent: 1 })).mood).toBe('gain');
-    expect(portfolioMoodState(summary({ todayChange: -5, todayChangePercent: -5 })).mood).toBe('loss');
+  it('reads the portfolio’s own result, whatever today did', () => {
+    expect(portfolioMoodState(summary({ totalGainPercent: 1, todayChangePercent: -5 })).mood).toBe('gain');
+    expect(portfolioMoodState(summary({ totalGainPercent: -5, todayChangePercent: 5 })).mood).toBe('loss');
   });
 
   it('celebrates a big total return', () => {

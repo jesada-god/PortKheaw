@@ -127,10 +127,10 @@ const portfolios = [
 let container: HTMLDivElement;
 let root: Root;
 
-async function render() {
+async function render(shown = portfolios) {
   await act(async () => {
     root.render(<PortfolioClient
-      portfolios={portfolios}
+      portfolios={shown}
       aggregateGoal={{ targetValueUsd: null, targetDate: null }}
       marketPrices={{
         AAPL: { price: 120, previousClose: 118 },
@@ -192,15 +192,15 @@ describe('the asset view', () => {
     expect(find('[data-testid="asset-category-option"]')).toBeNull();
   });
 
-  it('filters to one class from the chip rail without leaving the screen', async () => {
+  it('regroups the list from the switch in its own heading', async () => {
     await render();
-    const chip = findAll('[role="tab"]').find((node) => node.textContent?.startsWith('ETF'));
+    const toggle = '[data-testid="tracker-view-toggle"]';
+    expect(find(`[data-testid="asset-category-list"] ${toggle}`)).not.toBeNull();
 
-    click(chip);
+    click(byText(`${toggle} button`, 'ตามพอร์ต'));
 
-    expect(find('[data-testid="asset-category-etf"]')).not.toBeNull();
-    expect(find('[data-testid="asset-category-stock"]')).toBeNull();
-    expect(chip?.getAttribute('aria-selected')).toBe('true');
+    expect(find('[data-testid="asset-category-list"]')).toBeNull();
+    expect(find(`[data-testid="portfolio-card-list"] ${toggle}`)).not.toBeNull();
   });
 
   it('drills into a class and comes back', async () => {
@@ -221,7 +221,7 @@ describe('the portfolio view', () => {
   it('lists portfolios as cards and opens one into its own screen', async () => {
     await render();
 
-    click(byText('[data-testid="tracker-view-toggle"] button', 'แยกพอร์ต'));
+    click(byText('[data-testid="tracker-view-toggle"] button', 'ตามพอร์ต'));
     expect(find('[data-testid="portfolio-card-list"]')).not.toBeNull();
     expect(find(`[data-testid="portfolio-card-${FUNDED}"]`)).not.toBeNull();
     expect(find(`[data-testid="portfolio-card-${EMPTY}"]`)).not.toBeNull();
@@ -239,7 +239,7 @@ describe('the portfolio view', () => {
    */
   it('shows an intentional empty state, with the page’s one add flow behind it', async () => {
     await render();
-    click(byText('[data-testid="tracker-view-toggle"] button', 'แยกพอร์ต'));
+    click(byText('[data-testid="tracker-view-toggle"] button', 'ตามพอร์ต'));
     click(find(`[data-testid="portfolio-card-${EMPTY}"]`));
 
     const empty = find('[data-testid="portfolio-empty-state"]');
@@ -253,7 +253,7 @@ describe('the portfolio view', () => {
 
   it('offers edit and delete from the detail overflow, and nothing that deletes on the press', async () => {
     await render();
-    click(byText('[data-testid="tracker-view-toggle"] button', 'แยกพอร์ต'));
+    click(byText('[data-testid="tracker-view-toggle"] button', 'ตามพอร์ต'));
     click(find(`[data-testid="portfolio-card-${FUNDED}"]`));
     click(find('[data-testid="portfolio-overflow"]'));
 
@@ -262,6 +262,48 @@ describe('the portfolio view', () => {
     for (const label of ['แก้ไขพอร์ต', 'ลบพอร์ต']) {
       expect(menu?.textContent).toContain(label);
     }
+  });
+});
+
+describe('the portfolio rail', () => {
+  const chip = (name: string) => byText('[role="tablist"][aria-label="เลือกพอร์ต"] [role="tab"]', name);
+
+  it('changes the figures of the whole screen, and stays put while it does', async () => {
+    await render();
+    click(find('button[aria-label="แสดงยอดเงิน"]'));
+    const rail = find('[role="tablist"][aria-label="เลือกพอร์ต"]');
+    const total = find('[data-testid="portfolio-hero"] h2')?.textContent;
+    expect(chip('ทุกพอร์ต')?.getAttribute('aria-selected')).toBe('true');
+
+    click(chip('พอร์ตว่าง'));
+    expect(chip('พอร์ตว่าง')?.getAttribute('aria-selected')).toBe('true');
+    expect(find('[data-testid="portfolio-hero"] h2')?.textContent).not.toBe(total);
+    expect(find('[role="tablist"][aria-label="เลือกพอร์ต"]')).toBe(rail);
+
+    click(chip('ทุกพอร์ต'));
+    expect(find('[data-testid="portfolio-hero"] h2')?.textContent).toBe(total);
+  });
+
+  it('offers no choice to a reader with one portfolio, and hides nothing from them', async () => {
+    await render(portfolios.slice(0, 1));
+    expect(find('[role="tablist"][aria-label="เลือกพอร์ต"]')).toBeNull();
+    expect(find('[data-testid="tracker-view-toggle"]')).toBeNull();
+    expect(find('[data-testid="asset-category-list"]')).not.toBeNull();
+    expect(find(`[data-testid="portfolio-card-${FUNDED}"]`)).not.toBeNull();
+    expect(byText('button', 'สร้างพอร์ต')).not.toBeNull();
+  });
+});
+
+describe('money in and out', () => {
+  it.each([
+    ['portfolio-cash-deposit', 'portfolio-value-mode-deposit', 'ยืนยันเติมเงิน'],
+    ['portfolio-cash-withdraw', 'portfolio-value-mode-withdrawal', 'ยืนยันถอนเงิน'],
+  ])('%s opens the cash sheet ready for that', async (button, mode, confirm) => {
+    await render();
+    click(find(`[data-testid="${button}"]`));
+    const sheet = document.querySelector('[data-testid="portfolio-value-sheet"]');
+    expect(sheet?.querySelector(`[data-testid="${mode}"]`)?.getAttribute('aria-checked')).toBe('true');
+    expect(sheet?.textContent).toContain(confirm);
   });
 });
 

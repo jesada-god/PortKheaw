@@ -34,7 +34,7 @@ export interface PortfolioValueSubmission {
 }
 
 const MODES: { key: PortfolioCashMode; label: string }[] = [
-  { key: 'deposit', label: 'ฝากเงิน' },
+  { key: 'deposit', label: 'เติมเงิน' },
   { key: 'withdrawal', label: 'ถอนเงิน' },
   { key: 'target', label: 'ตั้งยอดใหม่' },
 ];
@@ -64,6 +64,7 @@ export function PortfolioValueSheet({
   portfolios,
   summaries,
   defaultPortfolioId,
+  initialMode = 'target',
   currency,
   usdThbRate,
   timezone,
@@ -78,6 +79,8 @@ export function PortfolioValueSheet({
   portfolios: PortfolioRecord[];
   summaries: Record<string, PortfolioSummary>;
   defaultPortfolioId: string;
+  /** Which of the three the sheet opens on; the parent remounts it on every opening. */
+  initialMode?: PortfolioCashMode;
   currency: SupportedCurrency;
   usdThbRate: string | null;
   timezone: string;
@@ -94,7 +97,7 @@ export function PortfolioValueSheet({
   onSubmit: (submission: PortfolioValueSubmission) => void;
 }) {
   const [portfolioId, setPortfolioId] = useState(defaultPortfolioId);
-  const [mode, setMode] = useState<PortfolioCashMode>('target');
+  const [mode, setMode] = useState<PortfolioCashMode>(initialMode);
   const [value, setValue] = useState('');
   const [occurredAt, setOccurredAt] = useState(() => currentDateTimeLocal(timezone));
   const [note, setNote] = useState('');
@@ -165,8 +168,8 @@ export function PortfolioValueSheet({
 
   const fieldLabel = mode === 'target'
     ? `มูลค่าพอร์ตรวมที่ต้องการ (${currency})`
-    : mode === 'deposit' ? `จำนวนเงินที่ฝาก (${currency})` : `จำนวนเงินที่ถอน (${currency})`;
-  const confirmLabel = mode === 'deposit' ? 'ยืนยันฝากเงิน' : mode === 'withdrawal' ? 'ยืนยันถอนเงิน' : 'ยืนยันการปรับยอด';
+    : mode === 'deposit' ? `จำนวนเงินที่เติม (${currency})` : `จำนวนเงินที่ถอน (${currency})`;
+  const confirmLabel = mode === 'deposit' ? 'ยืนยันเติมเงิน' : mode === 'withdrawal' ? 'ยืนยันถอนเงิน' : 'ยืนยันการปรับยอด';
   const cash = summary?.cashBalance ?? 0;
 
   return <Modal
@@ -261,7 +264,7 @@ export function PortfolioValueSheet({
             <dt className="text-xs text-[var(--text-muted)]">จะบันทึกเป็น</dt>
             <dd className={`figure-data font-semibold ${preview?.ok ? (preview.deltaUsd > 0 ? 'text-positive' : 'text-negative') : 'text-[var(--text-muted)]'}`}>
               {preview?.ok
-                ? `${preview.type === 'deposit' ? 'ฝากเงินเข้าพอร์ต' : 'ถอนเงินออกจากพอร์ต'} ${preview.deltaUsd > 0 ? '+' : '−'}${money(Math.abs(preview.deltaUsd))}`
+                ? `${preview.type === 'deposit' ? 'เติมเงินเข้าพอร์ต' : 'ถอนเงินออกจากพอร์ต'} ${preview.deltaUsd > 0 ? '+' : '−'}${money(Math.abs(preview.deltaUsd))}`
                 : '—'}
             </dd>
           </div>

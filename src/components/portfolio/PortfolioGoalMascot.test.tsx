@@ -273,7 +273,7 @@ describe('Portfolio Goal mascot rendering', () => {
   ] as const)('maps %s / %s to %s', (mood, specialEvent, expectedAsset) => {
     const state: PortfolioMascotState = {
       mood,
-      source: specialEvent ? 'total' : 'today',
+      source: 'total',
       specialEvent,
       percent: 1,
       message: 'test',

@@ -128,7 +128,7 @@ describe('ปรับยอดพอร์ต sheet', () => {
     expect(preview()).toContain('จำนวนหุ้น จำนวนสัญญา และต้นทุนของสินทรัพย์ที่ถืออยู่จะไม่เปลี่ยนแปลง');
 
     await type('1250');
-    expect(preview()).toContain('ฝากเงินเข้าพอร์ต');
+    expect(preview()).toContain('เติมเงินเข้าพอร์ต');
     expect(preview()).toContain('650.00');
     expect(submissions).toHaveLength(0);
 
@@ -192,12 +192,12 @@ describe('ปรับยอดพอร์ต sheet', () => {
       document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click();
     });
     await click('portfolio-value-mode-deposit');
-    expect(document.body.textContent).toContain('จำนวนเงินที่ฝาก');
+    expect(document.body.textContent).toContain('จำนวนเงินที่เติม');
     const chip = [...document.querySelectorAll('button')].find((button) => button.textContent === '+500')!;
     await act(async () => { chip.click(); chip.click(); });
     expect(amountInput().value).toBe('1000');
-    expect(document.querySelector('[data-testid="portfolio-value-preview"]')!.textContent).toContain('ฝากเงินเข้าพอร์ต');
-    expect(submitButton().textContent).toContain('ยืนยันฝากเงิน');
+    expect(document.querySelector('[data-testid="portfolio-value-preview"]')!.textContent).toContain('เติมเงินเข้าพอร์ต');
+    expect(submitButton().textContent).toContain('ยืนยันเติมเงิน');
     await act(async () => { submitButton().click(); });
     expect(submissions[0]).toMatchObject({ mode: 'deposit', targetValue: 1_000 });
   });

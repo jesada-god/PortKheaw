@@ -34,19 +34,20 @@ describe('Overview compact portfolio goal card contract', () => {
     expect(compact).toContain('formatPortfolioGoalTime(model.latestUpdatedAt)');
   });
 
-  it('shows goal progress, values, counts, update time, and Today P/L only', () => {
+  it('shows goal progress, values, counts, update time, and the total return only', () => {
     for (const label of [
       'เป้าหมายพอร์ต',
       'ยอดปัจจุบัน',
       'ยอดเป้าหมาย',
       'ยังไม่ได้ตั้งเป้าหมาย',
-      'Today P/L',
+      'ผลตอบแทนรวม',
       'พอร์ตใช้งาน',
       'สินทรัพย์',
       'อัปเดตล่าสุด',
     ]) expect(compact).toContain(label);
     expect(compact).toContain('role="progressbar"');
     expect(compact).not.toContain('Total P/L');
+    expect(compact).not.toContain('Today P/L');
   });
 
   it('keeps the mascot subordinate and the card overflow-safe at all target widths', () => {

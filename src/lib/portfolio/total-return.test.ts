@@ -474,7 +474,7 @@ describe('every Kheaw state stays reachable from an option-only portfolio', () =
     expect(new Set(states.map(portfolioGoalMascotAsset)).size).toBe(9);
   });
 
-  it('still lets a complete Today P/L take the mood, unchanged by any of this', () => {
+  it('keeps the total in charge of the mood on a day with a complete Today P/L', () => {
     const summary = calculatePortfolio(
       [optionTransferIn({ unitCostUsd: '10', costBasisUsd: '1000' })],
       {},
@@ -482,6 +482,6 @@ describe('every Kheaw state stays reachable from an option-only portfolio', () =
       TODAY,
     );
     expect(summary.totalGainPercent).toBeCloseTo(2, 6);
-    expect(mascotFor(summary)).toMatchObject({ mood: 'gain', source: 'today' });
+    expect(mascotFor(summary)).toMatchObject({ mood: 'gain', source: 'total' });
   });
 });

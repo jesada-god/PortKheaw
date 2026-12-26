@@ -112,10 +112,11 @@ export function PortfolioValueHistory({
 
   const first = valued[0];
   const last = valued.at(-1);
-  const change = first && last ? last.value - first.value : null;
   const investedChange = first && last
     ? points.find((point) => point.date === last.date)!.invested - points.find((point) => point.date === first.date)!.invested
     : null;
+  // What the investments did. Money put in or taken out moves the line, but it is not growth.
+  const growth = first && last && investedChange !== null ? last.value - first.value - investedChange : null;
   const active = hover === null ? null : points[hover];
 
   function pointer(event: ReactPointerEvent<SVGSVGElement>) {
@@ -131,9 +132,9 @@ export function PortfolioValueHistory({
         <h2 className="flex items-center gap-1.5 text-sm font-bold text-[var(--text)]">
           <LineChart aria-hidden="true" size={16} className="text-[var(--accent)]" /> มูลค่าพอร์ตย้อนหลัง
         </h2>
-        {showBalances && change !== null && <p className="mt-0.5 text-xs text-[var(--text-muted)]">
-          เปลี่ยนไป <span className="figure font-semibold text-[var(--text-secondary)]">{signed(change)}</span>
-          {investedChange !== null && investedChange !== 0 && <> (ในนี้เป็นเงินฝาก/ถอน <span className="figure">{signed(investedChange)}</span>)</>}
+        {showBalances && growth !== null && <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+          กำไร/ขาดทุนช่วงนี้ <span className="figure font-semibold text-[var(--text-secondary)]">{signed(growth)}</span>
+          {investedChange !== null && investedChange !== 0 && <> · เงินเติม/ถอน <span className="figure">{signed(investedChange)}</span> ไม่นับเป็นกำไร</>}
         </p>}
       </div>
       <div className="flex items-center gap-1" role="group" aria-label="ช่วงเวลา">
