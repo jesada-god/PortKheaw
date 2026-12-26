@@ -37,6 +37,9 @@ export function FairValueSection({ symbol, isFund, price }: {
   return (
     <section aria-labelledby="fair-value-heading" data-testid="fair-value-card" className={`${styles.section} ${styles.alt} min-w-0`}>
       <h2 id="fair-value-heading" className={styles.label}>มูลค่าเหมาะสม</h2>
+      {result?.status === 'available' && !refused && (
+        <p className={`${styles.small} mt-1`}>ใช้ดูว่าราคาตอนนี้คาดหวังกับธุรกิจไว้แค่ไหน ใช้เพื่อประกอบการตัดสินใจเท่านั้น</p>
+      )}
       {refused ? (
         <div className="mt-3">
           <p className={styles.h2}>ยังประเมินหุ้นนี้ไม่ได้</p>

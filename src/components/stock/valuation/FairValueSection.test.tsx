@@ -43,6 +43,7 @@ describe('the card', () => {
     expect(container.textContent).toContain('สูงกว่าราคาตอนนี้ 20%');
     expect(container.querySelectorAll('li')).toHaveLength(3);
     expect(container.textContent).toContain('ประเมินโดย PortKheaw จากงบล่าสุด · ไม่ใช่คำแนะนำซื้อขาย');
+    expect(container.textContent).toContain('ใช้ดูว่าราคาตอนนี้คาดหวังกับธุรกิจไว้แค่ไหน ใช้เพื่อประกอบการตัดสินใจเท่านั้น');
     expect(container.textContent).not.toMatch(/ความมั่นใจ|คะแนน|ช่วงราคา|SEC|Alpaca|FRED/);
   });
   it('follows the page into baht, reasons included, and keeps the same percentage', async () => {
